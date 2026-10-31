@@ -297,7 +297,7 @@ struct CanonicalTitleLifecycleTests {
 
     @Test("the launch pass keeps current titles and replaces every other with the default")
     func launchPassDerivesStoredTitles() async throws {
-        #expect(AppDelegate.tripSummaryMetroRefreshCompletedKey == "tripSummaryMetroRefreshCompleted_v7")
+        #expect(AppDelegate.tripSummaryMetroRefreshCompletedKey == "tripSummaryMetroRefreshCompleted_v8")
         let container = try TestSupport.makeInMemoryContainer()
         let context = ModelContext(container)
         let current = try makeTrip([("Aegina", 30)], in: context)

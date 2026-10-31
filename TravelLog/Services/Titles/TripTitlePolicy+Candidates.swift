@@ -290,6 +290,7 @@ nonisolated extension TripTitlePolicy {
                 order.append(group.displayName)
             }
         }
+        absorbIntoContainingIslands(&byName, order: &order, stays: preFiltered, named: name)
         // `order` is visit order: the stays were sorted by start time.
         let weighted = order.enumerated().compactMap { index, name in
             byName[name].map {
@@ -299,5 +300,44 @@ nonisolated extension TripTitlePolicy {
         }
         let ranked = weighted.sorted { TripTitleStore.ranksAbove($0.weight, $1.weight) }.map(\.group)
         return RankedTitleCandidates(groups: ranked, isTransitFallback: isTransitFallback)
+    }
+
+    /// A title never names a place beside an island that contains it
+    /// ("Port Velora & Velora", where a metro reaches most of the
+    /// island and one stop outside it is named by the island): when a
+    /// candidate is named by its island, every other candidate whose
+    /// destination stays all lie on that island joins it, taking its
+    /// minutes and its first visit, so the trip is titled by the island.
+    private static func absorbIntoContainingIslands(
+        _ byName: inout [String: PlaceGroup],
+        order: inout [String],
+        stays: [StayInput],
+        named name: (StayInput) -> LayeredPlaceName?
+    ) {
+        var islandKeys: [String: Set<String>] = [:]
+        for stay in stays where category(of: stay) == .destination {
+            guard let place = name(stay) else { continue }
+            islandKeys[place.name, default: []].insert(
+                TripTitleStore.normalized(stay.islandName).map(TripTitleStore.normalizedPlaceName) ?? "")
+        }
+        var absorber: [String: String] = [:]
+        for island in order where byName[island]?.layer == .island && absorber[island] == nil {
+            let key = TripTitleStore.normalizedPlaceName(island)
+            for other in order where other != island && absorber[other] == nil {
+                guard let group = byName[other], group.layer != .island,
+                      islandKeys[other] == [key], var merged = byName[island] else { continue }
+                merged.totalMinutes += group.totalMinutes
+                merged.stayCount += group.stayCount
+                merged.firstDate = min(merged.firstDate, group.firstDate)
+                merged.lastDate = max(merged.lastDate, group.lastDate)
+                byName[island] = merged
+                byName[other] = nil
+                absorber[other] = island
+            }
+        }
+        guard !absorber.isEmpty else { return }
+        // The island takes the visit-order place of its earliest member.
+        var seen = Set<String>()
+        order = order.map { absorber[$0] ?? $0 }.filter { seen.insert($0).inserted }
     }
 }

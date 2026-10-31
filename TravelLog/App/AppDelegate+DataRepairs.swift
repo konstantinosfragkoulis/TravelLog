@@ -228,7 +228,8 @@ extension AppDelegate {
     /// stand for its trip (`TripTitleStore.titleStands`: the default) becomes the default title:
     /// an older build's model title, one in the old prompt transform's letter-deleting spelling,
     /// or one the trip has outgrown.
-    nonisolated static let tripSummaryMetroRefreshCompletedKey = "tripSummaryMetroRefreshCompleted_v7"
+    /// v8: a title no longer names a place beside an island that contains it.
+    nonisolated static let tripSummaryMetroRefreshCompletedKey = "tripSummaryMetroRefreshCompleted_v8"
 
     /// A token a writer records when it leaves a trip's summary for a later
     /// pass (`TripTitleStore.oweSummaryRefresh`): the metro refresh runs
