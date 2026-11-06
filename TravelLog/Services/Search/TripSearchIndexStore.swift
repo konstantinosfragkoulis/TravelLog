@@ -52,9 +52,12 @@ extension TripSearchDocument {
     /// (`TripSearchField.islandValues`, `japanValues`).
     /// Region: their administrative area and, where it differs, their
     /// GeoNames region (`stayAreas`: "Andalusia" for a stay storing the
-    /// province "Seville"), and in an alternate field the other-language
-    /// names of both and of the island group the stay's GeoNames city lies
-    /// in ("Κυκλάδες" for a Cycladic island; for a stay no city lies near, the group
+    /// province "Seville"; without designator words, `derivedRegion`), and
+    /// in an alternate field the other-language names of both (those of a
+    /// region that only adds a designator name the area: 瓜纳卡斯特省 for
+    /// "Guanacaste Province" names Guanacaste) and of the island group the
+    /// stay's GeoNames city lies in ("Κυκλάδες" for a Cycladic island; for
+    /// a stay no city lies near, the group
     /// its island or locality name keys). Country:
     /// `TripSearch.countryAliases` of `trip.countryCodes` and their ISO
     /// codes, plus their stored country names. Transit: transit stays'
@@ -110,6 +113,9 @@ extension TripSearchDocument {
         var namedTransit: [(name: String, isoCountryCode: String?, layer: PlaceNameTable.Layer)] = []
         var destinationKm: Double?
         var regionNamed: [(name: String, isoCountryCode: String?, layer: PlaceNameTable.Layer)] = []
+        var storedAreas = Set<String>()
+        var derivedRegions = Set<String>()
+        var restatedNames: [(name: String, of: String)] = []
         var ownNames: [(name: String, of: String)] = []
         var groupNames: [(name: String, of: String)] = []
         var codes = trip.countryCodes.split(separator: ",").map(String.init)
@@ -151,12 +157,21 @@ extension TripSearchDocument {
                 let area = usable(stay.administrativeArea)
                 if let area {
                     region.append(area)
+                    storedAreas.insert(area)
                     regionNamed.append((area, stay.isoCountryCode, .region))
                 }
                 if let derived = Self.derivedRegion(areas, storedArea: area) {
                     region.append(derived)
+                    derivedRegions.insert(derived)
                     regionNamed.append((derived, stay.isoCountryCode, .region))
                     if stay.isoCountryCode?.uppercased() == TripSearchIndex.japan { japanNames.insert(derived) }
+                } else if let area, let restated = usable(areas.region) {
+                    // The region restates the stored area with a designator
+                    // ("Guanacaste Province" for Guanacaste), and the table
+                    // often keys only that form: its other names name the area.
+                    restatedNames += placeNames
+                        .names(for: restated, isoCountryCode: stay.isoCountryCode, layer: .region)
+                        .map { ($0, area) }
                 }
                 // The island group of the city the coordinate lies by; by
                 // stored name only for a stay no city lies near.
@@ -211,7 +226,10 @@ extension TripSearchDocument {
                     isUserNamed: TripTitleStore.normalized(trip.customName) != nil),
                 TripSearchField(
                     kind: .place, displayValues: place, islandValues: islandNames, japanValues: japanNames),
-                TripSearchField(kind: .region, displayValues: region, japanValues: japanNames),
+                TripSearchField(
+                    kind: .region, displayValues: region, japanValues: japanNames,
+                    // A name some stay stores keeps every word of its own.
+                    designatedValues: derivedRegions.subtracting(storedAreas)),
                 TripSearchField(
                     kind: .country,
                     displayValues: TripSearch.countryAliases(for: uniqueCodes, languageTag: languageTag) + storedCountries),
@@ -223,7 +241,8 @@ extension TripSearchDocument {
                     kind: .transit, displayValues: transit, islandValues: islandNames, japanValues: japanNames),
                 .alternatePlaceNames(of: named, placeNames: placeNames, adding: ownNames),
                 .alternatePlaceNames(of: namedTransit, placeNames: placeNames, kind: .transit),
-                .alternatePlaceNames(of: regionNamed, placeNames: placeNames, adding: groupNames, kind: .region),
+                .alternatePlaceNames(
+                    of: regionNamed, placeNames: placeNames, adding: restatedNames + groupNames, kind: .region),
             ],
             startDate: trip.startDate,
             endDate: trip.endDate,
@@ -239,7 +258,9 @@ extension TripSearchDocument {
 
     /// A stay's GeoNames region (`StayAreaTable`) when it is not its stored
     /// administrative area, designators aside: "State of Vessa" is the
-    /// stored Vessa, and indexing it would only add the word "state".
+    /// stored Vessa, and indexing it would only add the word "state" (its
+    /// other names are still indexed as the area's). One that is indexed
+    /// drops its designators too (`TripSearchField.designatedValues`).
     nonisolated static func derivedRegion(_ areas: StayAreaTable.Areas, storedArea: String?) -> String? {
         guard let region = areas.region?.trimmingCharacters(in: .whitespacesAndNewlines), !region.isEmpty
         else { return nil }

@@ -196,13 +196,23 @@ nonisolated struct TripSearchField: Sendable, Equatable {
     /// The display values that name a place in Japan (a stay stored in JP,
     /// its other names): the places romaji long vowels spell (`toukyou`).
     var japanValues: Set<String>
+    /// Region values whose designator and connecting words are no words of
+    /// their own (a GeoNames region no stay stores as its area,
+    /// `TripSearchDocument.derivedRegion`:
+    /// "State of Vessa" is vessa, "Free State" is free): only their
+    /// `TripSearchDocument.GeographicName` words are indexed, plus every
+    /// compound, those starting with a dropped word only as typed
+    /// (`TripSearchDocument.Word.isAlternate`), so the whole name still
+    /// matches ("free state" joins to `freestate`, "state of" to
+    /// `stateof`) but "state" alone does not.
+    var designatedValues: Set<String>
 
     /// Other names of stored values, matched only as typed (see the engine notes).
     var isAlternate: Bool { !alternateOf.isEmpty }
 
     init(
         kind: TripSearchFieldKind, displayValues: [String], alternateOf: [String] = [], isUserNamed: Bool = false,
-        islandValues: Set<String> = [], japanValues: Set<String> = []
+        islandValues: Set<String> = [], japanValues: Set<String> = [], designatedValues: Set<String> = []
     ) {
         self.kind = kind
         self.displayValues = displayValues
@@ -210,6 +220,7 @@ nonisolated struct TripSearchField: Sendable, Equatable {
         self.isUserNamed = isUserNamed
         self.islandValues = islandValues
         self.japanValues = japanValues
+        self.designatedValues = designatedValues
     }
 
     /// The other names (`TripSearchPlaceNames`) of `places`, each a stored
@@ -267,7 +278,9 @@ nonisolated struct TripSearchDocument: Sendable, Equatable {
         let field: Int
         let value: Int
         let isCompound: Bool
-        /// From an alternate field: matched only as typed.
+        /// From an alternate field, or a compound of a designated value
+        /// that starts with a word it drops
+        /// (`TripSearchField.designatedValues`): matched only as typed.
         var isAlternate = false
         /// Some value with the word names a place in Japan, or an island
         /// (`TripSearchField.japanValues`, `islandValues`), whichever value
@@ -385,6 +398,8 @@ nonisolated struct TripSearchDocument: Sendable, Equatable {
                 kept.alternateOf = sources
                 kept.islandValues = Set(field.islandValues.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) })
                 kept.japanValues = Set(field.japanValues.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) })
+                kept.designatedValues = Set(
+                    field.designatedValues.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) })
                 cleaned.append(kept)
             }
         }
@@ -438,28 +453,33 @@ nonisolated struct TripSearchDocument: Sendable, Equatable {
                     ? Array(forms.prefix(1)) + [TripSearchText.umlautSpelling(value)].compactMap { $0 } : forms
                 let japan = field.japanValues.contains(value)
                 let island = field.islandValues.contains(value)
+                let designated = field.designatedValues.contains(value)
                 for form in indexed {
                     for segment in TripSearchText.segments(form) {
-                        if field.kind != .title, field.kind != .date {
-                            geographicNames.append(GeographicName(segment, kind: field.kind))
-                        }
+                        let name = field.kind != .title && field.kind != .date
+                            ? GeographicName(segment, kind: field.kind) : nil
+                        if let name { geographicNames.append(name) }
+                        let nameWords = designated ? name.map { Set($0.words) } : nil
                         // Only connecting words inside a name drop; a leading
                         // article ("La Réunion", Danish "De Forenede ...")
                         // stays, so typing it keeps the country in a picker.
                         for (offset, word) in segment.enumerated()
                         where !(dropsStopWords && offset > 0 && TripSearchAliases.nameStopWords.contains(word))
-                            && !(alternate && Self.isAlternateNoise(word, inName: segment)) {
+                            && !(alternate && Self.isAlternateNoise(word, inName: segment))
+                            && (nameWords?.contains(word) ?? true) {
                             add(word, field.kind, fieldIndex, valueIndex, compound: false, alternate: alternate,
                                 japan: japan, island: island)
                         }
                         guard field.kind.buildsCompounds, segment.count >= 2 else { continue }
                         for start in 0..<(segment.count - 1) {
+                            // A compound that starts with a dropped word is matched as typed.
+                            let asTyped = alternate || !(nameWords?.contains(segment[start]) ?? true)
                             let pair = segment[start] + segment[start + 1]
-                            add(pair, field.kind, fieldIndex, valueIndex, compound: true, alternate: alternate,
+                            add(pair, field.kind, fieldIndex, valueIndex, compound: true, alternate: asTyped,
                                 japan: japan, island: island)
                             if start + 2 < segment.count {
                                 add(pair + segment[start + 2], field.kind, fieldIndex, valueIndex,
-                                    compound: true, alternate: alternate, japan: japan, island: island)
+                                    compound: true, alternate: asTyped, japan: japan, island: island)
                             }
                         }
                     }

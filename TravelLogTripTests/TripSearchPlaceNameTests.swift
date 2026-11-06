@@ -376,6 +376,115 @@ struct TripSearchPlaceNameDocumentTests {
         #expect(regions() == ["Lindor Province", "Valdoria"])
     }
 
+    /// A one-stay destination trip storing `locality` in `area` of `iso`.
+    private func regionTrip(
+        _ locality: String, area: String, iso: String, longitude: Double, in context: ModelContext
+    ) throws -> Trip {
+        let start = Date(timeIntervalSince1970: 1_700_000_000)
+        let trip = Trip(startDate: start)
+        trip.endDate = start.addingTimeInterval(2 * 86_400)
+        trip.isComplete = true
+        trip.destinationSummary = locality
+        context.insert(trip)
+        let stay = Stay(startTime: start, endTime: start.addingTimeInterval(86_400),
+                        centroidLatitude: 40, centroidLongitude: longitude, h3IndexRes6: "",
+                        pingCount: 1, distanceFromHomeKm: 0, pingIDs: [])
+        context.insert(stay)
+        stay.category = .destination
+        stay.locality = locality
+        stay.administrativeArea = area
+        stay.isoCountryCode = iso
+        stay.orderInTrip = 0
+        stay.trip = trip
+        try context.save()
+        return trip
+    }
+
+    @Test("a GeoNames region that only adds a designator still lends the stored area its other names")
+    func restatedRegionOtherNames() throws {
+        let container = try TestSupport.makeInMemoryContainer()
+        let context = ModelContext(container)
+        // The bundled table keys Costa Rica's province only as "Guanacaste Province".
+        let trip = try regionTrip("Tamarindo", area: "Guanacaste", iso: "CR", longitude: 0, in: context)
+        let document = TripSearchDocument.make(
+            from: trip, languageTag: "en", islandAreaKm2: { _, _, _ in nil },
+            stayAreas: { _ in StayAreaTable.Areas(region: "Guanacaste Province", cityGeonameID: 1) })
+        // The designator form adds no region words of its own.
+        #expect(document.fields.first { $0.kind == .region && !$0.isAlternate }?.displayValues == ["Guanacaste"])
+        let index = TripSearchIndex(documents: [document])
+        for query in ["瓜纳卡斯特省", "瓜納卡斯特省", "グアナカステ州", "Provincia de Guanacaste"] {
+            let matches = TripQueryParser.searchTrips(
+                index: index, query: query + " ", allowsTrailingPartial: false, languageTag: "en")
+            #expect(matches.map(\.strength) == [.strong], "\(query)")
+            let evidence = matches.first?.evidence ?? []
+            #expect(!evidence.isEmpty && evidence.allSatisfy { $0 == TripSearchEvidence(kind: .region, text: "Guanacaste") },
+                    "\(query)")
+        }
+    }
+
+    @Test("a GeoNames region over another stored area is indexed without its designators")
+    func derivedRegionDesignators() throws {
+        let container = try TestSupport.makeInMemoryContainer()
+        let context = ModelContext(container)
+        let regions = [-1.0: "State of Vessa", 1.0: "Free State"]
+        let trips = try [
+            // 0: stored Lunero in the GeoNames region "State of Vessa".
+            regionTrip("Lunero", area: "Lunero", iso: "ES", longitude: -1, in: context),
+            // 1: stored Free State, South Africa's province (no region derived).
+            regionTrip("Bloemfontein", area: "Free State", iso: "ZA", longitude: 0, in: context),
+            // 2: stored Corvela in the GeoNames region "Free State".
+            regionTrip("Corvela", area: "Corvela", iso: "ZA", longitude: 1, in: context),
+        ]
+        let index = TripSearchIndex(documents: trips.map { trip in
+            TripSearchDocument.make(
+                from: trip, languageTag: "en", placeNames: TripSearchPlaceNames { _, _, _ in [:] },
+                islandAreaKm2: { _, _, _ in nil },
+                stayAreas: { StayAreaTable.Areas(region: regions[$0.centroidLongitude], cityGeonameID: 1) })
+        })
+        func search(_ query: String) -> [TripSearchMatch] {
+            TripQueryParser.searchTrips(index: index, query: query, allowsTrailingPartial: false, languageTag: "en")
+        }
+        // Only a stored name says "state" for itself.
+        #expect(search("state ").map(\.documentIndex) == [1])
+        // The whole names still find their trips strongly.
+        for (query, expected) in [("Vessa ", [0]), ("State of Vessa ", [0]), ("Free State ", [1, 2])] {
+            let matches = search(query)
+            #expect(matches.map(\.documentIndex) == expected, "\(query)")
+            #expect(matches.allSatisfy { $0.strength == .strong }, "\(query)")
+        }
+    }
+
+    @Test("a name one stay stores keeps its designator words when another stay derives it")
+    func storedAreaOutranksDerivedRegion() throws {
+        let container = try TestSupport.makeInMemoryContainer()
+        let context = ModelContext(container)
+        // Stay 0 stores Free State; stay 1 stores Corvela in the GeoNames region "Free State".
+        let trip = try regionTrip("Bloemfontein", area: "Free State", iso: "ZA", longitude: 0, in: context)
+        let stay = Stay(startTime: trip.startDate.addingTimeInterval(86_400),
+                        endTime: trip.startDate.addingTimeInterval(2 * 86_400),
+                        centroidLatitude: 40, centroidLongitude: 1, h3IndexRes6: "",
+                        pingCount: 1, distanceFromHomeKm: 0, pingIDs: [])
+        context.insert(stay)
+        stay.category = .destination
+        stay.locality = "Corvela"
+        stay.administrativeArea = "Corvela"
+        stay.isoCountryCode = "ZA"
+        stay.orderInTrip = 1
+        stay.trip = trip
+        try context.save()
+        let document = TripSearchDocument.make(
+            from: trip, languageTag: "en", placeNames: TripSearchPlaceNames { _, _, _ in [:] },
+            islandAreaKm2: { _, _, _ in nil },
+            stayAreas: { StayAreaTable.Areas(region: $0.centroidLongitude == 1 ? "Free State" : nil, cityGeonameID: 1) })
+        let region = try #require(document.fields.first { $0.kind == .region && !$0.isAlternate })
+        #expect(region.displayValues == ["Free State", "Corvela"])
+        #expect(region.designatedValues.isEmpty)
+        let index = TripSearchIndex(documents: [document])
+        let matches = TripQueryParser.searchTrips(
+            index: index, query: "state ", allowsTrailingPartial: false, languageTag: "en")
+        #expect(matches.map(\.strength) == [.strong])
+    }
+
     @Test("an island is found by the bundled table's island names: Girit finds a Crete trip")
     func islandOtherNamesFromBundledTable() throws {
         let container = try TestSupport.makeInMemoryContainer()
