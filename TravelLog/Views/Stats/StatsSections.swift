@@ -9,6 +9,7 @@
 //
 
 import SwiftUI
+import UIKit
 
 // MARK: - Shared text
 
@@ -572,6 +573,111 @@ struct StatsPatternsCard: View {
 
 // MARK: - Period bars
 
+/// How a year strip stays legible as history grows: every year keeps its
+/// bar, the bars thin, and the text thins instead. Shared by the By Year
+/// card, New Hexes by Year and Flights by Year.
+///
+/// Text density follows the room each text actually needs: the strip's
+/// width spread over its years against the text's width at the reader's
+/// text size (`textWidth`), so a label or value never overlaps another.
+enum YearStripDensity {
+
+    /// Up to this many years every bar carries its value (when the values
+    /// fit); beyond, only the current year, the selection and the peak do.
+    static let allValuesLimit = 10
+
+    /// Clear space kept between two neighbouring texts.
+    static let gap: CGFloat = 4
+
+    /// The strides labels step by: round numbers, so they read as a scale.
+    static let strides = [1, 2, 5, 10, 20]
+
+    /// How many bar slots apart two texts `textWidth` wide must be centred
+    /// so they keep `gap` between them, on a strip `width` wide holding
+    /// `yearCount` bars. At least one.
+    static func slots(textWidth: CGFloat, yearCount: Int, width: CGFloat) -> Int {
+        guard yearCount > 1 else { return 1 }
+        guard width > 0 else { return yearCount }
+        let pitch = width / CGFloat(yearCount)
+        return max(1, Int(((textWidth + gap) / pitch).rounded(.up)))
+    }
+
+    /// Label every year, or every 2nd, 5th, 10th or 20th: the smallest
+    /// round stride that leaves each label its width. Past that, only the
+    /// current year is labelled.
+    static func labelStride(yearCount: Int, width: CGFloat, labelWidth: CGFloat) -> Int {
+        let needed = slots(textWidth: labelWidth, yearCount: yearCount, width: width)
+        return strides.first { $0 >= needed } ?? max(needed, yearCount)
+    }
+
+    /// Whether `year` is labelled: counted back from the current year, so
+    /// the current year always is and the labels stay put as years pass.
+    static func showsLabel(year: Int, currentYear: Int, stride: Int) -> Bool {
+        (currentYear - year).isMultiple(of: max(stride, 1))
+    }
+
+    /// Whether every bar carries its value: a few years, each value no
+    /// wider than its own slot.
+    static func showsAllValues(yearCount: Int, width: CGFloat, valueWidth: CGFloat) -> Bool {
+        yearCount <= allValuesLimit
+            && slots(textWidth: valueWidth, yearCount: yearCount, width: width) <= 1
+    }
+
+    /// Which of the marked bars (indices into the strip, the most important
+    /// first: the current year leads) draw their value. A value draws
+    /// unless one already drawn sits closer than `valueWidth` allows; the
+    /// hidden ones keep their VoiceOver value.
+    static func visibleValues(_ marked: [Int?], yearCount: Int, width: CGFloat,
+                              valueWidth: CGFloat) -> Set<Int> {
+        let apart = slots(textWidth: valueWidth, yearCount: yearCount, width: width)
+        var shown: [Int] = []
+        for index in marked.compactMap({ $0 }) where !shown.contains(index) {
+            if shown.allSatisfy({ abs($0 - index) >= apart }) {
+                shown.append(index)
+            }
+        }
+        return Set(shown)
+    }
+
+    /// The width `text` draws at in `style` (bold, the widest a strip
+    /// draws it) at the reader's text size.
+    static func textWidth(_ text: String, style: UIFont.TextStyle, size: DynamicTypeSize) -> CGFloat {
+        let traits = UITraitCollection(preferredContentSizeCategory: UIContentSizeCategory(size))
+        let font = UIFont.preferredFont(forTextStyle: style, compatibleWith: traits)
+        return textWidth(text, font: font)
+    }
+
+    /// The width `text` draws at in `font`, made bold.
+    static func textWidth(_ text: String, font: UIFont) -> CGFloat {
+        let bold = font.fontDescriptor.withSymbolicTraits(.traitBold).map { UIFont(descriptor: $0, size: 0) } ?? font
+        return (text as NSString).size(withAttributes: [.font: bold]).width.rounded(.up)
+    }
+
+    /// The gap between bars, given the strip's gap for a few years.
+    static func spacing(yearCount: Int, base: CGFloat) -> CGFloat {
+        switch yearCount {
+        case ...allValuesLimit: base
+        case ...20: min(base, 4)
+        default: 2
+        }
+    }
+}
+
+extension View {
+    /// When `enabled`, lays this text out at zero width, centred in its
+    /// column and drawn at full width over its neighbours: a thinned strip's
+    /// label or value never widens its own column, so every bar keeps the
+    /// same width. Off, the text sizes (and shrinks) within its column.
+    @ViewBuilder
+    func yearStripOverhang(_ enabled: Bool) -> some View {
+        if enabled {
+            fixedSize().frame(width: 0).frame(maxWidth: .infinity)
+        } else {
+            self
+        }
+    }
+}
+
 /// One column of a period strip (months, years), as the This Year month
 /// chart draws it: cobalt, the current period saffron. A zero draws a grey
 /// stub. The peak is marked by its value label, not its colour.
@@ -961,6 +1067,8 @@ struct StatsExplorationCard: View {
     let exploration: StatsOverview.ExplorationSummary
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    /// The year strip's laid-out width, which sets how much text it shows.
+    @State private var yearStripWidth: CGFloat = 320
 
     var body: some View {
         if totalHexes > 0 {
@@ -1049,6 +1157,16 @@ struct StatsExplorationCard: View {
         let maxCount = max(years.map(\.count).max() ?? 1, 1)
         let current = years.last?.year
         let peak = PeriodBar.peak(years.map { ($0.year, $0.count) })
+        let width = yearStripWidth
+        let valueWidth = YearStripDensity.textWidth(StatsText.grouped(maxCount), style: .caption2, size: dynamicTypeSize)
+        let allValues = YearStripDensity.showsAllValues(yearCount: years.count, width: width, valueWidth: valueWidth)
+        let valued = YearStripDensity.visibleValues(
+            [years.firstIndex { $0.year == current }, years.firstIndex { $0.year == peak }],
+            yearCount: years.count, width: width, valueWidth: valueWidth)
+        let stride = YearStripDensity.labelStride(
+            yearCount: years.count, width: width,
+            labelWidth: YearStripDensity.textWidth(String(current ?? 0), style: .caption2, size: dynamicTypeSize))
+        let thinned = stride > 1
         Text(String(localized: "stats.exploration.by-year.title", defaultValue: "New Hexes by Year", comment: "Stats Exploration heading for the chart of hexes explored for the first time each year."))
             .font(.subheadline.weight(.semibold))
             .accessibilityAddTraits(.isHeader)
@@ -1075,27 +1193,33 @@ struct StatsExplorationCard: View {
             // Values fit above the bars only at the smaller text sizes; the
             // VoiceOver value carries them otherwise.
             let showsValues = dynamicTypeSize <= .xLarge
-            HStack(alignment: .bottom, spacing: 6) {
-                ForEach(years, id: \.year) { entry in
+            HStack(alignment: .bottom, spacing: YearStripDensity.spacing(yearCount: years.count, base: 6)) {
+                ForEach(Array(years.enumerated()), id: \.element.year) { index, entry in
                     let isCurrent = entry.year == current
                     let isPeak = entry.year == peak
+                    let showsLabel = current.map {
+                        YearStripDensity.showsLabel(year: entry.year, currentYear: $0, stride: stride)
+                    } ?? true
                     VStack(spacing: 4) {
                         if showsValues {
-                            Text(entry.count, format: .number)
+                            // A blank keeps every bar on the same baseline.
+                            Text(verbatim: allValues || valued.contains(index) ? StatsText.grouped(entry.count) : " ")
                                 .font(.caption2.monospacedDigit())
                                 .fontWeight(isPeak || isCurrent ? .bold : nil)
                                 .foregroundStyle(isCurrent ? AppTheme.saffronText : .secondary)
                                 .lineLimit(1)
                                 .fixedSize()
+                                .yearStripOverhang(!allValues)
                         }
                         PeriodBar(value: entry.count, height: max(4, 56 * CGFloat(entry.count) / CGFloat(maxCount)),
                                   isPeak: isPeak, isCurrent: isCurrent)
-                        Text(verbatim: String(entry.year))
+                        Text(verbatim: showsLabel ? String(entry.year) : " ")
                             .font(.caption2)
                             .fontWeight(isCurrent ? .bold : nil)
                             .foregroundStyle(isCurrent ? AppTheme.saffronText : .secondary)
                             .lineLimit(1)
                             .minimumScaleFactor(0.8)
+                            .yearStripOverhang(thinned)
                     }
                     .frame(maxWidth: .infinity)
                     .accessibilityElement(children: .ignore)
@@ -1103,6 +1227,7 @@ struct StatsExplorationCard: View {
                     .accessibilityValue(ExplorationText.newHexes(entry.count))
                 }
             }
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { yearStripWidth = $0 }
         }
     }
 

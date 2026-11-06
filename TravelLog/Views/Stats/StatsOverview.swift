@@ -79,8 +79,10 @@ nonisolated struct StatsOverview: Equatable, Sendable {
         var maxListedCount: Int { (homes + others).map(\.count).max() ?? 0 }
     }
 
-    /// The By Year card shows at most this many years.
-    static let maxYears = 8
+    /// The year strips show every year back to the first with data, up to
+    /// this many: the bars thin as history grows (`YearStripDensity`), and
+    /// the cap only keeps a stray ancient date from flattening them.
+    static let maxYears = 40
 
     var currentYear = 0
     /// Today's month (1...12), which the month strip outlines.

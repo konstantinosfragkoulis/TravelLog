@@ -329,7 +329,8 @@ private struct YearCountryRow: View {
 
 /// Travel days per calendar year (zero years included), the current year
 /// saffron, with the selected year's totals beneath. Every number uses the
-/// `YearStat` definitions.
+/// `YearStat` definitions. Every year back to the first with data keeps a
+/// bar; a long history thins the text, not the years (`YearStripDensity`).
 ///
 /// A tap on a bar selects that year and the selection sticks; leaving the
 /// page forgets it, so the page always opens on the current year. Selection
@@ -344,6 +345,8 @@ struct StatsByYearCard: View {
 
     /// The tapped bar's x-value (the year as a label), or nil.
     @State private var selectedLabel: String?
+    /// The chart's laid-out width, which sets how much text it shows.
+    @State private var chartWidth: CGFloat = 320
 
     private var shown: [StatsAggregator.YearStat] { overview.years }
 
@@ -424,22 +427,41 @@ struct StatsByYearCard: View {
         let shown = shown
         let selected = selected
         let peak = PeriodBar.peak(shown.map { ($0.year, $0.days) })
+        let width = chartWidth
+        let valueWidth = YearStripDensity.textWidth(
+            Self.plain(shown.map(\.days).max() ?? 0), style: .caption2, size: dynamicTypeSize)
+        let allValues = YearStripDensity.showsAllValues(yearCount: shown.count, width: width, valueWidth: valueWidth)
+        // The current year's value wins a crowded spot, then the selection.
+        let valued = Set(YearStripDensity.visibleValues(
+            [overview.currentYear, selected?.year, peak].map { year in shown.firstIndex { $0.year == year } },
+            yearCount: shown.count, width: width, valueWidth: valueWidth).map { shown[$0].year })
+        // Every year keeps its bar; as they crowd, the labels thin.
+        let stride = YearStripDensity.labelStride(
+            yearCount: shown.count, width: width,
+            labelWidth: YearStripDensity.textWidth(Self.label(overview.currentYear), style: .caption2, size: dynamicTypeSize))
+        let labelled = Set(shown.map(\.year)
+            .filter { YearStripDensity.showsLabel(year: $0, currentYear: overview.currentYear, stride: stride) }
+            .map(Self.label))
 
         Chart(shown) { stat in
             let isCurrent = stat.year == overview.currentYear
+            let isSelected = stat.year == selected?.year
             BarMark(
                 x: .value(Self.yearAxisLabel, Self.label(stat.year)),
                 y: .value(Self.daysLabel, stat.days),
                 width: .ratio(0.7)
             )
-            .foregroundStyle(Self.barStyle(isCurrent: isCurrent, isSelected: stat.year == selected?.year))
+            .foregroundStyle(Self.barStyle(isCurrent: isCurrent, isSelected: isSelected))
             .clipShape(UnevenRoundedRectangle(topLeadingRadius: 4, bottomLeadingRadius: 1.5,
                                               bottomTrailingRadius: 1.5, topTrailingRadius: 4))
             .annotation(position: .top, spacing: 4) {
-                Text(stat.days, format: .number)
-                    .font(.caption2.monospacedDigit())
-                    .fontWeight(stat.year == peak || isCurrent ? .bold : nil)
-                    .foregroundStyle(isCurrent ? AppTheme.saffronText : .secondary)
+                if allValues || valued.contains(stat.year) {
+                    Text(stat.days, format: .number)
+                        .font(.caption2.monospacedDigit())
+                        .fontWeight(stat.year == peak || isCurrent ? .bold : nil)
+                        .foregroundStyle(isCurrent ? AppTheme.saffronText : .secondary)
+                        .fixedSize()
+                }
             }
             .accessibilityLabel(Self.label(stat.year))
             .accessibilityValue(Self.barValue(stat))
@@ -461,8 +483,11 @@ struct StatsByYearCard: View {
         .chartYAxis(.hidden)
         .chartXAxis {
             AxisMarks { value in
-                AxisValueLabel {
-                    if let year = value.as(String.self) {
+                // A category axis ignores a `values:` subset, so unlabelled
+                // years draw nothing and a label may overhang them; the
+                // stride already leaves each label its measured width.
+                AxisValueLabel(collisionResolution: .disabled) {
+                    if let year = value.as(String.self), labelled.contains(year) {
                         Text(year)
                             .font(.caption2)
                             .fontWeight(year == Self.label(overview.currentYear) ? .bold : nil)
@@ -473,6 +498,7 @@ struct StatsByYearCard: View {
         }
         .chartLegend(.hidden)
         .frame(height: 150)
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { chartWidth = $0 }
 
         if let selected {
             let layout = dynamicTypeSize.isAccessibilitySize

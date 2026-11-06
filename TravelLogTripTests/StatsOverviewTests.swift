@@ -17,6 +17,7 @@
 import Testing
 import Foundation
 import SwiftData
+import SwiftUI
 @testable import TravelLog
 
 @MainActor
@@ -185,7 +186,7 @@ struct StatsOverviewTests {
 
     // MARK: - Overview
 
-    @Test("By Year fills zero years up to this year, keeps the last eight, and This Year reads the same ledger")
+    @Test("By Year fills zero years up to this year from the first year of data, and This Year reads the same ledger")
     func overviewFillsZeroYears() {
         var aggregates = StatsAggregator.Aggregates()
         let now = date(thisYear, 6, 1)
@@ -201,7 +202,8 @@ struct StatsOverviewTests {
         ]
         let overview = StatsOverview(aggregates, now: now, calendar: utc)
 
-        #expect(overview.years.map(\.year) == Array((thisYear - 7)...thisYear))
+        #expect(overview.years.map(\.year) == Array((thisYear - 10)...thisYear))
+        #expect(overview.years.first?.days == 2)
         #expect(overview.currentMonth == 6)
         #expect(overview.years.first { $0.year == thisYear - 2 }?.days == 0)
         #expect(overview.years.last?.days == 5)
@@ -308,7 +310,7 @@ struct StatsOverviewTests {
         #expect(years.last?.count == result.newHexesThisYear)
     }
 
-    @Test("the year strip is zero-filled, ends at the current year, keeps eight years and needs two")
+    @Test("the year strip is zero-filled from the first year to the current year, capped, and needs two")
     func explorationYears() {
         var aggregates = StatsAggregator.Aggregates()
         aggregates.newHexesThisYear = 0
@@ -316,11 +318,18 @@ struct StatsOverviewTests {
                                      .init(year: thisYear - 1, count: 30)]
         let overview = StatsOverview(aggregates, now: date(thisYear, 6, 1), calendar: utc)
         let years = overview.exploration.years
-        #expect(years.map(\.year) == Array((thisYear - 7)...thisYear))
+        #expect(years.map(\.year) == Array((thisYear - 12)...thisYear))
+        #expect(years.first?.count == 40)
         #expect(years.first { $0.year == thisYear - 2 }?.count == 0)
         #expect(years.first { $0.year == thisYear - 1 }?.count == 30)
         #expect(years.last?.count == 0)
         #expect(overview.exploration.showsYears)
+
+        // A stray ancient date cannot flatten the strip.
+        aggregates.newHexesByYear = [.init(year: thisYear - 60, count: 1), .init(year: thisYear - 1, count: 30)]
+        let capped = StatsOverview(aggregates, now: date(thisYear, 6, 1), calendar: utc).exploration.years
+        #expect(capped.count == StatsOverview.maxYears)
+        #expect(capped.last?.year == thisYear)
 
         aggregates.newHexesByYear = [.init(year: thisYear, count: 5)]
         aggregates.newHexesThisYear = 5
@@ -331,6 +340,96 @@ struct StatsOverviewTests {
 
         aggregates.newHexesByYear = nil
         #expect(StatsOverview(aggregates, now: .now, calendar: utc).exploration.years.isEmpty)
+    }
+
+    /// A year strip's width on a 375-point iPhone: the screen less its
+    /// margins and the card's padding.
+    private let stripWidth: CGFloat = 311
+
+    @Test("a long year strip keeps every bar and thins its labels by the room each label needs, counted back from this year")
+    func yearStripDensity() {
+        func strides(labelWidth: CGFloat) -> [Int] {
+            [1, 2, 9, 17, 25, 40].map {
+                YearStripDensity.labelStride(yearCount: $0, width: stripWidth, labelWidth: labelWidth)
+            }
+        }
+        // "2026" in bold caption2 is about 26 points at the default size,
+        // about 64 at an accessibility size.
+        #expect(strides(labelWidth: 26) == [1, 1, 1, 2, 5, 5])
+        #expect(strides(labelWidth: 64) == [1, 1, 2, 5, 10, 10])
+
+        func labelled(_ count: Int, stride: Int) -> [Int] {
+            (2026 - count + 1...2026).filter {
+                YearStripDensity.showsLabel(year: $0, currentYear: 2026, stride: stride)
+            }
+        }
+        #expect(labelled(8, stride: 1) == Array(2019...2026))
+        #expect(labelled(17, stride: 2) == [2010, 2012, 2014, 2016, 2018, 2020, 2022, 2024, 2026])
+        #expect(labelled(40, stride: 10) == [1996, 2006, 2016, 2026])
+        // Too crowded for any round stride: the current year alone.
+        #expect(YearStripDensity.labelStride(yearCount: 40, width: 100, labelWidth: 64) >= 40)
+        #expect(labelled(40, stride: 40) == [2026])
+
+        #expect(YearStripDensity.showsAllValues(yearCount: 10, width: stripWidth, valueWidth: 20))
+        #expect(!YearStripDensity.showsAllValues(yearCount: 10, width: stripWidth, valueWidth: 30))
+        #expect(!YearStripDensity.showsAllValues(yearCount: 11, width: stripWidth, valueWidth: 8))
+        #expect(YearStripDensity.spacing(yearCount: 5, base: 6) == 6)
+        #expect(YearStripDensity.spacing(yearCount: 15, base: 6) == 4)
+        #expect(YearStripDensity.spacing(yearCount: 30, base: 5) == 2)
+    }
+
+    @Test("measured at the reader's text size, labelled years never overlap and this year is always labelled",
+          arguments: [DynamicTypeSize.large, .accessibility3])
+    func yearStripLabelsNeverOverlap(size: DynamicTypeSize) {
+        let labelWidth = YearStripDensity.textWidth("2026", style: .caption2, size: size)
+        #expect(labelWidth > 0)
+        if size.isAccessibilitySize {
+            #expect(labelWidth > YearStripDensity.textWidth("2026", style: .caption2, size: .large))
+        }
+        for count in [1, 2, 9, 17, 25, 40] {
+            let stride = YearStripDensity.labelStride(yearCount: count, width: stripWidth, labelWidth: labelWidth)
+            let labelled = (2026 - count + 1...2026).filter {
+                YearStripDensity.showsLabel(year: $0, currentYear: 2026, stride: stride)
+            }
+            #expect(labelled.last == 2026, "\(count) years")
+            if labelled.count > 1 {
+                let apart = CGFloat(stride) * stripWidth / CGFloat(count)
+                #expect(apart >= labelWidth + YearStripDensity.gap, "\(count) years")
+            }
+        }
+    }
+
+    @Test("Flights by Year draws the same recent years as the other strips, its peak among them; the totals keep every year")
+    func flightYearBarsCapped() {
+        var summary = FlightTotalsSummary()
+        summary.years = (1970...2026).map { .init(year: $0, flights: $0 == 1975 ? 50 : $0 == 2000 ? 5 : 1) }
+        let bars = FlightTotalsSheet.barYears(summary)
+        #expect(bars.years.map(\.year) == Array(1987...2026))
+        #expect(bars.years.count == StatsOverview.maxYears)
+        #expect(bars.busiestYear == .init(year: 2000, flights: 5))
+        #expect(summary.years.count == 57)
+        #expect(summary.busiestYear?.year == 1975)
+
+        // A short history is left whole.
+        summary.years = (2020...2026).map { .init(year: $0, flights: 1) }
+        #expect(FlightTotalsSheet.barYears(summary).years == summary.years)
+    }
+
+    @Test("a value crowding the current year's gives way; far apart, both draw")
+    func yearStripValuesNeverOverlap() {
+        let valueWidth = YearStripDensity.textWidth("9,999", style: .caption2, size: .large)
+        func visible(_ marked: [Int?]) -> Set<Int> {
+            YearStripDensity.visibleValues(marked, yearCount: 40, width: stripWidth, valueWidth: valueWidth)
+        }
+        // Last year tied with this one at the peak: only this year's shows.
+        #expect(visible([39, 38]) == [39])
+        #expect(visible([39, 30]) == [39, 30])
+        // This year, the selection, the peak: each yields to those before it.
+        #expect(visible([39, 37, 20]) == [39, 20])
+        #expect(visible([39, nil, 39]) == [39])
+        #expect(visible([nil, 5]) == [5])
+        // A few wide years leave room for every marked value.
+        #expect(YearStripDensity.visibleValues([1, 0], yearCount: 2, width: stripWidth, valueWidth: valueWidth) == [0, 1])
     }
 
     @Test("coverage measures each country against its area; homes pin first and leave the others")

@@ -21,6 +21,8 @@ struct FlightTotalsSheet: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var memo = SearchMemo<[Flight], Totals>()
     @State private var selectedStation: String?
+    /// The year bars' laid-out width, which sets how much text they show.
+    @State private var yearStripWidth: CGFloat = 320
     /// The distance figure's 46 pt, scaled with the reader's text size.
     @ScaledMetric(relativeTo: .largeTitle) private var distanceSize: CGFloat = 46
 
@@ -382,26 +384,49 @@ struct FlightTotalsSheet: View {
 
     // MARK: By year
 
+    /// The years the bars draw: the most recent `StatsOverview.maxYears`
+    /// (the current year last, or a later flight's), as the other year
+    /// strips cap theirs, so a stray old date cannot flatten them. The
+    /// count, peak, captions and VoiceOver all read this range; the totals
+    /// above still count every flight.
+    static func barYears(_ summary: FlightTotalsSummary) -> FlightTotalsSummary {
+        var capped = summary
+        capped.years = Array(summary.years.suffix(StatsOverview.maxYears))
+        return capped
+    }
+
     @ViewBuilder
-    private func byYear(_ summary: FlightTotalsSummary) -> some View {
+    private func byYear(_ full: FlightTotalsSummary) -> some View {
+        let summary = Self.barYears(full)
         let years = summary.years
         if !years.isEmpty {
             let current = Self.currentYear
             let peak = summary.busiestYear
             let top = max(peak?.flights ?? 1, 1)
-            // Past sixteen years every other label shows, the current one kept.
-            let thin = years.count > 16
+            let width = yearStripWidth
+            // The bars cap their text at xxLarge; the year labels are fixed.
+            let valued = YearStripDensity.visibleValues(
+                [years.firstIndex { $0.year == current && $0.flights > 0 }, years.firstIndex { $0.year == peak?.year }],
+                yearCount: years.count, width: width,
+                valueWidth: YearStripDensity.textWidth(StatsText.grouped(top), style: .caption2,
+                                                       size: min(dynamicTypeSize, .xxLarge)))
+            let stride = YearStripDensity.labelStride(
+                yearCount: years.count, width: width,
+                labelWidth: YearStripDensity.textWidth("\u{2019}" + String(String(current).suffix(2)),
+                                                       font: .systemFont(ofSize: 10)))
+            let thinned = stride > 1
             VStack(alignment: .leading, spacing: 0) {
                 sectionHeader(String(localized: "flight-totals.section.by-year", defaultValue: "Flights by Year", comment: "Flight totals section title over the bars of flights per year."),
                               trailing: years.count == 1
                                 ? String(localized: "flight-totals.years.one", defaultValue: "\(years.count, format: .number.grouping(.never)) year", comment: "Flight totals: beside Flights by Year, how many years the bars span, for one.")
                                 : String(localized: "flight-totals.years.other", defaultValue: "\(years.count, format: .number.grouping(.never)) years", comment: "Flight totals: beside Flights by Year, how many years the bars span, for several."))
                 VStack(alignment: .leading, spacing: 10) {
-                    HStack(alignment: .bottom, spacing: years.count > 20 ? 2 : 5) {
-                        ForEach(years, id: \.year) { entry in
+                    HStack(alignment: .bottom, spacing: YearStripDensity.spacing(yearCount: years.count, base: 5)) {
+                        ForEach(Array(years.enumerated()), id: \.element.year) { index, entry in
                             let isCurrent = entry.year == current
-                            let showsValue = entry.flights > 0 && (isCurrent || entry.year == peak?.year)
-                            let showsLabel = !thin || (current - entry.year).isMultiple(of: 2)
+                            let showsValue = entry.flights > 0 && valued.contains(index)
+                            let showsLabel = YearStripDensity.showsLabel(
+                                year: entry.year, currentYear: current, stride: stride)
                             VStack(spacing: 4) {
                                 Text(verbatim: showsValue ? StatsText.grouped(entry.flights) : " ")
                                     .font(.caption2.weight(.bold))
@@ -409,6 +434,7 @@ struct FlightTotalsSheet: View {
                                     .lineLimit(1)
                                     .minimumScaleFactor(0.6)
                                     .fixedSize(horizontal: false, vertical: true)
+                                    .yearStripOverhang(thinned)
                                 YearBar(height: entry.flights == 0 ? 0 : max(4, (CGFloat(entry.flights) / CGFloat(top) * 86).rounded()),
                                         isCurrent: isCurrent)
                                 Text(verbatim: showsLabel ? "\u{2019}" + String(String(entry.year).suffix(2)) : " ")
@@ -416,10 +442,12 @@ struct FlightTotalsSheet: View {
                                     .foregroundStyle(isCurrent ? AppTheme.saffronText : .secondary)
                                     .lineLimit(1)
                                     .fixedSize()
+                                    .yearStripOverhang(thinned)
                             }
                             .frame(maxWidth: .infinity)
                         }
                     }
+                    .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { yearStripWidth = $0 }
                     .dynamicTypeSize(...DynamicTypeSize.xxLarge)
                     .accessibilityElement(children: .ignore)
                     .accessibilityLabel(String(localized: "flight-totals.section.by-year", defaultValue: "Flights by Year", comment: "Flight totals section title over the bars of flights per year."))
