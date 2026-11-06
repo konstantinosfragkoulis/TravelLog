@@ -4,7 +4,8 @@
 //
 //  Three stay events and three ferry legs form one journey.
 //  The return to Agios Dimitrios is excluded from the destination list,
-//  leaving the journey named "Cephalonia → Lefkada".
+//  leaving the journey named "Cephalonia → Lefkada". A leg names only what
+//  its text states and its forward-geocode confirmed.
 //
 
 import Foundation
@@ -22,15 +23,27 @@ struct PlannedTripChainerTests {
         startDay: Double,
         endDay: Double,
         confidence: PlannedTripConfidence = .high,
-        uuid: String? = nil
+        uuid: String? = nil,
+        location: String? = nil,
+        locality: String? = nil,
+        iso: String? = "GR"
     ) -> PlannedTripChainer.Leg {
         PlannedTripChainer.Leg(
             id: uuid.flatMap(UUID.init(uuidString:)) ?? UUID(),
             title: title,
             startDate: base.addingTimeInterval(startDay * day),
             endDate: base.addingTimeInterval(endDay * day),
-            confidence: confidence
+            confidence: confidence,
+            locationText: location,
+            resolvedLocality: locality,
+            resolvedISOCountryCode: iso
         )
+    }
+
+    private let english = Locale(identifier: "en")
+
+    private func name(_ legs: [PlannedTripChainer.Leg], homeNames: PlannedTripChainer.HomeNames = []) -> String? {
+        PlannedTripChainer.journeys(from: legs, homeNames: homeNames).first?.displayName(locale: english)
     }
 
     @Test("journey display dates exclude the following midnight and preserve timed endpoints")
@@ -122,11 +135,108 @@ struct PlannedTripChainerTests {
         #expect(journeys[0].displayName == "Lefkada")
     }
 
-    @Test func unparsableTitlesFallBackToEarliestLegTitle() {
-        let legs = [leg("Sarah's Wedding", startDay: 0, endDay: 2)]
+    @Test func unconfirmedLegsReadAsAGenericTripAndKeepTheEventTitle() {
+        let legs = [leg("Sarah's Wedding", startDay: 0, endDay: 2, iso: nil)]
         let journeys = PlannedTripChainer.journeys(from: legs, homeNames: [])
-        #expect(journeys[0].displayName == "Sarah's Wedding")
+        #expect(!journeys[0].isNamed)
+        #expect(journeys[0].displayName(locale: english) == "Upcoming Trip")
+        #expect(journeys[0].fallbackTitle == "Sarah's Wedding")
         #expect(journeys[0].destinations.isEmpty)
+        // A route the geocoder has not confirmed names nothing either.
+        #expect(name([leg("Trip to see grandma", startDay: 0, endDay: 2, iso: nil)]) == "Upcoming Trip")
+    }
+
+    // MARK: - Confirmed names
+
+    @Test func titleDestinationStatingTheLocalityNamesTheLocality() {
+        #expect(name([leg("Flight to Rome FCO A3 650", startDay: 0, endDay: 0.2, locality: "Rome", iso: "IT")]) == "Rome")
+        #expect(name([leg("Trip to Rome", startDay: 0, endDay: 3,
+                          location: "Hotel Artemide, Via Nazionale 22, Rome", locality: "Rome", iso: "IT")]) == "Rome")
+    }
+
+    @Test func geocodedTitleDestinationNamesItselfWhenTheLocalityDiffers() {
+        // No location: the scan geocoded "Cephalonia" itself and accepted it.
+        #expect(name([leg("Trip to Cephalonia", startDay: 0, endDay: 3, locality: "Argostoli")]) == "Cephalonia")
+    }
+
+    @Test func locationResolvedPlaceNamesTheLocalityOnlyWhenTheEventStatesIt() {
+        // The hotel's village is stated in the location: a confirmed place.
+        #expect(name([leg("Trip to Cephalonia", startDay: 0, endDay: 3,
+                          location: "Ionian Hotel, Lassi", locality: "Lassi")]) == "Lassi")
+        // Neither the title nor the location says the resolved locality.
+        #expect(name([leg("Trip to Cephalonia", startDay: 0, endDay: 3,
+                          location: "Ionian Hotel", locality: "Argostoli")]) == "Greece")
+        // A place stated in free text, no "to" route at all.
+        #expect(name([leg("Sarah's wedding in Nafplio", startDay: 0, endDay: 2,
+                          location: "Seaside venue", locality: "Nafplio")]) == "Nafplio")
+        // Resolved, but nothing stated: only the country is confident.
+        #expect(name([leg("Sarah's Wedding", startDay: 0, endDay: 2,
+                          location: "Seaside venue", locality: "Nafplio")]) == "Greece")
+    }
+
+    @Test func aCountryStaysOnlyWhenNoNamedPlaceLiesInIt() {
+        let rome = leg("Trip to Rome", startDay: 0, endDay: 3, locality: "Rome", iso: "IT")
+        let hotel = leg("Hotel booking", startDay: 0, endDay: 3, location: "Via Nazionale 22", locality: "Roma", iso: "IT")
+        #expect(name([rome, hotel]) == "Rome")
+        let paris = leg("Hotel booking", startDay: 3.5, endDay: 5, location: "Rue de Rivoli 1", locality: "Paris", iso: "FR")
+        #expect(name([rome, paris]) == "Rome → France")
+    }
+
+    @Test func aLocalityAtHomeNamesNothing() {
+        let legs = [leg("Dinner in Athens", startDay: 0, endDay: 1, location: "Plaka", locality: "Athens")]
+        #expect(name(legs, homeNames: ["Athens"]) == "Upcoming Trip")
+        #expect(name(legs) == "Athens")
+    }
+
+    /// A return flight whose title names no place resolves, through its
+    /// airport, to home: it must not fall back to naming home's country.
+    @Test func aReturnLegResolvingHomeNamesNoCountry() {
+        let outbound = leg("Flight: AZ 123 from London to Rome", startDay: 0, endDay: 0.2,
+                           locality: "Rome", iso: "IT")
+        let back = leg("Flight: BA 456", startDay: 1.5, endDay: 1.7,
+                       location: "Heathrow Airport", locality: "London", iso: "GB")
+        let journeys = PlannedTripChainer.journeys(from: [outbound, back], homeNames: ["London"])
+        #expect(journeys.count == 1)
+        #expect(journeys.first?.titlePlaces == [.place("Rome")])
+        // The chain's origin marks the return without Home data too.
+        #expect(name([outbound, back]) == "Rome")
+        // The location alone stating home is a return as well.
+        let byLocation = leg("Flight: BA 456", startDay: 1.5, endDay: 1.7,
+                             location: "London", locality: nil, iso: "GB")
+        #expect(name([outbound, byLocation], homeNames: ["London"]) == "Rome")
+    }
+
+    // MARK: - Language
+
+    @Test func displayNameDefaultsToTheAppLanguage() {
+        let named = PlannedTripChainer.journeys(from: [
+            leg("Hotel booking", startDay: 0, endDay: 2, location: "Unter den Linden 1", locality: "Berlin", iso: "DE"),
+        ], homeNames: [])[0]
+        let tag = AppLanguagePreference.currentTag()
+        #expect(named.displayName == named.displayName(languageTag: tag))
+        #expect(named.displayName(languageTag: "en") == "Germany")
+        #expect(named.displayName(languageTag: "pt-BR") == "Alemanha")
+    }
+
+    /// A region that picks no shipped variant of the language keeps the
+    /// language instead of falling back to English.
+    @Test func displayNameKeepsALanguageWhoseRegionPicksNoVariant() {
+        let unnamed = PlannedTripChainer.journeys(from: [leg("Sarah's Wedding", startDay: 0, endDay: 2, iso: nil)],
+                                                  homeNames: [])[0]
+        let named = PlannedTripChainer.journeys(from: [
+            leg("Hotel booking", startDay: 0, endDay: 2, location: "Unter den Linden 1", locality: "Berlin", iso: "DE"),
+        ], homeNames: [])[0]
+        let portugueseUS = Locale(identifier: "pt_US")
+        #expect(PlannedJourney.languageTag(for: portugueseUS).hasPrefix("pt-"))
+        #expect(unnamed.displayName(locale: portugueseUS) == "Próxima viagem")
+        #expect(named.displayName(locale: portugueseUS) == "Alemanha")
+        #expect(PlannedJourney.languageTag(for: Locale(identifier: "zh_US")).hasPrefix("zh-"))
+        // The widget's explicit app locale, and supported pairings, as before.
+        let widgetLocale = AppLanguagePreference.locale(for: "pt-PT", regionalLocale: Locale(identifier: "en_US"))
+        #expect(unnamed.displayName(locale: widgetLocale) == "Próxima viagem")
+        #expect(unnamed.displayName(locale: Locale(identifier: "el_US")) == "Επερχόμενο ταξίδι")
+        #expect(named.displayName(locale: english) == "Germany")
+        #expect(PlannedJourney.languageTag(for: Locale(identifier: "pt_BR")) == "pt-BR")
     }
 
     @Test func duplicateDestinationsCollapseCaseAndDiacriticInsensitively() {
@@ -169,7 +279,7 @@ struct PlannedTripChainerTests {
         let journeys = PlannedTripChainer.journeys(from: legs, homeNames: ["London"])
         #expect(journeys.count == 2)
         #expect(journeys[0].displayName == "Portugal")
-        #expect(journeys[1].displayName == "Sarah's Wedding")
+        #expect(journeys[1].fallbackTitle == "Drive to Sarah's Wedding")
     }
 
     /// Without Home data the heuristic honestly can't spot the return;
@@ -253,6 +363,16 @@ struct PlannedTripChainerTests {
         let vessel = PlannedTripChainer.extractRoute(title: "Boat: SKOUROS LINES from LAVREOTIKI AKROTIRAKI to Agios Dimitrios")
         #expect(vessel.origin == "LAVREOTIKI AKROTIRAKI")
         #expect(vessel.destination == "Agios Dimitrios")
+
+        // The place ends where booking detail begins.
+        #expect(PlannedTripChainer.extractRoute(title: "Flight to Rome FCO A3 650").destination == "Rome")
+        #expect(PlannedTripChainer.extractRoute(title: "Trip to Paris for the conference").destination == "Paris")
+        #expect(PlannedTripChainer.extractRoute(title: "Trip to Lisbon (work)").destination == "Lisbon")
+        #expect(PlannedTripChainer.extractRoute(title: "Train to Milano Centrale 08:15").destination == "Milano Centrale")
+        #expect(PlannedTripChainer.extractRoute(title: "Flight to Rome via Munich").destination == "Rome")
+        #expect(PlannedTripChainer.extractRoute(title: "Trip to Portland, Maine").destination == "Portland, Maine")
+        #expect(PlannedTripChainer.extractRoute(title: "Trip to NYC").destination == "NYC")
+        #expect(PlannedTripChainer.extractRoute(title: "Flight from Athens ATH to London LHR - BA 641").origin == "Athens")
 
         let none = PlannedTripChainer.extractRoute(title: "Team standup")
         #expect(none.origin == nil)

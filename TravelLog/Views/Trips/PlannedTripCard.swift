@@ -54,6 +54,20 @@ struct PlannedTripCard: View {
                 }
                 .padding(.top, 8)
 
+                // A generic name keeps the event's own words nearby, as the
+                // source rather than the title.
+                if !journey.isNamed {
+                    Label {
+                        Text(verbatim: journey.fallbackTitle)
+                    } icon: {
+                        Image(systemName: "calendar")
+                    }
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .padding(.top, 6)
+                }
+
                 if journey.legCount > 1 {
                     Label(String(localized: "planned-trip.calendar-events.other", defaultValue: "\(journey.legCount, format: .number.grouping(.never)) calendar events", comment: "Planned journey source count for multiple calendar events."), systemImage: "link")
                         .font(.caption)

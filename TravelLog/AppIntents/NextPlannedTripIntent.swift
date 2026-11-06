@@ -53,20 +53,30 @@ struct NextPlannedTripIntent: AppIntent {
         let dates = DateRangeText.format(
             journey.displayDateRange(), Date.IntervalFormatStyle().day().month(.wide))
         let dialog: IntentDialog
+        // A journey no place confirmed has only a generic name, which
+        // these sentences would read as a destination.
         if journey.startDate <= now {
-            let message = String(
-                localized: "app-intent.next-trip.current",
-                defaultValue: "You're on your \(journey.displayName) trip right now (\(dates)).",
-                comment: "Siri response when the next planned trip is already underway."
-            )
+            let message = journey.isNamed
+                ? String(
+                    localized: "app-intent.next-trip.current",
+                    defaultValue: "You're on your \(journey.displayName) trip right now (\(dates)).",
+                    comment: "Siri response when the next planned trip is already underway.")
+                : String(
+                    localized: "app-intent.next-trip.current.unnamed",
+                    defaultValue: "You're on a trip right now (\(dates)).",
+                    comment: "Siri response when the next planned trip is already underway and no destination is known. The argument is its dates.")
             dialog = IntentDialog("\(message)")
         } else {
             let lead = journey.startDate.formatted(.relative(presentation: .named, unitsStyle: .wide))
-            let message = String(
-                localized: "app-intent.next-trip.upcoming",
-                defaultValue: "Your next trip is \(journey.displayName) \(lead) (\(dates)).",
-                comment: "Siri response describing the next planned trip."
-            )
+            let message = journey.isNamed
+                ? String(
+                    localized: "app-intent.next-trip.upcoming",
+                    defaultValue: "Your next trip is \(journey.displayName) \(lead) (\(dates)).",
+                    comment: "Siri response describing the next planned trip.")
+                : String(
+                    localized: "app-intent.next-trip.upcoming.unnamed",
+                    defaultValue: "Your next trip starts \(lead) (\(dates)).",
+                    comment: "Siri response for the next planned trip when no destination is known. The first argument is a relative time such as tomorrow or in 3 days, the second its dates.")
             dialog = IntentDialog("\(message)")
         }
         return .result(dialog: dialog)

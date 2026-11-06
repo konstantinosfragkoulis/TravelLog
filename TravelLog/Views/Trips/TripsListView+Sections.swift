@@ -86,15 +86,7 @@ extension TripsListView {
     func computeDisplayedJourneys() -> [DisplayedJourney] {
         let now = Date.now
         let rows = upcomingPlannedTrips.filter { !$0.isDeleted && $0.currentUntil() >= now }
-        let legs = rows.map {
-            PlannedTripChainer.Leg(
-                id: $0.id,
-                title: $0.title,
-                startDate: $0.startDate,
-                endDate: $0.endDate,
-                confidence: $0.confidence
-            )
-        }
+        let legs = rows.map(PlannedTripChainer.Leg.init)
         guard !legs.isEmpty else { return [] }
         // Home labels/localities/admin areas let "Trip to <home>" register
         // as a return leg even when no transport leg names the origin. A
@@ -131,7 +123,7 @@ extension TripsListView {
                     resolvedISOCountryCode: $0.resolvedISOCountryCode)
             }
             let parts = Self.journeySearchParts(
-                journeyTitles: [journey.displayName, journey.fallbackTitle] + journey.destinations,
+                journeyTitles: (journey.isNamed ? [journey.displayName] : []) + [journey.fallbackTitle] + journey.destinations,
                 legs: legs,
                 languageTag: languageTag)
             var orderedCodes: [String] = []

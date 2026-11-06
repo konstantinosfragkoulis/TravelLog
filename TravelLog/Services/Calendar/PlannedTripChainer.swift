@@ -11,15 +11,33 @@ import SwiftData
 /// journey named "Cephalonia → Lefkada". Value type built at render time; nothing
 /// here persists; the underlying `PlannedTrip` rows keep their own per-leg
 /// lifecycle (matching/expiry stays per-row).
+///
+/// The name says only where the geocoder agrees with the event. A leg names a
+/// place its own text states and the scan's forward-geocode confirmed, else
+/// the confirmed country, else nothing; a journey with no named leg reads as
+/// a generic upcoming trip. Event text never becomes the name by itself.
 nonisolated struct PlannedJourney: Identifiable, Sendable, Equatable {
+
+    /// One confirmed name: a place as the event or the geocoder spells it,
+    /// or a country by ISO code, localized when displayed.
+    enum TitlePlace: Sendable, Equatable, Hashable {
+        case place(String)
+        case country(String)
+    }
+
     /// The earliest leg's row id — stable across re-renders of the same chain.
     let id: UUID
     /// Every member `PlannedTrip` row id, chronological. Dismissing the
     /// journey dismisses all of them.
     let legIDs: [UUID]
-    /// Destination names in visit order — transit and return legs excluded.
+    /// Destination names the titles' routes give, in visit order, transit and
+    /// return legs excluded. Structural (chaining, search); the name reads
+    /// `titlePlaces`.
     let destinations: [String]
-    /// Earliest leg's title, shown when no destination could be extracted.
+    /// What the name says, in visit order: confirmed places, then countries
+    /// no named place already lies in.
+    var titlePlaces: [TitlePlace] = []
+    /// Earliest leg's title, shown beside a generic name and searched.
     let fallbackTitle: String
     let startDate: Date
     let endDate: Date
@@ -27,24 +45,57 @@ nonisolated struct PlannedJourney: Identifiable, Sendable, Equatable {
     /// chain it anchors).
     let confidence: PlannedTripConfidence
 
+    /// The name in the app's language, which `Locale.current` does not
+    /// carry: Portuguese with a US region reads as an unsupported `pt-US`.
     var displayName: String {
-        displayName(locale: .current)
+        displayName(languageTag: AppLanguagePreference.currentTag())
     }
 
-    /// Locale-explicit route rendering for widgets. The journey itself is
-    /// structured data; only the route separator is localized, and nothing is
-    /// generated or persisted by this display path.
+    /// Whether any leg confirmed a place or country to name the journey by.
+    var isNamed: Bool { !titlePlaces.isEmpty }
+
+    /// Locale-explicit route rendering for widgets.
     func displayName(locale: Locale) -> String {
-        let languageTag = AppLanguagePreference.normalizedSupportedTag(
-            FMLanguagePolicy.canonicalLanguageTag(for: locale)
-        ) ?? "en"
+        displayName(languageTag: Self.languageTag(for: locale))
+    }
+
+    /// The supported app language `locale` asks for. A language whose
+    /// region picks no shipped variant (`pt_US`, `zh_US`) takes the app's or
+    /// the user's variant of it, else its first shipped one, not English.
+    static func languageTag(for locale: Locale) -> String {
+        if let tag = AppLanguagePreference.normalizedSupportedTag(
+            FMLanguagePolicy.canonicalLanguageTag(for: locale)) {
+            return tag
+        }
+        guard let language = locale.language.languageCode?.identifier.lowercased() else { return "en" }
+        let candidates = [AppLanguagePreference.currentTag()] + AppLanguagePreference.preferredTags()
+            + AppLanguagePreference.supportedTags.sorted()
+        return candidates.first { $0.split(separator: "-").first.map(String.init) == language } ?? "en"
+    }
+
+    /// Language-explicit rendering. The journey itself is structured data;
+    /// the route separator, country names and the generic name are
+    /// localized, and nothing is generated or persisted by this display path.
+    func displayName(languageTag rawLanguageTag: String) -> String {
+        let languageTag = AppLanguagePreference.normalizedSupportedTag(rawLanguageTag) ?? "en"
+        guard isNamed else {
+            return AppLanguagePreference.localizedString(
+                key: "planned-trip.display-name.generic",
+                defaultValue: "Upcoming Trip",
+                languageTag: languageTag)
+        }
         let separator = AppLanguagePreference.localizedString(
             key: "planned-trip.display-name.route-separator",
             defaultValue: " → ",
             languageTag: languageTag)
-        return destinations.isEmpty
-            ? fallbackTitle
-            : destinations.joined(separator: separator)
+        let countryLocale = Locale(identifier: languageTag)
+        return titlePlaces.map { place in
+            switch place {
+            case .place(let name): name
+            case .country(let code): countryLocale.localizedString(forRegionCode: code) ?? code
+            }
+        }
+        .joined(separator: separator)
     }
 
     /// All-day legs end at the next midnight; display the last covered day.
@@ -75,13 +126,31 @@ nonisolated enum PlannedTripChainer {
         let startDate: Date
         let endDate: Date
         let confidence: PlannedTripConfidence
+        /// The event's location text, and what the scan's forward-geocode
+        /// resolved for the leg (nil until it resolves).
+        let locationText: String?
+        let resolvedLocality: String?
+        let resolvedISOCountryCode: String?
 
-        init(id: UUID, title: String, startDate: Date, endDate: Date, confidence: PlannedTripConfidence) {
+        init(id: UUID, title: String, startDate: Date, endDate: Date, confidence: PlannedTripConfidence,
+             locationText: String? = nil, resolvedLocality: String? = nil,
+             resolvedISOCountryCode: String? = nil) {
             self.id = id
             self.title = title
             self.startDate = startDate
             self.endDate = endDate
             self.confidence = confidence
+            self.locationText = locationText
+            self.resolvedLocality = resolvedLocality
+            self.resolvedISOCountryCode = resolvedISOCountryCode
+        }
+
+        /// The leg's row, as chaining reads it.
+        init(_ row: PlannedTrip) {
+            self.init(id: row.id, title: row.title, startDate: row.startDate, endDate: row.endDate,
+                      confidence: row.confidence, locationText: row.locationText,
+                      resolvedLocality: row.resolvedLocality,
+                      resolvedISOCountryCode: row.resolvedISOCountryCode)
         }
     }
 
@@ -395,11 +464,114 @@ nonisolated enum PlannedTripChainer {
             id: chain[0].id,
             legIDs: chain.map(\.id),
             destinations: destinations,
+            titlePlaces: titlePlaces(chain: chain, chainOrigin: chainOrigin,
+                                     routesByTitle: routesByTitle, homeKeys: homeKeys),
             fallbackTitle: chain[0].title,
             startDate: chain[0].startDate,
             endDate: chain.map(\.endDate).max() ?? chain[0].endDate,
             confidence: confidence
         )
+    }
+
+    // MARK: - Naming
+
+    /// The journey's confirmed names in visit order. A leg that goes back to
+    /// the chain's origin or home names nothing, place or country; stay-shaped
+    /// legs win over transport legs as for `destinations`; a country stays
+    /// only when no named place lies in it.
+    private static func titlePlaces(
+        chain: [Leg], chainOrigin: String?,
+        routesByTitle: [String: (origin: String?, destination: String?)],
+        homeKeys: (Leg) -> Set<String>
+    ) -> [PlannedJourney.TitlePlace] {
+        var entries: [(place: PlannedJourney.TitlePlace, iso: String?, isTransit: Bool)] = []
+        var indexByKey: [String: Int] = [:]
+        for leg in chain {
+            let route = routesByTitle[leg.title]!
+            let home = homeKeys(leg)
+            // Where the leg goes, by every account it gives: the title's
+            // destination, the resolved locality and the location. Any one
+            // at home or the origin makes it a return ("Flight: BA 456" at
+            // Heathrow resolving to London), whatever it would name.
+            let returnsHome = [route.destination, leg.resolvedLocality, leg.locationText]
+                .compactMap { $0.map(normalized) }
+                .contains { !$0.isEmpty && ($0 == chainOrigin || home.contains($0)) }
+            if returnsHome { continue }
+            guard let place = titlePlace(for: leg, destination: route.destination) else { continue }
+            let key: String
+            switch place {
+            case .place(let name):
+                // The name is the destination or the locality, both checked.
+                key = normalized(name)
+                if key.isEmpty { continue }
+            case .country(let code):
+                key = "country:" + code
+            }
+            let iso = leg.resolvedISOCountryCode?.uppercased()
+            let isTransit = hasTransitPrefix(title: leg.title) || route.origin != nil
+            if let existing = indexByKey[key] {
+                if entries[existing].isTransit && !isTransit {
+                    entries[existing] = (place, iso, false)
+                }
+            } else {
+                indexByKey[key] = entries.count
+                entries.append((place, iso, isTransit))
+            }
+        }
+        let stays = entries.filter { !$0.isTransit }
+        let chosen = stays.isEmpty ? entries : stays
+        let placeCountries = Set(chosen.compactMap { entry -> String? in
+            if case .place = entry.place { return entry.iso }
+            return nil
+        })
+        return chosen.compactMap { entry in
+            if case .country(let code) = entry.place, placeCountries.contains(code) { return nil }
+            return entry.place
+        }
+    }
+
+    /// What one leg can name, or nil before its forward-geocode resolves.
+    /// In order of confidence:
+    /// 1. the resolved locality, when the title's destination states it
+    ///    ("Flight to Rome FCO" names Rome);
+    /// 2. the title's destination, when it was itself the geocoded text (the
+    ///    event has no location), so the geocoder accepted it as a place
+    ///    ("Trip to Cephalonia");
+    /// 3. the resolved locality, when the title or location states it
+    ///    ("Sarah's wedding in Nafplio");
+    /// 4. the resolved country: the geocoder found the place, but the event
+    ///    never names it the same way (a hotel address).
+    static func titlePlace(for leg: Leg, destination: String?) -> PlannedJourney.TitlePlace? {
+        let iso = leg.resolvedISOCountryCode?.trimmingCharacters(in: .whitespacesAndNewlines).uppercased() ?? ""
+        let locality = leg.resolvedLocality?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        guard !iso.isEmpty || !locality.isEmpty else { return nil }
+        let location = leg.locationText?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        if !locality.isEmpty, let destination, containsPhrase(locality, in: destination) {
+            return .place(locality)
+        }
+        if let destination, location.isEmpty {
+            return .place(destination)
+        }
+        if !locality.isEmpty, containsPhrase(locality, in: leg.title) || containsPhrase(locality, in: location) {
+            return .place(locality)
+        }
+        return iso.isEmpty ? nil : .country(iso)
+    }
+
+    /// Whether `text` contains `phrase` as whole words, case, accent and
+    /// script folded ("Ρώμη" meets "Rome"; "York" is not in "New York").
+    static func containsPhrase(_ phrase: String, in text: String) -> Bool {
+        func tokens(_ value: String) -> [String] {
+            TripTitleStore.normalizedPlaceName(value)
+                .split(whereSeparator: { !$0.isLetter && !$0.isNumber })
+                .map(String.init)
+        }
+        let wanted = tokens(phrase)
+        let haystack = tokens(text)
+        guard !wanted.isEmpty, wanted.count <= haystack.count else { return false }
+        return (0...(haystack.count - wanted.count)).contains {
+            Array(haystack[$0..<$0 + wanted.count]) == wanted
+        }
     }
 
     // MARK: - Route extraction
@@ -446,8 +618,26 @@ nonisolated enum PlannedTripChainer {
         /(?i)^(?:trip|flight|travel|drive|ferry|boat|train|bus|sail(?:ing)?)\s+to\s+(.+)$/
     }
 
+    /// The place part of a captured route endpoint: it ends where booking
+    /// detail begins, at a bracket, a spaced dash or bar, "for", "with" or
+    /// "via", or the first token with a digit (a flight number or time),
+    /// and trailing airport codes go ("Rome FCO A3 650" → "Rome").
     private static func cleaned(_ raw: String) -> String? {
         var text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        for marker in [" (", " [", " | ", " - ", " \u{2013} ", " \u{2014} ", " \u{00B7} ", " for ", " with ", " via "] {
+            if let range = text.range(of: marker, options: .caseInsensitive) {
+                text = String(text[..<range.lowerBound])
+            }
+        }
+        var words = text.split(separator: " ", omittingEmptySubsequences: true).map(String.init)
+        if let digit = words.firstIndex(where: { $0.contains(where: \.isNumber) }) {
+            words = Array(words[..<digit])
+        }
+        while words.count > 1, let last = words.last,
+              last.count == 3, last.allSatisfy({ $0.isASCII && $0.isUppercase }) {
+            words.removeLast()
+        }
+        text = words.joined(separator: " ")
         while let last = text.last, ".,;:!?)".contains(last) {
             text.removeLast()
         }
@@ -492,10 +682,7 @@ extension PlannedTripChainer {
         // Low-confidence legs ride along into chaining; `nextJourney` then
         // surfaces medium+ journeys only.
         let current = rows.filter { $0.currentUntil() >= now }
-        let legs = current.map {
-            Leg(id: $0.id, title: $0.title,
-                startDate: $0.startDate, endDate: $0.endDate, confidence: $0.confidence)
-        }
+        let legs = current.map(Leg.init)
         // Home names let a return leg that only names the Home city end the
         // chain.
         try WidgetStoreRead.check(.homes)
