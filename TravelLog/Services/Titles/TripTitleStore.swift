@@ -359,7 +359,7 @@ nonisolated enum TripTitleStore {
     /// The current, source-matching row for one language. Invalid, stale, and
     /// duplicate rows remain invisible while CloudKit convergence catches up.
     /// A row of an older generation shows only where no current one does and
-    /// none will be written (`showsOlderGenerations`).
+    /// none will be written (`admitsGeneration`, `showsOlderGenerations`).
     static func preferredVariant(
         for trip: Trip,
         languageTag: String,
@@ -389,20 +389,41 @@ nonisolated enum TripTitleStore {
         // A higher generation wins the content order, so an older winner
         // means no row of the minimum generation matches.
         guard let winner,
-              winner.generationVersion >= minimumGenerationVersion
-                || showsOlderGenerations(of: trip) else { return nil }
+              admitsGeneration(
+                winner.generationVersion,
+                showsOlderGenerations: showsOlderGenerations(of: trip),
+                minimumGenerationVersion: minimumGenerationVersion) else { return nil }
         return winner
     }
 
     /// Whether `trip` may show a source-matching variant of an older
-    /// generation: it has stays but no destination among them, so its stays
-    /// give no title (`TripTitlePolicy.titleOptions`) and localization never
-    /// writes it a current variant. A title such a trip keeps is a grounded
-    /// one an older build generated (`titleStands`), and that build's
-    /// translation is the only one it will have. Any other trip shows its
-    /// canonical title until localization writes the current variant.
+    /// generation: no destination among its stays, so localization never
+    /// writes it a current variant. A trip with stays but no destination
+    /// gets no title from them (`TripTitlePolicy.titleOptions`), and a title
+    /// it keeps is a grounded one an older build generated (`titleStands`);
+    /// one with no stays at all keeps whatever title it has. Either way that
+    /// build's translation is the only one it will have. Any other trip shows
+    /// its canonical title until localization writes the current variant.
     static func showsOlderGenerations(of trip: Trip) -> Bool {
-        !(trip.stays ?? []).isEmpty && trip.destinationCount == 0
+        showsOlderGenerations(destinationCount: trip.destinationCount)
+    }
+
+    /// `showsOlderGenerations(of:)` for a trip, or a parked record of one,
+    /// whose stays hold `destinationCount` destinations.
+    static func showsOlderGenerations(destinationCount: Int) -> Bool {
+        destinationCount == 0
+    }
+
+    /// The one generation rule for a source-matching variant, shared by
+    /// display and by every path that carries variants to another row
+    /// (an exact-membership rebuild, a Removed Trips record, its restore):
+    /// a row they drop is one localization may never write again.
+    static func admitsGeneration(
+        _ generationVersion: Int,
+        showsOlderGenerations: Bool,
+        minimumGenerationVersion: Int = currentGenerationVersion
+    ) -> Bool {
+        generationVersion >= minimumGenerationVersion || showsOlderGenerations
     }
 
     static func localizedTitle(

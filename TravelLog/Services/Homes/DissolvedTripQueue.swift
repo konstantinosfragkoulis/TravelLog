@@ -252,6 +252,14 @@ nonisolated struct DissolvedTripRecord: Codable, Sendable, Identifiable, Equatab
         postSplitHolders = merged.isEmpty ? nil : merged
     }
 
+    /// `TripTitleStore.showsOlderGenerations` for the trip as recorded: no
+    /// recorded stay is a destination.
+    nonisolated var showsOlderTitleGenerations: Bool {
+        TripTitleStore.showsOlderGenerations(destinationCount: stays.reduce(into: 0) { count, ref in
+            if StayCategory(rawValue: ref.categoryRaw) == .destination { count += 1 }
+        })
+    }
+
     /// Resolve the review-row title in the requested app language. The stored
     /// `displayName` remains only a compatibility fallback for queue files
     /// written before the structured title fields existed.
@@ -263,6 +271,7 @@ nonisolated struct DissolvedTripRecord: Codable, Sendable, Identifiable, Equatab
         }
         if let canonicalTitle = TripTitleStore.normalized(aiGeneratedTitle) {
             let sourceRevision = titleSourceRevision
+            let showsOlderGenerations = showsOlderTitleGenerations
             var winner: LocalizedTitleRef?
             for candidate in localizedTitles ?? [] {
                 guard AppLanguagePreference.normalizedSupportedTag(
@@ -272,7 +281,8 @@ nonisolated struct DissolvedTripRecord: Codable, Sendable, Identifiable, Equatab
                           title, languageTag: languageTag),
                       TripTitleStore.normalized(candidate.sourceTitle) == canonicalTitle,
                       candidate.sourceRevision == sourceRevision,
-                      candidate.generationVersion >= TripTitleStore.currentGenerationVersion
+                      TripTitleStore.admitsGeneration(
+                          candidate.generationVersion, showsOlderGenerations: showsOlderGenerations)
                 else { continue }
                 let normalized = LocalizedTitleRef(
                     id: candidate.id,

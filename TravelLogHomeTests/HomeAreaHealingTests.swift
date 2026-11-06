@@ -1157,7 +1157,9 @@ struct HomeAreaHealingTests {
         let ctx = ModelContext(container)
         let home = makeHomeRow(in: ctx)
         let trip = makeVillageTrip(in: ctx, startDay: 0)
-        trip.aiGeneratedTitle = "Village Weekend"
+        // The title the stay gives: a restore derives any other.
+        trip.stays?.first?.locality = "Marathon"
+        trip.aiGeneratedTitle = "Marathon"
         let tripID = trip.id
         let localizedWinnerID = try #require(UUID(
             uuidString: "00000000-0000-0000-0000-000000000001"))
@@ -1165,20 +1167,20 @@ struct HomeAreaHealingTests {
             uuidString: "00000000-0000-0000-0000-000000000002"))
         ctx.insert(TripTitleVariant(
             id: UUID(), languageTag: "el", title: "Παλιά γενιά",
-            sourceTitle: "Village Weekend", generationVersion: 1,
+            sourceTitle: "Marathon", generationVersion: 1,
             updatedAt: date(day: 10), trip: trip))
         ctx.insert(TripTitleVariant(
             id: localizedLargerTieID, languageTag: "el", title: "Μεγαλύτερο UUID",
-            sourceTitle: "Village Weekend", generationVersion: TripTitleStore.currentGenerationVersion,
+            sourceTitle: "Marathon", generationVersion: TripTitleStore.currentGenerationVersion,
             updatedAt: date(day: 5), trip: trip))
         ctx.insert(TripTitleVariant(
             id: localizedWinnerID, languageTag: "el", title: "Ω χαμένος",
-            sourceTitle: "Village Weekend", generationVersion: TripTitleStore.currentGenerationVersion,
+            sourceTitle: "Marathon", generationVersion: TripTitleStore.currentGenerationVersion,
             updatedAt: date(day: 5), trip: trip))
         ctx.insert(TripTitleVariant(
             id: localizedWinnerID, languageTag: "el",
             title: "Σαββατοκύριακο στο χωριό",
-            sourceTitle: "Village Weekend", generationVersion: TripTitleStore.currentGenerationVersion,
+            sourceTitle: "Marathon", generationVersion: TripTitleStore.currentGenerationVersion,
             updatedAt: date(day: 5), trip: trip))
         ctx.insert(TripTitleVariant(
             id: UUID(), languageTag: "fr", title: "Titre périmé",
@@ -1222,12 +1224,14 @@ struct HomeAreaHealingTests {
         let ctx = ModelContext(container)
         let home = makeHomeRow(in: ctx)
         let trip = makeVillageTrip(in: ctx, startDay: 0)
-        trip.aiGeneratedTitle = "Village Weekend"
+        // The title the stay gives: a restore derives any other.
+        trip.stays?.first?.locality = "Marathon"
+        trip.aiGeneratedTitle = "Marathon"
         let validID = try #require(UUID(
             uuidString: "00000000-0000-0000-0000-000000000002"))
         ctx.insert(TripTitleVariant(
             id: validID, languageTag: "el", title: "Χωριό και νησί",
-            sourceTitle: "Village Weekend", generationVersion: TripTitleStore.currentGenerationVersion,
+            sourceTitle: "Marathon", generationVersion: TripTitleStore.currentGenerationVersion,
             updatedAt: date(day: 1), trip: trip))
         // Newer, higher generation and a smaller UUID: it wins every metadata
         // tiebreak, but an incomplete list has no display authority.
@@ -1236,7 +1240,7 @@ struct HomeAreaHealingTests {
         ctx.insert(TripTitleVariant(
             id: malformedID,
             languageTag: "el", title: "Χωριό και",
-            sourceTitle: "Village Weekend", generationVersion: TripTitleStore.currentGenerationVersion + 1,
+            sourceTitle: "Marathon", generationVersion: TripTitleStore.currentGenerationVersion + 1,
             updatedAt: date(day: 9), trip: trip))
         addIncludeOverride(in: ctx, homeID: home.id)
         try ctx.save()
@@ -1393,10 +1397,12 @@ struct HomeAreaHealingTests {
         unnamed.country = "Greece"
         unnamed.isoCountryCode = "GR"
         let trip = makeVillageTrip(in: context, startDay: 0)
-        trip.aiGeneratedTitle = "Village Weekend"
+        // The title the stay gives: a restore derives any other.
+        trip.stays?.first?.locality = "Marathon"
+        trip.aiGeneratedTitle = "Marathon"
         context.insert(TripTitleVariant(
             languageTag: "de", title: "Dorfwochenende",
-            sourceTitle: "Village Weekend", generationVersion: TripTitleStore.currentGenerationVersion,
+            sourceTitle: "Marathon", generationVersion: TripTitleStore.currentGenerationVersion,
             updatedAt: .now, trip: trip))
         addIncludeOverride(in: context, homeID: athens.id)
         try context.save()
@@ -1424,7 +1430,7 @@ struct HomeAreaHealingTests {
             record, markStaysSacred: true) == .restored)
         let restored = try #require(try context.fetch(
             FetchDescriptor<Trip>()).first)
-        #expect(restored.aiGeneratedTitle == "Village Weekend")
+        #expect(restored.aiGeneratedTitle == "Marathon")
         let variants = try context.fetch(FetchDescriptor<TripTitleVariant>())
         #expect(variants.map(\.title) == ["Dorfwochenende"])
         #expect(variants.first?.trip?.id == record.id)

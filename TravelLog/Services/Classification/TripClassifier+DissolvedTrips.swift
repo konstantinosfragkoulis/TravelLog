@@ -45,6 +45,7 @@ extension TripClassifier {
     ) -> DissolvedTripRecord {
         var localizedTitlesByKey: [[String]: DissolvedTripRecord.LocalizedTitleRef] = [:]
         if let canonicalTitle = TripTitleStore.normalized(trip.aiGeneratedTitle) {
+            let showsOlderGenerations = TripTitleStore.showsOlderGenerations(of: trip)
             for variant in trip.localizedTitles ?? [] {
                 guard let languageTag = AppLanguagePreference.normalizedSupportedTag(
                         variant.languageTag),
@@ -54,7 +55,8 @@ extension TripClassifier {
                           title, languageTag: languageTag),
                       TripTitleStore.normalized(variant.sourceTitle) == canonicalTitle,
                       variant.sourceRevision == trip.titleSourceRevision,
-                      variant.generationVersion >= TripTitleStore.currentGenerationVersion
+                      TripTitleStore.admitsGeneration(
+                          variant.generationVersion, showsOlderGenerations: showsOlderGenerations)
                 else { continue }
                 let ref = DissolvedTripRecord.LocalizedTitleRef(
                     id: variant.id,
@@ -457,7 +459,7 @@ extension TripClassifier {
             // set. The restore commits once and the record is pruned after
             // it, so an unreadable home-place index rolls back and retries.
             guard trip.recomputeSummary() else { throw TripTitleStore.HomePlaceNamesUnreadable() }
-            applyRecordedDerivedArtifacts(
+            try applyRecordedDerivedArtifacts(
                 of: record, to: trip, replacingSynced: returnedTrip != nil)
             try insertMissingPhotoAnnotations(of: record)
             try saveDissolvedRestore()
@@ -477,9 +479,15 @@ extension TripClassifier {
     /// one takes the record's whatever changed; a row's own gives way only to a record whose semantics still
     /// match. `replacingSynced` marks a returned row, whose own synced titles are dropped unless the record
     /// proves its title (custom names are never touched).
+    /// The final title is worked out under the current title policy first, as the launch pass derives every
+    /// stored title (`TripTitleStore.invalidateGeneratedTitles`): a record an older build parked can hold a
+    /// title that policy no longer gives, and that pass may have latched before it came back. A recorded title
+    /// that stands comes back with its translations; any other is never installed, so a trip whose own title
+    /// stands keeps it, its revision and its translations, and any other takes the default. Throws
+    /// `HomePlaceNamesUnreadable` when the trip era's home places cannot be read, so the restore rolls back.
     private func applyRecordedDerivedArtifacts(
         of record: DissolvedTripRecord, to trip: Trip, replacingSynced: Bool
-    ) {
+    ) throws {
         let semanticStillMatches = record.derivedSemanticDigest
             == TripTitleStore.semanticDigest(
                 for: TripTitleStore.semanticSnapshot(for: trip))
@@ -519,12 +527,26 @@ extension TripClassifier {
             trip.summarySourceRaw = record.summarySourceRaw
             trip.summaryGeneratedAt = record.endDate ?? record.startDate
         }
+        var localizedTitlesByKey: [[String]: DissolvedTripRecord.LocalizedTitleRef] = [:]
+        let hasCustomName = TripTitleStore.normalized(trip.customName) != nil
+        // A trip titled now is derived below; an untitled one whose record
+        // does not prove its title waits for Stage 5.
+        var derivesTitle = TripTitleStore.normalized(trip.aiGeneratedTitle) != nil
+        if titleInputsStillMatch, !keepsSyncedTitle,
+           TripTitleStore.normalized(record.aiGeneratedTitle) != nil {
+            derivesTitle = true
+        }
+        // The recorded title is installed only when it is the final one: one
+        // the current policy no longer gives never replaces the trip's own
+        // title (a returned row's current default keeps its revision and
+        // translations), and an untitled trip takes the default below.
         if titleInputsStillMatch, !keepsSyncedTitle,
            let canonicalTitle = TripTitleStore.normalized(
-                record.aiGeneratedTitle) {
+                record.aiGeneratedTitle),
+           try hasCustomName || recordedTitleStands(canonicalTitle, on: trip) {
             trip.aiGeneratedTitle = canonicalTitle
             trip.titleSourceRevision = record.titleSourceRevision
-            var localizedTitlesByKey: [[String]: DissolvedTripRecord.LocalizedTitleRef] = [:]
+            let showsOlderGenerations = TripTitleStore.showsOlderGenerations(of: trip)
             for ref in record.localizedTitles ?? [] {
                 guard let languageTag = AppLanguagePreference.normalizedSupportedTag(
                         ref.languageTag),
@@ -534,7 +556,8 @@ extension TripClassifier {
                           title, languageTag: languageTag),
                       TripTitleStore.normalized(ref.sourceTitle) == canonicalTitle,
                       ref.sourceRevision == record.titleSourceRevision,
-                      ref.generationVersion >= TripTitleStore.currentGenerationVersion
+                      TripTitleStore.admitsGeneration(
+                          ref.generationVersion, showsOlderGenerations: showsOlderGenerations)
                 else { continue }
                 let normalizedRef = DissolvedTripRecord.LocalizedTitleRef(
                     id: ref.id, languageTag: languageTag, title: title,
@@ -562,15 +585,34 @@ extension TripClassifier {
                     localizedTitlesByKey[key] = normalizedRef
                 }
             }
-            for ref in localizedTitlesByKey.values {
-                modelContext.insert(TripTitleVariant(
-                    id: ref.id, languageTag: ref.languageTag,
-                    title: ref.title, sourceTitle: ref.sourceTitle,
-                    sourceRevision: ref.sourceRevision,
-                    generationVersion: ref.generationVersion,
-                    updatedAt: ref.updatedAt, trip: trip))
+        }
+        if !hasCustomName, derivesTitle {
+            _ = try TripTitleStore.homePlaceNames(for: trip, in: modelContext)
+            // A title that stands is left as it is, revision and translations
+            // included; only a real change rotates the revision and drops them.
+            if TripTitleStore.invalidateGeneratedTitles(for: trip, in: modelContext) {
+                localizedTitlesByKey = [:]
             }
         }
+        for ref in localizedTitlesByKey.values {
+            modelContext.insert(TripTitleVariant(
+                id: ref.id, languageTag: ref.languageTag,
+                title: ref.title, sourceTitle: ref.sourceTitle,
+                sourceRevision: ref.sourceRevision,
+                generationVersion: ref.generationVersion,
+                updatedAt: ref.updatedAt, trip: trip))
+        }
+    }
+
+    /// Whether a recorded generated title stands for the restored trip's
+    /// inputs under the current policy (`TripTitleStore.titleStands`).
+    private func recordedTitleStands(_ title: String, on trip: Trip) throws -> Bool {
+        let stays = TripTitleStore.semanticSnapshot(for: trip).stays
+        let homePlaces = try TripTitleStore.homePlaceNames(for: trip, in: modelContext)
+        return TripTitleStore.titleStands(
+            title,
+            among: TripTitlePolicy.titleAlternatives(stays: stays, homePlaceNames: homePlaces),
+            stays: stays, homePlaceNames: homePlaces)
     }
 
     private func saveDissolvedRestore() throws {
@@ -720,7 +762,7 @@ extension TripClassifier {
             // the record's one completion; roll back and keep the record.
             guard trip.recomputeSummary() else { throw TripTitleStore.HomePlaceNamesUnreadable() }
             // The joined membership may not be the one its synced artifacts described.
-            applyRecordedDerivedArtifacts(of: record, to: trip, replacingSynced: true)
+            try applyRecordedDerivedArtifacts(of: record, to: trip, replacingSynced: true)
             try insertMissingPhotoAnnotations(of: record)
             try saveDissolvedRestore()
             return .restored
@@ -927,7 +969,7 @@ extension TripClassifier {
             do {
                 if let replacingSynced {
                     guard trip.recomputeSummary() else { throw TripTitleStore.HomePlaceNamesUnreadable() }
-                    applyRecordedDerivedArtifacts(of: record, to: trip, replacingSynced: replacingSynced)
+                    try applyRecordedDerivedArtifacts(of: record, to: trip, replacingSynced: replacingSynced)
                 }
                 try insertMissingPhotoAnnotations(of: record)
                 if modelContext.hasChanges { try saveDissolvedRestore() }

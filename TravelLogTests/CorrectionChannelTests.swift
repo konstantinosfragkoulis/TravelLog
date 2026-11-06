@@ -1243,19 +1243,22 @@ struct CorrectionChannelTests {
     }
 
     /// The two-stay village trip titled for its whole membership, with a German
-    /// translation and a summary.
+    /// translation and a summary. Its second stay names the place, so the
+    /// title is the one the current policy gives (a restore derives any other).
     private func makeTitledTwoStayVillageTrip(
         in ctx: ModelContext
     ) throws -> (trip: Trip, stayIDs: [UUID]) {
         let fixture = try makeTwoStayVillageTrip(in: ctx, userEdited: true)
+        let named = try #require(fixture.trip.stays?.first { $0.id == fixture.stayIDs[1] })
+        named.locality = "Marathon"
         let revision = UUID()
-        fixture.trip.aiGeneratedTitle = "Village Weekend"
+        fixture.trip.aiGeneratedTitle = "Marathon"
         fixture.trip.titleSourceRevision = revision
         fixture.trip.aiGeneratedSummary = "A quiet village weekend."
         fixture.trip.summarySourceRaw = SummarySource.foundationModels.rawValue
         ctx.insert(TripTitleVariant(
             languageTag: "de", title: "Dorfwochenende",
-            sourceTitle: "Village Weekend", sourceRevision: revision,
+            sourceTitle: "Marathon", sourceRevision: revision,
             generationVersion: TripTitleStore.currentGenerationVersion, updatedAt: .now, trip: fixture.trip))
         try ctx.save()
         return (fixture.trip, fixture.stayIDs)
@@ -1333,7 +1336,7 @@ struct CorrectionChannelTests {
 
         #expect(await completes(path, record: record, classifier: classifier))
         let trip = try #require(try ctx.fetch(FetchDescriptor<Trip>()).first)
-        #expect(trip.aiGeneratedTitle == "Village Weekend")
+        #expect(trip.aiGeneratedTitle == "Marathon")
         #expect(trip.titleSourceRevision == record.titleSourceRevision)
         #expect(trip.aiGeneratedSummary == "A quiet village weekend.")
         let variants = try ctx.fetch(FetchDescriptor<TripTitleVariant>())
@@ -1355,10 +1358,10 @@ struct CorrectionChannelTests {
         let record = try #require(await classifier.drainParkedDissolvedTrips().first)
         let returned = try returnTrip(
             tripID, holding: [fixture.stayIDs[0]], userEdited: true, in: ctx)
-        let synced = try titleReturnedRow(returned, "Village Weekend", in: ctx)
+        let synced = try titleReturnedRow(returned, "Marathon", in: ctx)
         let french = TripTitleVariant(
             languageTag: "fr", title: "Week-end au village",
-            sourceTitle: "Village Weekend", sourceRevision: synced.revision,
+            sourceTitle: "Marathon", sourceRevision: synced.revision,
             generationVersion: TripTitleStore.currentGenerationVersion, updatedAt: .now, trip: returned)
         ctx.insert(french)
         try ctx.save()
@@ -1367,7 +1370,7 @@ struct CorrectionChannelTests {
         #expect(await classifier.restoreDissolvedTrip(
             record, markStaysSacred: true) == .restored)
         let trip = try #require(try ctx.fetch(FetchDescriptor<Trip>()).first)
-        #expect(trip.aiGeneratedTitle == "Village Weekend")
+        #expect(trip.aiGeneratedTitle == "Marathon")
         #expect(trip.titleSourceRevision == synced.revision)
         let variantIDs = try ctx.fetch(FetchDescriptor<TripTitleVariant>()).map(\.id)
         #expect(Set(variantIDs) == [synced.variantID, frenchID])
@@ -1395,7 +1398,9 @@ struct CorrectionChannelTests {
         let trip = try #require(try ctx.fetch(FetchDescriptor<Trip>()).first)
         #expect(trip.customName == "Paris with Mum")
         #expect(trip.displayName == "Paris with Mum")
-        #expect(trip.aiGeneratedTitle == nil, "the name is not the record's, so its title is unproven")
+        #expect(trip.aiGeneratedTitle == "Marathon",
+                "the name is not the record's, so its title is derived again, not taken from the record")
+        #expect(trip.titleSourceRevision != record.titleSourceRevision)
     }
 
     @Test("a stayless returned row takes the removed trip's title for its reattached stays, or a derived one once they changed",
@@ -1424,7 +1429,7 @@ struct CorrectionChannelTests {
             #expect(trip.aiGeneratedTitle == "Renamed Village")
             #expect(variantIDs.isEmpty)
         } else {
-            #expect(trip.aiGeneratedTitle == "Village Weekend")
+            #expect(trip.aiGeneratedTitle == "Marathon")
             #expect(trip.titleSourceRevision == record.titleSourceRevision)
             #expect(trip.aiGeneratedSummary == "A quiet village weekend.")
             #expect(variantIDs == Set((record.localizedTitles ?? []).map(\.id)))

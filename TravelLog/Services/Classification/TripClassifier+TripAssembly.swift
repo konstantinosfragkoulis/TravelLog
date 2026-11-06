@@ -140,6 +140,7 @@ extension TripClassifier {
             trip.aiGeneratedTitle) else { return nil }
 
         var winners: [String: TripTitleVariant] = [:]
+        let showsOlderGenerations = TripTitleStore.showsOlderGenerations(of: trip)
         for variant in trip.localizedTitles ?? [] {
             guard let tag = AppLanguagePreference.normalizedSupportedTag(
                 variant.languageTag),
@@ -148,7 +149,8 @@ extension TripClassifier {
                   variant.sourceRevision == trip.titleSourceRevision,
                   TripTitleStore.isUsableVariantTitle(
                       variant.title, languageTag: tag),
-                  variant.generationVersion >= TripTitleStore.currentGenerationVersion
+                  TripTitleStore.admitsGeneration(
+                      variant.generationVersion, showsOlderGenerations: showsOlderGenerations)
             else { continue }
             if let incumbent = winners[tag] {
                 if TripTitleStore.hasPreferredContent(variant, over: incumbent) {

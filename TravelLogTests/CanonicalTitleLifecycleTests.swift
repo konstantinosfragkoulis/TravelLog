@@ -702,6 +702,175 @@ struct CanonicalTitleLifecycleTests {
         #expect(try fetchTrip(grounded.id, in: container)?.displayName(languageTag: "el") == "Βέλμορα")
     }
 
+    @Test("a stayless trip the user kept shows the translation an older build stored, and nothing takes it away")
+    func staylessTripKeepsOlderGenerationTranslation() async throws {
+        let container = try TestSupport.makeInMemoryContainer()
+        let context = ModelContext(container)
+        let trip = Trip(startDate: Self.start)
+        trip.endDate = Self.start.addingTimeInterval(86_400)
+        trip.isComplete = true
+        trip.userEdited = true
+        trip.aiGeneratedTitle = "Velmora"
+        let revision = UUID()
+        trip.titleSourceRevision = revision
+        context.insert(trip)
+        context.insert(TripTitleVariant(
+            languageTag: "el", title: "Βελμόρα", sourceTitle: "Velmora",
+            sourceRevision: revision, generationVersion: TripTitleStore.currentGenerationVersion - 1,
+            trip: trip))
+        try context.save()
+        #expect(try fetchTrip(trip.id, in: container)?.displayName(languageTag: "el") == "Βελμόρα")
+
+        // Neither the title passes nor localization touch a trip with no stays.
+        let pass = await AppDelegate.recomputeAllTripSummariesForMetroRefresh(modelContainer: container)
+        #expect(pass.saved)
+        #expect(AppDelegate.reconcileStoredTitles(modelContainer: container))
+        let service = TripTitleLocalizationService(modelContainer: container)
+        await service.generateLocalizedTitlesStage(maxTripsPerCall: nil, languageTag: "el")
+
+        let kept = try #require(try fetchTrip(trip.id, in: container))
+        #expect(kept.aiGeneratedTitle == "Velmora")
+        #expect(kept.titleSourceRevision == revision)
+        #expect(kept.displayName(languageTag: "el") == "Βελμόρα")
+    }
+
+    @Test("an all-transit trip's older translation is parked by This Wasn't a Trip, shows in Removed Trips and comes back with Restore")
+    func allTransitOlderTranslationSurvivesRemovedTrips() async throws {
+        let container = try TestSupport.makeInMemoryContainer()
+        let context = ModelContext(container)
+        let trip = try makeTrip([("Velmora", 2)], in: context)
+        for stay in trip.stays ?? [] { stay.category = .transit }
+        trip.recomputeSummary()
+        trip.aiGeneratedTitle = "Velmora"
+        let revision = UUID()
+        trip.titleSourceRevision = revision
+        let variant = TripTitleVariant(
+            languageTag: "el", title: "Βελμόρα", sourceTitle: "Velmora",
+            sourceRevision: revision, generationVersion: TripTitleStore.currentGenerationVersion - 1,
+            trip: trip)
+        context.insert(variant)
+        try context.save()
+        let tripID = trip.id
+        let variantID = variant.id
+        #expect(trip.displayName(languageTag: "el") == "Βελμόρα")
+
+        let classifier = TripClassifier(modelContainer: container)
+        await classifier.setGeneratedTitleRevocationPendingForTesting(false)
+        #expect(await classifier.demoteSeededTrip(tripID).isDemoted)
+        let record = try #require(await classifier.drainParkedDissolvedTrips().first)
+        #expect(record.localizedTitles?.map(\.id) == [variantID])
+        #expect(record.displayName(languageTag: "el") == "Βελμόρα")
+
+        #expect(await classifier.restoreDissolvedTrip(record, markStaysSacred: true) == .restored)
+        let restored = try #require(try fetchTrip(tripID, in: container))
+        #expect(restored.aiGeneratedTitle == "Velmora")
+        #expect(restored.titleSourceRevision == revision)
+        #expect((restored.localizedTitles ?? []).map(\.id) == [variantID])
+        #expect(restored.displayName(languageTag: "el") == "Βελμόρα")
+    }
+
+    @Test("completing a partly returned trip keeps its current title, revision and translations when the archive holds an obsolete title")
+    func partlyReturnedTripKeepsCurrentTitleOverObsoleteArchive() async throws {
+        let container = try TestSupport.makeInMemoryContainer()
+        let context = ModelContext(container)
+        let trip = try makeTrip([("Aegina", 20), ("Hydra", 30)], in: context)
+        // The archive keeps a model title an older build stored.
+        trip.aiGeneratedTitle = "Hydra & Aegina"
+        let archivedRevision = UUID()
+        trip.titleSourceRevision = archivedRevision
+        context.insert(TripTitleVariant(
+            languageTag: "el", title: "Ύδρα και Αίγινα", sourceTitle: "Hydra & Aegina",
+            sourceRevision: archivedRevision, trip: trip))
+        try context.save()
+        let tripID = trip.id
+        let firstStayID = try #require(trip.orderedStays.first?.id)
+
+        let classifier = TripClassifier(modelContainer: container)
+        await classifier.setGeneratedTitleRevocationPendingForTesting(false)
+        #expect(await classifier.demoteSeededTrip(tripID).isDemoted)
+        let record = try #require(await classifier.drainParkedDissolvedTrips().first)
+        #expect(record.aiGeneratedTitle == "Hydra & Aegina")
+
+        // The row synced back holding one stay, titled by a current device
+        // with the default for the whole trip and its translation.
+        let writer = ModelContext(container)
+        let returned = Trip(startDate: record.startDate)
+        returned.id = tripID
+        returned.endDate = record.endDate
+        returned.isComplete = true
+        returned.userEdited = true
+        writer.insert(returned)
+        let stay = try #require(try writer.fetch(FetchDescriptor<Stay>(
+            predicate: #Predicate { $0.id == firstStayID })).first)
+        stay.trip = returned
+        stay.orderInTrip = 0
+        stay.category = .destination
+        stay.userOverridden = false
+        let currentRevision = UUID()
+        returned.aiGeneratedTitle = "Aegina & Hydra"
+        returned.titleSourceRevision = currentRevision
+        let synced = TripTitleVariant(
+            languageTag: "el", title: "Αίγινα και Ύδρα", sourceTitle: "Aegina & Hydra",
+            sourceRevision: currentRevision, trip: returned)
+        writer.insert(synced)
+        try writer.save()
+        let syncedID = synced.id
+
+        #expect(await classifier.restoreDissolvedTrip(record, markStaysSacred: true) == .restored)
+        let completed = try #require(try fetchTrip(tripID, in: container))
+        #expect(completed.orderedStays.count == 2)
+        #expect(completed.aiGeneratedTitle == "Aegina & Hydra")
+        #expect(completed.titleSourceRevision == currentRevision)
+        #expect((completed.localizedTitles ?? []).map(\.id) == [syncedID])
+        #expect(completed.displayName(languageTag: "el") == "Αίγινα και Ύδρα")
+    }
+
+    @Test("a restored trip's title is derived under the current policy, so localization can translate it; a custom name comes back exactly",
+          arguments: [nil, "Saronic with Mum"] as [String?])
+    func restoredTitleIsDerivedUnderCurrentPolicy(customName: String?) async throws {
+        let container = try TestSupport.makeInMemoryContainer()
+        let context = ModelContext(container)
+        let trip = try makeTrip([("Aegina", 20), ("Hydra", 30)], in: context)
+        trip.customName = customName
+        // A model title an older build stored, ordered unlike the default.
+        trip.aiGeneratedTitle = "Hydra & Aegina"
+        let revision = UUID()
+        trip.titleSourceRevision = revision
+        context.insert(TripTitleVariant(
+            languageTag: "el", title: "Ύδρα και Αίγινα", sourceTitle: "Hydra & Aegina",
+            sourceRevision: revision, trip: trip))
+        try context.save()
+        let tripID = trip.id
+
+        let classifier = TripClassifier(modelContainer: container)
+        await classifier.setGeneratedTitleRevocationPendingForTesting(false)
+        #expect(await classifier.demoteSeededTrip(tripID).isDemoted)
+        let record = try #require(await classifier.drainParkedDissolvedTrips().first)
+        #expect(record.aiGeneratedTitle == "Hydra & Aegina")
+
+        #expect(await classifier.restoreDissolvedTrip(record, markStaysSacred: true) == .restored)
+        let restored = try #require(try fetchTrip(tripID, in: container))
+        #expect(restored.customName == customName)
+        if let customName {
+            #expect(restored.displayName(languageTag: "en") == customName)
+            #expect(restored.displayName(languageTag: "el") == customName)
+            return
+        }
+        #expect(restored.aiGeneratedTitle == "Aegina & Hydra")
+        #expect(restored.titleSourceRevision != revision)
+        #expect((restored.localizedTitles ?? []).isEmpty)
+
+        let service = TripTitleLocalizationService(modelContainer: container)
+        await service.setPlaceNamesForTesting { place, languageTag in
+            guard languageTag == "el" else { return nil }
+            return ["Aegina": "Αίγινα", "Hydra": "Ύδρα"][place.name]
+        }
+        await service.generateLocalizedTitlesStage(maxTripsPerCall: nil, languageTag: "el")
+        let localized = try #require(try fetchTrip(tripID, in: container))
+        let shown = try #require(TripTitleStore.localizedTitle(for: localized, languageTag: "el"))
+        #expect(shown.contains("Αίγινα") && shown.contains("Ύδρα"))
+    }
+
     @Test("titles arriving from an older device are checked as the launch pass checks them")
     func arrivingTitlesAreChecked() throws {
         let container = try TestSupport.makeInMemoryContainer()
