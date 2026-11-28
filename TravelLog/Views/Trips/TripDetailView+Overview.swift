@@ -116,12 +116,12 @@ extension TripDetailView {
     /// The map's stations in route order: destinations with nights on the
     /// big ring, visits left the same day on the small one.
     static func mapStations(_ orderedStays: [Stay]) -> [TripMapStation] {
-        // The route between the places of the trip: transit stops such as
-        // the airports at either end would pull the frame out to the whole
-        // journey, so they stay on the Stops list only.
-        let destinations = orderedStays.filter { $0.category == .destination }
-        let orderedStays = destinations.isEmpty ? orderedStays : destinations
-        return orderedStays.map { stay in
+        let shown = mapStopIndices(orderedStays.map {
+            MapStopFacts(isDestination: $0.category == .destination,
+                         isAirport: $0.isAirport,
+                         arrivedByFlight: $0.transitMode == .flight)
+        })
+        return shown.map { orderedStays[$0] }.map { stay in
             TripMapStation(
                 id: stay.persistentModelID,
                 name: stay.locality ?? String(localized: "trip-detail.place.unknown", defaultValue: "Unknown", comment: "Fallback place name in trip details."),
@@ -130,6 +130,32 @@ extension TripDetailView {
                 longitude: stay.centroidLongitude,
                 isBase: stay.category == .destination && !TimelineStop.isDayTrip(stay))
         }
+    }
+
+    /// What `mapStopIndices` reads of a stay.
+    struct MapStopFacts: Equatable {
+        let isDestination: Bool
+        let isAirport: Bool
+        let arrivedByFlight: Bool
+    }
+
+    /// The stays the route map shows, as indices in route order: the trip on
+    /// the ground at the far end of its flights. That is every destination,
+    /// every stop between destinations, the stops from the last landing
+    /// before the first destination, and the stops from the last destination
+    /// to the next flight out. Airports and the home side of the journey
+    /// (the drive to the airport, or the road out of home on a trip with no
+    /// flight) would pull the frame out to the whole journey, so they stay on
+    /// the Stops list only. A trip with no destination yet shows every stop.
+    static func mapStopIndices(_ stays: [MapStopFacts]) -> [Int] {
+        guard let firstDestination = stays.firstIndex(where: \.isDestination),
+              let lastDestination = stays.lastIndex(where: \.isDestination)
+        else { return Array(stays.indices) }
+        let landings = stays.indices.filter { stays[$0].arrivedByFlight }
+        let start = landings.last { $0 <= firstDestination } ?? firstDestination
+        // The stop before the next landing is where that flight left from.
+        let end = landings.first { $0 > lastDestination }.map { $0 - 1 } ?? lastDestination
+        return (start...end).filter { stays[$0].isDestination || !stays[$0].isAirport }
     }
 
     // MARK: - Header Section
