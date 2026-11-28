@@ -470,7 +470,7 @@ struct HexMapView: View {
         // framing — so feeding it the unfiltered set would make those
         // disagree with both the map overlays and Stats, which is exactly the
         // drift the single shared `HexVisibility` rule exists to prevent. A
-        // hidden (aerial-only) cell has no overlay to tap and must not be
+        // hidden (flown-over) cell has no overlay to tap and must not be
         // counted or framed.
         hexRows = result.rows
         hexCountryCodes = result.countryCodes

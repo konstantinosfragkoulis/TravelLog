@@ -192,16 +192,38 @@ struct StatsAggregatorTests {
 
     // MARK: - Hex count (row-filter rule)
 
+    /// A flight from `takeOff`: a cell-less origin, then `waypoints` fixes in
+    /// the air (the first holds the flight), then the arrival airport in
+    /// `arrivalHex` (holding the flight itself when there is no waypoint).
+    private func flight(waypoints: [String], arrivalHex: String = "", takeOff: Date) -> [Stay] {
+        var stays = [makeStay(category: .transit, start: takeOff.addingTimeInterval(-3 * 3_600),
+                              end: takeOff.addingTimeInterval(-10 * 60))]
+        for (offset, hex) in waypoints.enumerated() {
+            let start = takeOff.addingTimeInterval(Double(offset) * 15 * 60)
+            let waypoint = makeStay(category: .transit, hex: hex, start: start,
+                                    end: start.addingTimeInterval(5 * 60))
+            if offset == 0 { waypoint.transitFromPreviousRaw = TransitMode.flight.rawValue }
+            stays.append(waypoint)
+        }
+        let landing = takeOff.addingTimeInterval(Double(waypoints.count + 1) * 15 * 60)
+        let arrival = makeStay(category: .transit, hex: arrivalHex, start: landing,
+                               end: landing.addingTimeInterval(2 * 3_600))
+        arrival.isAirport = true
+        if waypoints.isEmpty { arrival.transitFromPreviousRaw = TransitMode.flight.rawValue }
+        stays.append(arrival)
+        return stays
+    }
+
     @Test("totalHexes counts visible ROWS — a hidden hex with no HexVisit row is not subtracted")
     func hexCountIgnoresPhantomHiddenHexes() {
-        // Rows exist for A (real visit), B (aerial flyover), D (road trip).
+        // Rows exist for A (real visit), B (flown over), D (road trip).
         let hexVisits = [makeHexVisit(Self.hexA), makeHexVisit(Self.hexB), makeHexVisit(Self.hexD)]
         let visited = [makeStay(category: .destination, hex: Self.hexA)]
-        let transit = [
-            makeTransitStay(hex: Self.hexB, mode: .flight),    // hidden, row exists
-            makeTransitStay(hex: Self.hexC, mode: .flight),    // hidden, NO row (phantom centroid hex)
-            makeTransitStay(hex: Self.hexD, mode: .automotive) // surface → paints
-        ]
+        let road = makeTransitStay(hex: Self.hexD, mode: .automotive) // surface → paints
+        road.startTime = date(2026, 2, 27)
+        road.endTime = road.startTime.addingTimeInterval(600)
+        // B: in the air, row exists. C: in the air, NO row (phantom centroid hex).
+        let transit = flight(waypoints: [Self.hexB, Self.hexC], takeOff: date(2026, 3, 1)) + [road]
 
         let result = StatsAggregator.aggregate(
             visitedStays: visited, transitStays: transit, trips: [],
@@ -214,22 +236,22 @@ struct StatsAggregatorTests {
         #expect(result.totalHexes == 2)
     }
 
-    @Test("airport waypoint hexes hide; a hex shared with a real visit never hides")
+    @Test("an airport the user landed at shows; a fix in the air sharing a real hex never hides")
     func airportAndSharedHexRules() {
-        let hexVisits = [makeHexVisit(Self.hexA), makeHexVisit(Self.hexB)]
+        let hexVisits = [makeHexVisit(Self.hexA), makeHexVisit(Self.hexB), makeHexVisit(Self.hexC)]
         let visited = [makeStay(category: .destination, hex: Self.hexA)]
-        let transit = [
-            makeTransitStay(hex: Self.hexA, mode: .flight),              // shares real hex → A stays
-            makeTransitStay(hex: Self.hexB, mode: nil, isAirport: true)  // airport waypoint → hides
-        ]
+        // A: in the air, but a real hex. B: landed at, holding the flight. C:
+        // landed at after a waypoint.
+        let transit = flight(waypoints: [Self.hexA], arrivalHex: Self.hexC, takeOff: date(2026, 3, 1))
+            + flight(waypoints: [], arrivalHex: Self.hexB, takeOff: date(2026, 3, 5))
 
         let result = StatsAggregator.aggregate(
             visitedStays: visited, transitStays: transit, trips: [],
             hexVisits: hexVisits, totalPings: 0, totalStays: 3,
-            flightCount: 0, trackingSince: nil
+            flightCount: 2, trackingSince: nil
         )
 
-        #expect(result.totalHexes == 1)
+        #expect(result.totalHexes == 3)
     }
 
     @Test("hidden transit hexes stay out of the new-this-year count and the per-country counts, as out of the total")
@@ -241,10 +263,8 @@ struct StatsAggregatorTests {
         }
         let hexVisits = [row(Self.hexA, "GR"), row(Self.hexB, "QA"), row(Self.hexC, "QA")]
         let visited = [makeStay(category: .destination, hex: Self.hexA)]
-        let transit = [
-            makeTransitStay(hex: Self.hexB, mode: nil, isAirport: true), // airport waypoint
-            makeTransitStay(hex: Self.hexC, mode: .flight)                // flyover
-        ]
+        // Both flown over.
+        let transit = flight(waypoints: [Self.hexB, Self.hexC], takeOff: date(2026, 3, 1))
 
         let result = StatsAggregator.aggregate(
             visitedStays: visited, transitStays: transit, trips: [],

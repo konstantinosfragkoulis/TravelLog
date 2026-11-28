@@ -185,8 +185,8 @@ final class LocationService: NSObject, Sendable {
         // Wi-Fi fix, which carries NO valid altitude (verticalAccuracy < 0),
         // so this filter cannot catch it — altitude-based rejection is
         // physically impossible without a GPS altitude. Those phantom
-        // in-flight fixes are instead mitigated downstream: the aerial
-        // hex-hide rule (`HexVisibility`, flight/airport) and TransitInferer's
+        // in-flight fixes are instead mitigated downstream: the hex-hide
+        // rule (`HexVisibility`, a flight journey's waypoints) and TransitInferer's
         // geometry-only `.flight` detection (≥300 km + airport endpoint +
         // impossible ground speed) keep most of them off "visited" surfaces.
         // Best-effort by design; not a guarantee.

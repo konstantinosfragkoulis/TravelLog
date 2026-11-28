@@ -59,8 +59,9 @@ struct WidgetStoreReadsTests {
 
     // MARK: - Travel Stats / Travel Counter
 
-    /// Three visited stays in three countries, one surface and one flight-only
-    /// transit hex, HexVisit rows for every hex, and one completed trip.
+    /// Three visited stays in three countries, one surface transit hex and one
+    /// fix in the air (the flight's waypoint before the arrival an hour on),
+    /// HexVisit rows for every hex, and one completed trip.
     private func statsStore() throws -> ModelContainer {
         let container = try TestSupport.makeInMemoryContainer()
         let context = ModelContext(container)
@@ -73,6 +74,7 @@ struct WidgetStoreReadsTests {
         stay(context, .routine, hex: "86c", iso: "IT", offsetHours: 2)
         stay(context, .transit, hex: "86road", iso: nil, offsetHours: 3)
         stay(context, .transit, hex: "86sky", iso: nil, offsetHours: 4, flight: true)
+        stay(context, .destination, hex: "86a", iso: "FR", offsetHours: 5)
         for hex in ["86a", "86b", "86c", "86road", "86sky"] {
             context.insert(HexVisit(h3Index: hex, firstVisited: base, centerLatitude: 0, centerLongitude: 0))
         }
@@ -90,10 +92,12 @@ struct WidgetStoreReadsTests {
         #expect(stats.cityCount >= 1)
         let hidden = HexVisibility.hiddenHexes(
             transit: [
-                .init(h3Index: "86road", isFlight: false, isAirport: false),
-                .init(h3Index: "86sky", isFlight: true, isAirport: false),
+                .init(h3Index: "86road", isAirborne: false),
+                .init(h3Index: "86sky", isAirborne: true),
             ],
             realHexes: ["86a", "86b", "86c"])
+        let airborne = try HexVisibility.airborneStayIDs(in: ModelContext(container))
+        #expect(airborne.count == 1)
         #expect(try HexVisibility.visibleHexVisitCount(hidden: hidden, in: container)
             == stats.hexCount)
         #expect(try Stay.widgetVisitedCountryCodes(in: container, pageSize: 1) == ["FR", "GR", "IT"])
@@ -153,6 +157,7 @@ struct WidgetStoreReadsTests {
           arguments: [
             (WidgetStoreRead.completedTripCount, 1),
             (WidgetStoreRead.transitPage, 2),
+            (WidgetStoreRead.airborneStays, 1),
             // The second HexVisit page, after the first succeeded.
             (WidgetStoreRead.hexVisitCount, 2),
           ])

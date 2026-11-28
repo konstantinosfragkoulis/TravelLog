@@ -456,6 +456,27 @@ nonisolated enum FlightJudge {
             }
             return result
         }
+
+        /// Where the recorded flights went. From each stay holding `.flight`
+        /// the walk passes the journey's waypoints, fixes in the air, and stops
+        /// at the anchor it reaches: the arrival, on the ground. A flight held
+        /// by an anchor (an airport the phone saw it land at) is its own
+        /// arrival. A walk cut at `maxMembers` has no arrival.
+        func recordedFlights() -> (airborne: Set<UUID>, arrivals: Set<UUID>) {
+            var airborne = Set<UUID>()
+            var arrivals = Set<UUID>()
+            for index in stays.indices where stays[index].mode == .flight {
+                var cursor = index
+                var walked = 0
+                while !isAnchor[cursor], let later = next[cursor], walked < FlightJudge.maxMembers {
+                    airborne.insert(stays[cursor].id)
+                    walked += 1
+                    cursor = later
+                }
+                if isAnchor[cursor] { arrivals.insert(stays[cursor].id) }
+            }
+            return (airborne, arrivals)
+        }
     }
 
     /// An origin anchor and the stays after it, the last one the

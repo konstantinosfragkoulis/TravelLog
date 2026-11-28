@@ -9,8 +9,8 @@ import Ch3
 nonisolated enum HexMapDataLoader {
     struct Inputs: Sendable {
         let transit: [HexVisibility.TransitStay]
-        /// Real-visit hexes; only those among the all-aerial transit hexes (the
-        /// only ones it decides) when there are at most 500 of those.
+        /// Real-visit hexes; only those among the all-airborne transit hexes
+        /// (the only ones it decides) when there are at most 500 of those.
         let realHexes: Set<String>
         let rows: [HexVisitSnapshot]
     }
@@ -87,33 +87,33 @@ nonisolated enum HexMapDataLoader {
         var transitDescriptor = FetchDescriptor<Stay>(
             predicate: #Predicate { $0.categoryRaw == "transit" }
         )
-        // Read only the scalar fields used here, avoiding weather and ping-ID
-        // blobs. Compare the stored transit mode to avoid actor-isolated accessors.
-        transitDescriptor.propertiesToFetch = [\.h3IndexRes6, \.categoryRaw, \.transitFromPreviousRaw, \.isAirport]
+        // Read only the scalar fields used here, avoiding weather and ping-ID blobs.
+        transitDescriptor.propertiesToFetch = [\.id, \.h3IndexRes6, \.categoryRaw]
         let transitStays = try context.fetch(transitDescriptor)
+        try Task.checkCancellation()
+        let airborne = try HexVisibility.airborneStayIDs(in: context)
         var transit: [HexVisibility.TransitStay] = []
         transit.reserveCapacity(transitStays.count)
         for stay in transitStays {
             try Task.checkCancellation()
             transit.append(HexVisibility.TransitStay(
                 h3Index: stay.h3IndexRes6,
-                isFlight: stay.transitFromPreviousRaw == TransitMode.flight.rawValue,
-                isAirport: stay.isAirport
+                isAirborne: airborne.contains(stay.id)
             ))
         }
 
-        // Only an all-aerial transit hex can be hidden, and a real stay matters
+        // Only an all-airborne transit hex can be hidden, and a real stay matters
         // only there: up to one IN list (500 values)
         // read the real stays in those hexes alone, beyond it the one all-real
         // read. The hidden set equals the all-real read's either way.
-        let aerialOnly = Array(HexVisibility.hiddenHexes(transit: transit, realHexes: []))
+        let airborneOnly = Array(HexVisibility.hiddenHexes(transit: transit, realHexes: []))
         var realHexes = Set<String>()
-        // With no all-aerial hex no real stay can change visibility: nothing to read.
-        if !aerialOnly.isEmpty {
+        // With no all-airborne hex no real stay can change visibility: nothing to read.
+        if !airborneOnly.isEmpty {
             try Task.checkCancellation()
-            var realDescriptor = aerialOnly.count <= 500
+            var realDescriptor = airborneOnly.count <= 500
                 ? FetchDescriptor<Stay>(predicate: #Predicate {
-                    aerialOnly.contains($0.h3IndexRes6) && ($0.categoryRaw == "home"
+                    airborneOnly.contains($0.h3IndexRes6) && ($0.categoryRaw == "home"
                         || $0.categoryRaw == "routine" || $0.categoryRaw == "destination")
                 })
                 : FetchDescriptor<Stay>(predicate: #Predicate {

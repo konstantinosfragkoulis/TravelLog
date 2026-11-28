@@ -512,6 +512,9 @@ extension TripClassifier {
                 stay.startTime.timeIntervalSinceReferenceDate.bitPattern,
                 stay.isAirport ? 1 : 0,
                 stay.userOverridden ? 1 : 0,
+                // A recorded flight makes the airport it lands at count
+                // (`TripClassifier.confidenceInputs`).
+                stay.transitFromPreviousRaw == TransitMode.flight.rawValue ? 1 : 0,
             ]
             if isTransit {
                 fields += [

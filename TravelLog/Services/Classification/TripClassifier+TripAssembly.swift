@@ -1222,16 +1222,29 @@ extension TripClassifier {
             stayStarts: group.map(\.startTime), rings: homeRings)
         guard !memberships.isEmpty else { return nil }
         return TripConfidence.excursions(
-            from: group.map(Self.confidenceInput), memberships: memberships)
+            from: Self.confidenceInputs(group), memberships: memberships)
             .compactMap(\.accretionClearsAt)
             .min()
     }
 
-    private static func confidenceInput(_ stay: Stay) -> TripConfidence.StayInput {
-        TripConfidence.StayInput(
-            id: stay.id, start: stay.startTime, end: stay.endTime,
-            latitude: stay.centroidLatitude, longitude: stay.centroidLongitude,
-            isTransitNode: stay.isAirport)
+    /// The gate's view of a group's stays. An airport is a neutral transit
+    /// node: being at one says nothing of how far the user went (dropping
+    /// someone off, collecting them, working there). An airport a recorded
+    /// flight landed at is not: it is the far end of that flight and counts
+    /// with its distance like any place the user reached. `FlightJudge`
+    /// finds the landing, walking from the stay that holds the flight past
+    /// the waypoints in the air to the anchor it reached, as the map reads
+    /// the same walk for the cells only flown over.
+    nonisolated static func confidenceInputs(_ group: [Stay]) -> [TripConfidence.StayInput] {
+        let arrivals = group.contains { $0.transitFromPreviousRaw == TransitMode.flight.rawValue }
+            ? FlightJudge.Timeline(group.map { $0.flightJudgeStay(departed: []) }).recordedFlights().arrivals
+            : []
+        return group.map { stay in
+            TripConfidence.StayInput(
+                id: stay.id, start: stay.startTime, end: stay.endTime,
+                latitude: stay.centroidLatitude, longitude: stay.centroidLongitude,
+                isTransitNode: stay.isAirport && !arrivals.contains(stay.id))
+        }
     }
 
     /// A group clears when one of its runs scores as a trip, or when no home existed
@@ -1244,7 +1257,7 @@ extension TripClassifier {
         admitsUnscored: Bool = true
     ) -> Bool {
         return TripConfidence.excursions(
-            from: group.map(Self.confidenceInput), memberships: memberships)
+            from: Self.confidenceInputs(group), memberships: memberships)
             .contains { $0.isTrip || (admitsUnscored && !$0.hasScoringMembership) }
     }
 
@@ -1323,14 +1336,8 @@ extension TripClassifier {
             if memberships.isEmpty {
                 exemption = "no shaped home covers this era"
             } else {
-                let inputs = group.map {
-                    TripConfidence.StayInput(
-                        id: $0.id, start: $0.startTime, end: $0.endTime,
-                        latitude: $0.centroidLatitude,
-                        longitude: $0.centroidLongitude,
-                        isTransitNode: $0.isAirport)
-                }
-                let excursions = TripConfidence.excursions(from: inputs, memberships: memberships)
+                let excursions = TripConfidence.excursions(
+                    from: Self.confidenceInputs(group), memberships: memberships)
                 // An unscored run's zero is a placeholder, not a suppression score.
                 if excursions.contains(where: { !$0.hasScoringMembership }) {
                     exemption = "no home's dates span a run"

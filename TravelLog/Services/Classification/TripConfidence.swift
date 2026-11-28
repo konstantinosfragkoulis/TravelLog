@@ -66,7 +66,9 @@ nonisolated enum TripConfidence {
         let end: Date
         let latitude: Double
         let longitude: Double
-        /// Airport / port / station. See `Excursion` for why these are neutral.
+        /// Airport / port / station. See `Excursion` for why these are neutral;
+        /// the trip gate leaves out an airport a recorded flight landed at
+        /// (`TripClassifier.confidenceInputs`).
         let isTransitNode: Bool
 
         init(id: UUID, start: Date, end: Date, latitude: Double, longitude: Double,

@@ -202,7 +202,7 @@ nonisolated enum StatsAggregator {
         // `compute`
         case visited, transit, trips, hexVisits, homes
         case pingCount, stayCount, flightCount, trackingSince, unclassified
-        case temporaryHomes, visits
+        case temporaryHomes, visits, airborne
         // `compute`, only when a temporary home exists: the ledger's
         // projected adapter, which makes its own reads (`TemporaryHomeLedger.Read`)
         case awayLedger
@@ -214,7 +214,7 @@ nonisolated enum StatsAggregator {
         static let computeReads: [Read] = [
             .visited, .transit, .trips, .hexVisits, .homes,
             .pingCount, .stayCount, .flightCount, .trackingSince, .unclassified,
-            .temporaryHomes, .visits,
+            .temporaryHomes, .visits, .airborne,
         ]
         static let lifetimeReads: [Read] = [
             .lifetimeVisited, .lifetimeCompletedTrips, .lifetimeFlights, .lifetimeTravelDays,
@@ -447,6 +447,9 @@ nonisolated enum StatsAggregator {
         // The stays a visit's departure ended: the flight judge reads their
         // end as the last fix there.
         let departedStayIDs = Set(try fetching(.visits) { Array(try Visit.departedStayIDs(in: context)) })
+        // The map's and the widget's read of the fixes in the air, so the
+        // three hex counts hide the same cells.
+        let airborneStayIDs = Set(try fetching(.airborne) { Array(try HexVisibility.airborneStayIDs(in: context)) })
 
         // Each row's fields are read once; every reduction below works on values.
         // Copies check cancellation per row, as the model-read passes did.
@@ -503,6 +506,7 @@ nonisolated enum StatsAggregator {
             farthestAnchors: farthestAnchors,
             awayLedger: awayLedger,
             departedStayIDs: departedStayIDs,
+            airborneStayIDs: airborneStayIDs,
             now: now,
             calendar: calendar,
             checkCancellation: checkCancellation
@@ -688,6 +692,10 @@ nonisolated enum StatsAggregator {
             totalPings: totalPings, totalStays: totalStays, flightCount: flightCount,
             trackingSince: trackingSince, homeCountryCodes: homeCountryCodes,
             anchors: anchors, farthestAnchors: farthestAnchors, awayLedger: awayLedger,
+            // The seam has no store to read: the judge reads the given stays.
+            airborneStayIDs: FlightJudge.Timeline((visitedStays + transitStays + unclassifiedStays).map {
+                $0.flightJudgeStay(departed: [])
+            }).recordedFlights().airborne,
             now: now, calendar: calendar, checkCancellation: checkCancellation)
     }
 
@@ -710,6 +718,8 @@ nonisolated enum StatsAggregator {
         farthestAnchors: [HomeAnchor]?,
         awayLedger: TemporaryHomeLedger.Result?,
         departedStayIDs: Set<UUID> = [],
+        // The fixes in the air (`HexVisibility.airborneStayIDs`).
+        airborneStayIDs: Set<UUID>,
         now: Date,
         calendar: Calendar,
         checkCancellation: () throws -> Void
@@ -733,23 +743,17 @@ nonisolated enum StatsAggregator {
             return $0.isComplete
         }
 
-        // Use the SAME HexVisibility row filter as the map; aerial-only transit hexes are hidden.
+        // Use the SAME HexVisibility row filter as the map; hexes only flown over are hidden.
         // Never subtract hidden.count: centroid hexes may have no HexVisit row.
         let realHexes = Set(try visitedStays.compactMap {
             try checkCancellation()
             return $0.h3IndexRes6.isEmpty ? nil : $0.h3IndexRes6
         })
-        let flightRaw = TransitMode.flight.rawValue
         let hiddenHexes = try HexVisibility.hiddenHexes(
             transit: transitStays.map {
                 try checkCancellation()
                 return HexVisibility.TransitStay(
-                    h3Index: $0.h3IndexRes6,
-                    // Stored-field compare; only the exact "flight" raw value
-                    // decodes to `.flight`, so this matches `transitMode == .flight`.
-                    isFlight: $0.transitFromPreviousRaw == flightRaw,
-                    isAirport: $0.isAirport
-                )
+                    h3Index: $0.h3IndexRes6, isAirborne: airborneStayIDs.contains($0.id))
             },
             realHexes: realHexes
         )

@@ -42,12 +42,30 @@ struct HexMapDataLoaderTests {
             distanceFromHomeKm: 0, pingIDs: []
         )
         row.category = category
-        row.transitFromPreviousRaw = flight ? TransitMode.flight.rawValue : nil
         row.isAirport = airport
         // Unused large fields must not change the projected result.
         row.weatherData = Data(repeating: 0xAA, count: 32_768)
         context.insert(row)
+        if flight { Self.placeInFlight(row, day: index + 1, from: date, context: context) }
         return row
+    }
+
+    /// Makes `row` a fix in the air: it holds the flight and sits between an
+    /// origin and an arrival of its own on `day`, both without a cell, so only
+    /// `row` can paint or hide one.
+    static func placeInFlight(_ row: Stay, day: Int, from date: Date, context: ModelContext) {
+        let takeOff = date.addingTimeInterval(Double(day) * 86_400)
+        row.startTime = takeOff
+        row.endTime = takeOff.addingTimeInterval(5 * 60)
+        row.transitFromPreviousRaw = TransitMode.flight.rawValue
+        for (start, end) in [(-3 * 3_600.0, -10 * 60.0), (30 * 60.0, 3 * 3_600.0)] {
+            let anchor = Stay(
+                startTime: takeOff.addingTimeInterval(start), endTime: takeOff.addingTimeInterval(end),
+                centroidLatitude: row.centroidLatitude, centroidLongitude: row.centroidLongitude,
+                h3IndexRes6: "", pingCount: 2, distanceFromHomeKm: 0, pingIDs: [])
+            anchor.category = .transit
+            context.insert(anchor)
+        }
     }
 
     @Test("background reads preserve visibility, ordering, metadata and geometry")
@@ -56,8 +74,8 @@ struct HexMapDataLoaderTests {
         let context = container.mainContext
         context.autosaveEnabled = false
         for index in 0..<8 { try visit(index, context: context, invalid: index == 7) }
-        try stay(0, context: context, flight: true) // hidden
-        try stay(1, context: context, airport: true) // hidden
+        try stay(0, context: context, flight: true) // in the air: hidden
+        try stay(1, context: context, airport: true) // an airport stood in: shown
         try stay(2, context: context) // surface
         try stay(3, context: context, flight: true)
         try stay(3, context: context) // surface wins
@@ -71,7 +89,7 @@ struct HexMapDataLoaderTests {
         // Independent full-fetch reference using the expected visible cells.
         let expected = try context.fetch(FetchDescriptor<HexVisit>(
             sortBy: [SortDescriptor(\.lastVisited, order: .reverse)]
-        )).filter { $0.h3Index != (try? hex(0)) && $0.h3Index != (try? hex(1)) }
+        )).filter { $0.h3Index != (try? hex(0)) }
         let offMain = OSAllocatedUnfairLock(initialState: true)
         let snapshot = try await HexMapDataLoader.load(context: context) { id in
             offMain.withLock { $0 = $0 && !Thread.isMainThread }
@@ -79,7 +97,7 @@ struct HexMapDataLoaderTests {
         }
         #expect(offMain.withLock { $0 })
         // The invalid index has no polygon, so no row either.
-        #expect(snapshot.rows.count == 5)
+        #expect(snapshot.rows.count == 6)
         #expect(snapshot.rows == expected.filter { $0.h3Index != "invalid" }.map {
             HexVisitSnapshot(h3Index: $0.h3Index, locality: $0.locality,
                              country: $0.country, isoCountryCode: $0.isoCountryCode,
@@ -183,12 +201,10 @@ struct HexMapDataLoaderTests {
     /// The pre-change read: every real stay's hex, then the shared hide rule.
     private func oldHiddenHexes(_ context: ModelContext) throws -> (hidden: Set<String>, real: Set<String>) {
         var transitDescriptor = FetchDescriptor<Stay>(predicate: #Predicate { $0.categoryRaw == "transit" })
-        transitDescriptor.propertiesToFetch = [\.h3IndexRes6, \.categoryRaw, \.transitFromPreviousRaw, \.isAirport]
+        transitDescriptor.propertiesToFetch = [\.id, \.h3IndexRes6, \.categoryRaw]
+        let airborne = try HexVisibility.airborneStayIDs(in: context)
         let transit = try context.fetch(transitDescriptor).map {
-            HexVisibility.TransitStay(
-                h3Index: $0.h3IndexRes6,
-                isFlight: $0.transitFromPreviousRaw == TransitMode.flight.rawValue,
-                isAirport: $0.isAirport)
+            HexVisibility.TransitStay(h3Index: $0.h3IndexRes6, isAirborne: airborne.contains($0.id))
         }
         var realDescriptor = FetchDescriptor<Stay>(predicate: #Predicate {
             $0.categoryRaw == "home" || $0.categoryRaw == "routine" || $0.categoryRaw == "destination"
@@ -201,7 +217,7 @@ struct HexMapDataLoaderTests {
         return (HexVisibility.hiddenHexes(transit: transit, realHexes: realHexes), realHexes)
     }
 
-    @Test("reading real stays only in all-aerial hexes hides exactly what the full read hid",
+    @Test("reading real stays only in all-airborne hexes hides exactly what the full read hid",
           arguments: [200, 1_100])
     func restrictedRealReadParity(cells: Int) throws {
         let container = try TestSupport.makeInMemoryContainer()
@@ -211,6 +227,7 @@ struct HexMapDataLoaderTests {
             try #require(H3Service.cellIndex(
                 latitude: 30 + Double(index / 40) * 0.2, longitude: 10 + Double(index % 40) * 0.2))
         }
+        var flightDay = 0
         @discardableResult
         func add(_ h3: String, _ category: StayCategory, flight: Bool = false,
                  airport: Bool = false, twinOf: Stay? = nil) -> Stay {
@@ -218,13 +235,20 @@ struct HexMapDataLoaderTests {
                            centroidLatitude: 0, centroidLongitude: 0, h3IndexRes6: h3,
                            pingCount: 2, distanceFromHomeKm: 0, pingIDs: [])
             row.category = category
-            row.transitFromPreviousRaw = flight ? TransitMode.flight.rawValue : nil
             row.isAirport = airport
-            if let twinOf { row.id = twinOf.id }
             context.insert(row)
+            if let twinOf {
+                row.id = twinOf.id
+                row.startTime = twinOf.startTime
+                row.endTime = twinOf.endTime
+                row.transitFromPreviousRaw = twinOf.transitFromPreviousRaw
+            } else if flight {
+                flightDay += 1
+                Self.placeInFlight(row, day: flightDay, from: date, context: context)
+            }
             return row
         }
-        // Eight shapes; 6 in 8 cells are all-aerial: 150 (restricted read) or 825 (all-real read).
+        // Eight shapes; 4 in 8 cells are all-airborne: 100 (restricted read) or 550 (all-real read).
         var flightOnly: [Stay] = [], realOverFlight: [Stay] = [], airportOnlyCells: [String] = [],
             homeOverAirport: [Stay] = []
         for index in 0..<cells {
@@ -252,13 +276,15 @@ struct HexMapDataLoaderTests {
             // The new read first, so a fresh context reaches it cold.
             let inputs = try HexMapDataLoader.fetchInputs(context: context)
             let old = try oldHiddenHexes(context)
-            let aerialOnly = HexVisibility.hiddenHexes(transit: inputs.transit, realHexes: [])
+            let airborneOnly = HexVisibility.hiddenHexes(transit: inputs.transit, realHexes: [])
             #expect(HexVisibility.hiddenHexes(transit: inputs.transit, realHexes: inputs.realHexes) == old.hidden)
-            #expect(inputs.realHexes == (aerialOnly.count <= 500 ? old.real.intersection(aerialOnly) : old.real))
+            #expect(inputs.realHexes == (airborneOnly.count <= 500
+                ? old.real.intersection(airborneOnly) : old.real))
         }
         try assertParity(context)
         try assertParity(ModelContext(container))
-        #expect(try oldHiddenHexes(context).hidden.count == (0..<cells).count { [0, 1, 6].contains($0 % 8) })
+        // Airports stood in show; only the cells flown over hide.
+        #expect(try oldHiddenHexes(context).hidden.count == (0..<cells).count { [0, 6].contains($0 % 8) })
 
         // Unsaved edits in both directions, inserts and deletes.
         flightOnly[0].category = .destination

@@ -124,6 +124,7 @@
 				Services/Localization/DateRangeText.swift,
 				Services/Map/HexVisibility.swift,
 				Services/Preferences/AppLanguagePreference.swift,
+				Services/Stats/FlightJudge.swift,
 				Services/Stats/TravelDays.swift,
 				Services/Titles/TripTitleStore.swift,
 				Views/Shared/FlagAssetCodes.swift,

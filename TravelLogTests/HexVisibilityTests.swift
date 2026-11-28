@@ -3,9 +3,10 @@
 //  TravelLogTests
 //
 //  Pins the shared map/Stats hide rule: a hex is hidden only when EVERY transit
-//  stay touching it is aerial (flight or airport). Surface transit (driving,
-//  ferry, walking, unknown ground) and real visits keep the hex visible — the
-//  fix for road-trip hexes vanishing from the Exploration map.
+//  stay touching it was a fix in the air. Ground transit (driving, ferry,
+//  walking, every airport the user stood in) and real visits keep the hex
+//  visible. The airborne stays themselves are pinned in
+//  `FlightLegVisibilityTests`.
 //
 
 import Foundation
@@ -16,57 +17,51 @@ import Testing
 @Suite("HexVisibility hide rule")
 struct HexVisibilityTests {
 
-    private func stay(_ hex: String, flight: Bool = false, airport: Bool = false) -> HexVisibility.TransitStay {
-        HexVisibility.TransitStay(h3Index: hex, isFlight: flight, isAirport: airport)
+    private func stay(_ hex: String, airborne: Bool = false) -> HexVisibility.TransitStay {
+        HexVisibility.TransitStay(h3Index: hex, isAirborne: airborne)
     }
 
-    @Test("a surface (driving / unknown-ground) transit hex is shown")
-    func surfaceTransitShown() {
+    @Test("a ground (driving / unknown-ground / airport) transit hex is shown")
+    func groundTransitShown() {
         let hidden = HexVisibility.hiddenHexes(transit: [stay("A")], realHexes: [])
         #expect(hidden.isEmpty)
     }
 
-    @Test("a flight transit hex is hidden")
-    func flightHidden() {
-        let hidden = HexVisibility.hiddenHexes(transit: [stay("A", flight: true)], realHexes: [])
+    @Test("an airborne transit hex is hidden")
+    func airborneHidden() {
+        let hidden = HexVisibility.hiddenHexes(transit: [stay("A", airborne: true)], realHexes: [])
         #expect(hidden == ["A"])
     }
 
-    @Test("an airport transit hex is hidden")
-    func airportHidden() {
-        let hidden = HexVisibility.hiddenHexes(transit: [stay("A", airport: true)], realHexes: [])
-        #expect(hidden == ["A"])
-    }
-
-    @Test("a hex with both a flight stay and a surface stay is shown (surface wins)")
-    func mixedAerialAndSurfaceShown() {
-        let hidden = HexVisibility.hiddenHexes(transit: [stay("A", flight: true), stay("A")], realHexes: [])
+    @Test("a hex with both an airborne stay and a ground stay is shown (ground wins)")
+    func mixedAirborneAndGroundShown() {
+        let hidden = HexVisibility.hiddenHexes(transit: [stay("A", airborne: true), stay("A")], realHexes: [])
         #expect(hidden.isEmpty)
     }
 
-    @Test("an aerial transit hex that is also a real-visit hex is shown")
+    @Test("an airborne transit hex that is also a real-visit hex is shown")
     func realVisitWins() {
-        let hidden = HexVisibility.hiddenHexes(transit: [stay("A", flight: true)], realHexes: ["A"])
+        let hidden = HexVisibility.hiddenHexes(transit: [stay("A", airborne: true)], realHexes: ["A"])
         #expect(hidden.isEmpty)
     }
 
     @Test("an empty h3 index is ignored")
     func emptyHexIgnored() {
-        let hidden = HexVisibility.hiddenHexes(transit: [stay("", flight: true)], realHexes: [])
+        let hidden = HexVisibility.hiddenHexes(transit: [stay("", airborne: true)], realHexes: [])
         #expect(hidden.isEmpty)
     }
 
-    @Test("mixed fixture: only the all-aerial, non-real hexes are hidden")
+    @Test("mixed fixture: only the all-airborne, non-real hexes are hidden")
     func mixedFixture() {
         let transit = [
-            stay("road1"), stay("road2"),                  // road trip → shown
-            stay("flight1", flight: true),                 // flight → hidden
-            stay("airport1", airport: true),               // airport → hidden
-            stay("mixed", flight: true), stay("mixed"),    // flight + ground → shown
-            stay("realFlight", flight: true),              // flight but also a real hex → shown
+            stay("road1"), stay("road2"),                      // road trip → shown
+            stay("sky1", airborne: true),                      // in the air → hidden
+            stay("airport1"),                                  // airport stood in → shown
+            stay("mixed", airborne: true), stay("mixed"),      // air + ground → shown
+            stay("realSky", airborne: true),                   // in the air, but a real hex → shown
         ]
-        let hidden = HexVisibility.hiddenHexes(transit: transit, realHexes: ["realFlight"])
-        #expect(hidden == ["flight1", "airport1"])
+        let hidden = HexVisibility.hiddenHexes(transit: transit, realHexes: ["realSky"])
+        #expect(hidden == ["sky1"])
     }
 
     @Test("paged visible hexes equal the distinct-cell scan, across pages")

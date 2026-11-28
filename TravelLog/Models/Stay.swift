@@ -596,7 +596,7 @@ extension Stay {
 /// A failed read is not an empty store: providers show a redacted placeholder
 /// on the short retry cadence instead of zeros on the regular one.
 nonisolated enum WidgetStoreRead: Sendable, Equatable {
-    case visitedPage, completedTripCount, completedTripCountries, transitPage, hexVisitCount
+    case visitedPage, completedTripCount, completedTripCountries, transitPage, airborneStays, hexVisitCount
     case ongoingTrip, completedTrip
     case temporaryHomes, latestHomeStay
     case plannedTrips, homes, ongoingTrips
@@ -665,11 +665,12 @@ extension Stay {
         // Apply the SAME HexVisibility hide rule the app's Stats/Map use, so the
         // widget can't report a larger "Hexes" number than the app for anyone
         // who has ever flown (the count "can't drift" invariant).
-        let flightRaw = TransitMode.flight.rawValue
+        try WidgetStoreRead.check(.airborneStays)
+        let airborne = try HexVisibility.airborneStayIDs(in: context)
         var transit: [HexVisibility.TransitStay] = []
         try forEachPage(
             matching: transitCategoryPredicate(),
-            propertiesToFetch: [\.h3IndexRes6, \.transitFromPreviousRaw, \.isAirport],
+            propertiesToFetch: [\.id, \.h3IndexRes6],
             in: container,
             pageSize: pageSize,
             beforePage: { try WidgetStoreRead.check(.transitPage) }
@@ -677,8 +678,7 @@ extension Stay {
             for stay in page {
                 transit.append(HexVisibility.TransitStay(
                     h3Index: stay.h3IndexRes6,
-                    isFlight: stay.transitFromPreviousRaw == flightRaw,
-                    isAirport: stay.isAirport
+                    isAirborne: airborne.contains(stay.id)
                 ))
             }
         }

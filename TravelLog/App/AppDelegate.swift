@@ -637,7 +637,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
             // so the wake-ping save fits the SLC budget.
             // Recorder and classifier submissions MUST remain separate top-level gate units:
             // PipelineGate is non-reentrant, so the fast-path pass must never run inside this recorder unit.
-            // Background callbacks stay save-only; transit inference and titles run in the Trips-tab pipeline.
+            // Background callbacks stay save-only; titles run in the Trips-tab pipeline.
             await PipelineGate.shared.run(touching: []) {
                 // Publish exactly what the batch's saves wrote, before the gate
                 // releases, so the next unit never reads an uninvalidated home index.
@@ -720,6 +720,11 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
             await Self.stayClusterer.enrichPendingLocalities(pendingLocalities)
             let stillActive = await MainActor.run { UIApplication.shared.applicationState == .active }
             guard stillActive, !Task.isCancelled else { break }
+            // Inbound legs before classification, as the Trips tab orders them:
+            // the trip gate counts an airport a recorded flight landed at, so
+            // a trip opens on the pass that first sees the landing. Its own
+            // gate units; EventKit stays outside them.
+            _ = await Self.transitInferer.inferTransitBatchOutsideGate(publishing: true)
             _ = await Self.tripClassifier.classifyAndAssembleTripsWithGates()
             lastForegroundFastPathCompletion = .now
         }
