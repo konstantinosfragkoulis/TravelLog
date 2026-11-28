@@ -8,6 +8,7 @@
 
 import Foundation
 import CoreLocation
+import UIKit
 import os.log
 
 /// Manages Significant Location Change and system visit monitoring with Always
@@ -54,6 +55,18 @@ final class LocationService: NSObject, Sendable {
     /// Armed only by an explicit in-app When-In-Use request.
     @MainActor
     private var pendingAlwaysEscalation = false
+
+    /// When the last coarse wake asked for a precise fix (`refinesCoarseWake`).
+    @MainActor
+    private var lastRefinementAt: Date?
+
+    /// Keeps a background process alive while a refinement is outstanding.
+    @MainActor
+    private var refinementBackgroundTask: UIBackgroundTaskIdentifier = .invalid
+
+    /// Ends the refinement's background time if no answer comes.
+    @MainActor
+    private var refinementDeadline: Task<Void, Never>?
 
     // MARK: - Init
 
@@ -205,6 +218,71 @@ final class LocationService: NSObject, Sendable {
         guard hasAnyPermission else { return }
         locationManager.requestLocation()
     }
+
+    // MARK: - Coarse-wake refinement
+
+    /// A background wake whose best fix is coarser than this is a cell or
+    /// Wi-Fi position: an airport, a station, a hotel can be a kilometre or
+    /// more off, and the trip gate's live witness needs better.
+    nonisolated static let coarseFixMeters: Double = 1_000
+    /// At most one refinement this often: SLC wakes come every few minutes
+    /// while moving, and a precise fix costs GPS time.
+    nonisolated static let refinementCooldown: TimeInterval = 10 * 60
+    /// How long the process stays awake for the answer.
+    nonisolated static let refinementDeadlineSeconds: TimeInterval = 25
+
+    /// Should a delivery whose best fix is `bestAccuracy` metres ask for one
+    /// precise fix? Only in the background (the foreground stream is precise
+    /// already), with full accuracy authorized, and outside the cooldown. The
+    /// answer arrives through the same delegate as any fix and, being coarse
+    /// or not, starts no second request inside the cooldown.
+    nonisolated static func refinesCoarseWake(
+        bestAccuracy: Double, isForeground: Bool, fullAccuracy: Bool,
+        lastRefinementAt: Date?, now: Date
+    ) -> Bool {
+        guard !isForeground, fullAccuracy, bestAccuracy > coarseFixMeters else { return false }
+        guard let last = lastRefinementAt else { return true }
+        // A clock set back counts as outside the cooldown.
+        return now < last || now.timeIntervalSince(last) >= refinementCooldown
+    }
+
+    @MainActor
+    private func refineIfCoarse(_ locations: [CLLocation]) {
+        guard let best = locations.map(\.horizontalAccuracy).min() else { return }
+        let now = Date.now
+        guard refinementBackgroundTask == .invalid,
+              locationManager.authorizationStatus == .authorizedAlways,
+              Self.refinesCoarseWake(
+                bestAccuracy: best,
+                isForeground: UIApplication.shared.applicationState == .active,
+                fullAccuracy: locationManager.accuracyAuthorization == .fullAccuracy,
+                lastRefinementAt: lastRefinementAt, now: now)
+        else { return }
+        lastRefinementAt = now
+        refinementBackgroundTask = UIApplication.shared.beginBackgroundTask(
+            withName: "TravelLog.refineCoarseWake"
+        ) { [weak self] in
+            MainActor.assumeIsolated { self?.endRefinement() }
+        }
+        logger.info("Coarse wake (\(Int(best))m): requesting one precise fix.")
+        locationManager.requestLocation()
+        refinementDeadline = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .seconds(Self.refinementDeadlineSeconds))
+            guard !Task.isCancelled else { return }
+            self?.endRefinement()
+        }
+    }
+
+    /// Releases the background time once the answer is saved, failed or late.
+    @MainActor
+    private func endRefinement() {
+        refinementDeadline?.cancel()
+        refinementDeadline = nil
+        guard refinementBackgroundTask != .invalid else { return }
+        let task = refinementBackgroundTask
+        refinementBackgroundTask = .invalid
+        UIApplication.shared.endBackgroundTask(task)
+    }
 }
 
 // MARK: - CLLocationManagerDelegate
@@ -225,7 +303,12 @@ extension LocationService: CLLocationManagerDelegate {
             let candidates = validLocations.map {
                 LiveLocationCandidate($0, source: .liveSLC)
             }
+            // Ask before saving, so the GPS starts while the wake's save runs;
+            // a refinement's own answer ends the background time after its save.
+            let refining = refinementBackgroundTask != .invalid
+            if !refining { refineIfCoarse(validLocations) }
             await deliverLocationCandidates(candidates)
+            if refining { endRefinement() }
         }
     }
 
@@ -242,6 +325,8 @@ extension LocationService: CLLocationManagerDelegate {
     func locationManager(_ manager: CLLocationManager, didFailWithError error: Error) {
         let clError = error as? CLError
         logger.error("Location manager error: \(error.localizedDescription) (code: \(clError?.code.rawValue ?? -1))")
+        // A refinement that failed has nothing more to wait for.
+        endRefinement()
 
         // CLError.denied - user revoked permission. We can't recover automatically.
         // CLError.network - temporary. SLC will retry on next cell tower change.

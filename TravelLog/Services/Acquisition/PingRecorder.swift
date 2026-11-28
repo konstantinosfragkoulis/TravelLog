@@ -335,7 +335,8 @@ actor PingRecorder {
         if isDuplicatePing(
             timestamp: candidate.timestamp,
             latitude: coordinate.latitude,
-            longitude: coordinate.longitude
+            longitude: coordinate.longitude,
+            horizontalAccuracy: candidate.horizontalAccuracy
         ) {
             logger.debug("Skipping duplicate ping at \(candidate.timestamp)")
             return
@@ -405,11 +406,15 @@ actor PingRecorder {
 
     /// Live dedup uses 60 seconds / 100 metres for SLC redelivery against stored live
     /// observations only (`DataSource.isLiveObservation`); photo import has its own
-    /// source-aware index and thresholds.
+    /// source-aware index and thresholds. A fix is a repeat only when no nearby
+    /// stored fix is much less precise than it: the precise fix that refines a
+    /// coarse wake (`LocationService`) lands, while a redelivery, which carries
+    /// the same accuracy, does not.
     private func isDuplicatePing(
         timestamp: Date,
         latitude: Double,
         longitude: Double,
+        horizontalAccuracy: Double,
         timeWindowSeconds: TimeInterval = 60,
         spatialThresholdMeters: Double = 100
     ) -> Bool {
@@ -441,7 +446,14 @@ actor PingRecorder {
         return nearby.contains { ping in
             let existingLocation = CLLocation(latitude: ping.latitude, longitude: ping.longitude)
             return newLocation.distance(from: existingLocation) < spatialThresholdMeters
+                && !Self.refines(horizontalAccuracy, stored: ping.horizontalAccuracy)
         }
+    }
+
+    /// Whether a fix of `accuracy` metres refines a stored one: at least twice
+    /// as precise. An unknown (negative) accuracy refines nothing.
+    nonisolated static func refines(_ accuracy: Double, stored: Double) -> Bool {
+        accuracy >= 0 && stored > 0 && accuracy * 2 <= stored
     }
 
     /// True when the current `processLocations` batch inserted at least one
