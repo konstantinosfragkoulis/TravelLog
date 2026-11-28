@@ -18,15 +18,34 @@ nonisolated struct CommutingArea: Sendable, Equatable {
     let maxLatitude: Double
     let minLongitude: Double
     let maxLongitude: Double
+    /// The name GHS-FUA gives the whole cross-border metro this part belongs
+    /// to, the same on every country's part. It differs from `name` only
+    /// where the bundled database renamed a part after its own country's
+    /// city (`fua_superseded_name`: Johor Bahru's part is GHS-FUA's
+    /// "Singapore").
+    let sourceName: String
+
+    init(id: Int64, name: String, iso: String, minLatitude: Double, maxLatitude: Double,
+         minLongitude: Double, maxLongitude: Double, sourceName: String? = nil) {
+        self.id = id
+        self.name = name
+        self.iso = iso
+        self.minLatitude = minLatitude
+        self.maxLatitude = maxLatitude
+        self.minLongitude = minLongitude
+        self.maxLongitude = maxLongitude
+        self.sourceName = sourceName ?? name
+    }
 
     /// Whether people commute by land between this area and `other`: the
     /// same area, or the other country's part of one cross-border metro.
     /// GHS-FUA splits such a metro per country under one name (Singapore
     /// and Johor Bahru are both "Singapore"), so that part carries the same
-    /// name and another country, and its box touches or overlaps this one.
+    /// source name and another country, and its box touches or overlaps
+    /// this one. The display name cannot tell: a renamed part has its own.
     func commutes(with other: CommutingArea) -> Bool {
         if id == other.id { return true }
-        return name == other.name && iso != other.iso
+        return sourceName == other.sourceName && iso != other.iso
             && minLatitude <= other.maxLatitude && other.minLatitude <= maxLatitude
             && minLongitude <= other.maxLongitude && other.minLongitude <= maxLongitude
     }
@@ -162,9 +181,15 @@ nonisolated final class AirportGroundTable: @unchecked Sendable {
               AND island_rtree.min_lon <= ?2 AND island_rtree.max_lon >= ?2
             ORDER BY island.osm_id
             """)
+        // A renamed cross-border part keeps GHS-FUA's own name in
+        // `fua_superseded_name`; a database built before the renames has none.
+        let sourceName = hasTable("fua_superseded_name")
+            ? "(SELECT name FROM fua_superseded_name WHERE fua_superseded_name.efua_id = fua.efua_id)"
+            : "NULL"
         areaStatement = prepare("""
             SELECT fua.efua_id, fua.name, fua.iso_country, fua.wkb,
-                   fua_rtree.min_lat, fua_rtree.max_lat, fua_rtree.min_lon, fua_rtree.max_lon
+                   fua_rtree.min_lat, fua_rtree.max_lat, fua_rtree.min_lon, fua_rtree.max_lon,
+                   \(sourceName)
             FROM fua_rtree
             JOIN fua ON fua.efua_id = fua_rtree.efua_id
             WHERE fua_rtree.min_lat <= ?1 AND fua_rtree.max_lat >= ?1
@@ -180,6 +205,16 @@ nonisolated final class AirportGroundTable: @unchecked Sendable {
               AND city_rtree.min_lon BETWEEN ?2 AND ?3
             """)
         return true
+    }
+
+    private func hasTable(_ name: String) -> Bool {
+        var statement: OpaquePointer?
+        defer { sqlite3_finalize(statement) }
+        guard sqlite3_prepare_v2(
+            db, "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?1", -1, &statement, nil) == SQLITE_OK
+        else { return false }
+        sqlite3_bind_text(statement, 1, name, -1, unsafeBitCast(-1, to: sqlite3_destructor_type.self))
+        return sqlite3_step(statement) == SQLITE_ROW
     }
 
     private func prepare(_ sql: String) -> OpaquePointer? {
@@ -245,7 +280,8 @@ nonisolated final class AirportGroundTable: @unchecked Sendable {
                 minLatitude: sqlite3_column_double(statement, 4),
                 maxLatitude: sqlite3_column_double(statement, 5),
                 minLongitude: sqlite3_column_double(statement, 6),
-                maxLongitude: sqlite3_column_double(statement, 7))
+                maxLongitude: sqlite3_column_double(statement, 7),
+                sourceName: text(statement, 8))
         }
         return nil
     }

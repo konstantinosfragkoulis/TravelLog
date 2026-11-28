@@ -25,11 +25,12 @@ representative point and the R*Tree box, and never decodes `neighborhood.wkb`.
   a trimmed file. A trimmed file carries `build_meta.ship_trim_applied` and
   this script refuses it as a master.
 - Only the listed drops are applied; an unknown future column survives.
-- The four small indexes (`fua_iso_idx`, `fua_pop_idx`, `admin1_iso_idx`,
-  `urban_centre_country_idx`) stay. Dropping `fua_iso_idx` flips the planner
-  of the nearby-FUA statement to an R*Tree-driven plan and changes its row
-  ORDER (same rows); keeping it costs under 0.1 MB and keeps row order
-  byte-identical.
+- The five small indexes (`fua_iso_idx`, `fua_stay_iso_idx`, `fua_pop_idx`,
+  `admin1_iso_idx`, `urban_centre_country_idx`) stay. Dropping the index on
+  the column the nearby-FUA statement filters on (`fua_stay_iso_idx`, as
+  `fua_iso_idx` was) flips its planner to an R*Tree-driven plan and changes
+  its row ORDER (same rows); keeping them costs under 0.1 MB and keeps row
+  order byte-identical.
 
 # Verification
 
@@ -87,6 +88,7 @@ DROP_COLUMNS = {
     "city": ["feature_code"],
     "island": ["wikidata"],
     "admin1": ["iso_3166_2", "type_en"],
+    "country": ["source_iso"],
     "fua": ["fua_area_km2", "uc_area_km2", "fua_pop_2015"],
     "urban_centre": ["population"],
     "admin1_name": ["asciiname", "geoname_id"],
@@ -100,7 +102,9 @@ LICENCE_KEY = "licence"
 LICENCE = (
     "Contains information from OpenStreetMap © OpenStreetMap contributors, "
     "made available under the Open Database License 1.0 "
-    "(https://opendatacommons.org/licenses/odbl/1-0/). Also contains GeoNames "
+    "(https://opendatacommons.org/licenses/odbl/1-0/); its country boundaries are "
+    "OpenStreetMap data as published by the Overture Maps Foundation (© OpenStreetMap "
+    "contributors, Overture Maps Foundation, ODbL 1.0). Also contains GeoNames "
     "(CC BY 4.0), GHS-UCDB R2024A and GHS-FUA R2019A (CC BY 4.0, © European "
     "Union), Natural Earth (public domain) and Wikidata (CC0) data. The database "
     "as a whole is available under the ODbL 1.0. Attributions: "
@@ -116,6 +120,7 @@ LICENCE = (
 POINT, FUA_NEAR, CITY_WIN, NBHD_WIN, ADMIN_CODE, CITY_NAME, CITY_HOMONYMS, ADMIN1_NAMES = range(8)
 COORDINATE_MODES = (POINT, FUA_NEAR, CITY_WIN, NBHD_WIN)
 STATEMENT_BINDINGS = {
+    "stmtCountry": (POINT, 2),
     "stmtAdmin1": (POINT, 2),
     "stmtFua": (POINT, 2),
     "stmtUrbanCentre": (POINT, 2),

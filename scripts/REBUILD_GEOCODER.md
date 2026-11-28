@@ -1,6 +1,6 @@
 # Geocoder rebuild
 
-Use Python 3.10 or later, `osmium-tool`, the intended planet PBF, the local Wikidata island CSVs, and a **full master**. Never rebuild from the trimmed bundle. Keep masters/intermediates outside synchronized `TravelLog/`; keep off-machine backups of the master and the CSVs because both are gitignored. Scripts own constants, phase inputs, and validation details.
+Use Python 3.10 or later, `osmium-tool`, the intended planet PBF, the Overture divisions release (Country layer), the local Wikidata island CSVs, and a **full master**. Never rebuild from the trimmed bundle. Keep masters/intermediates outside synchronized `TravelLog/`; keep off-machine backups of the master and the CSVs because both are gitignored. Scripts own constants, phase inputs, and validation details.
 
 ## First master
 
@@ -48,6 +48,27 @@ python3 scripts/supplement-islands.py --variant F \
     --baseline "$G/Geocoder.sqlite.new" --output="$G/Geocoder.sqlite.F" \
     --candidates "$G/relations.geojson" --candidates-ways "$G/ways.geojson"
 ```
+
+## Country layer
+
+A stay's country comes from the `country` layer (phase 1G) before the admin-1 polygons and the nearest city. Its input is OpenStreetMap's country and dependency boundary relations out to the territorial-sea limit, as the Overture Maps divisions release publishes them (ODbL 1.0, © OpenStreetMap contributors, Overture Maps Foundation; credited in `THIRD_PARTY_NOTICES.md`, `build_meta.licence` and Settings → Data Sources). Download the release's `theme=divisions/type=division_area` Parquet files (about 4.8 GB for 2026-11-18.0) from `s3://overturemaps-us-west-2/release/<release>/`, then export and build:
+
+```sh
+python3 -m venv "$G/venv" && "$G/venv/bin/pip" install duckdb
+"$G/venv/bin/python" scripts/export-country-boundaries.py /path/division_area "$G/countries.geojsonseq"
+python3 scripts/build-geocoder-db.py --phase=1g \
+    --country-input="$G/countries.geojsonseq" --output="$G/Geocoder.sqlite.new"
+```
+
+The builder keeps one feature per ISO code, simplifies the borders topologically (each border shared by two countries is simplified once, at 0.0005°, so neighbours keep identical vertices and no point falls in a gap or an overlap; coasts and sea limits at 0.002°), and tiles the result on an 8° grid split down to 1/64° while a tile holds more than 400 vertices. Rows are looked up in id order: the smaller feature first, so a territory inside its sovereign's relation wins there.
+
+`scripts/country-layer-overrides.json` is the reviewed worldview, shared with `build-countries-10m.py` (the globe): `store_as` maps a source code to the code stays store (French overseas regions are FR, Bonaire NL, Svalbard NO, as admin-1 has them); `defer` leaves the source's disputed-area codes to admin-1; `defer_admin1` puts admin-1 polygons first where admin-1's country stands (Crimea RU; Western Sahara as admin-1 assigns it, id 55 EH and 56-57 MA); `prefer` orders overlapping features. The build compares the layer with GeoNames' city countries, the admin-1 layer and the globe, and fails on any difference the overrides' expected tables do not list by id, or on a listed one that no longer differs. Review a failure; never relist blindly. When the layer's contract changes, bump `COUNTRY_LAYER_POLICY_VERSION`, `GeocodeResolver.expectedCountryLayerPolicy` and the backfill key together; also bump `policy_version` in the overrides when the worldview changes. Phase 1G records the source and overrides digests, the tolerances, the feature, row and vertex counts, the layer digest and the city audit in `build_meta`. After it, run phase 1D-names: metro parts take their stays' country from it.
+
+## Cross-border metro names
+
+GHS-FUA names every country's part of a cross-border urban area after the area's main core, so a part can carry a foreign city's name (San Diego's part is "Tijuana"). `scripts/fua-name-corrections.json` renames those parts. It holds ids only (eFUA id, ISO code, GeoNames anchor and core ids); the build derives every name and point from the pinned sources, reading places outside the city table from the GeoNames dump (`allCountries.zip`, cached or downloaded). Phase 1D applies it to every fresh layer. `--phase=1d-names` applies it to a master's existing source layer without rebuilding the geometry, because a newer SQLite can round R*Tree bounds differently; it first puts back the names an earlier pass replaced, so it can be rerun. Both give every part `stay_iso`, the country its stays store (the majority of the part by the country layer; a kept part files its stays in its core's country, so its own side takes no metro from it), check every entry against the source, the city table and the country layer, and refuse any part named like a foreign city near it that neither the corrections nor `reviewed_kept` cover. A failure means re-reviewing the manifest, not loosening its checks. `--fua-names-report=<path>` writes the readable rename list with names; keep it out of the repository.
+
+The build records `fua_naming_policy_version`, the manifest's SHA-256, a digest of the renamed layer, a digest of `stay_iso` and `fua_superseded_name`, which lists the replaced names for the app's late-import repair. `fua_layer_sha256` stays the source layer's digest. When the policy version or the renames change, also bump the backfill key and `GeocodeResolver.expectedMetroNamingPolicy` together. `build-place-names.py` refuses a geocoder built before policy 2.
 
 ## Verification
 

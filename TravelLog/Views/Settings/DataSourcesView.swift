@@ -55,6 +55,13 @@ struct DataSourcesView: View {
             licenseURL: odbl1
         ),
         DataSource(
+            name: "Overture Maps Foundation",
+            role: String(localized: "data-sources.role.overture", defaultValue: "Country boundaries for the offline geocoder, from OpenStreetMap", comment: "Data Sources description of how the bundled Overture Maps country boundaries (OpenStreetMap data) are used."),
+            license: "ODbL 1.0, © OpenStreetMap contributors, Overture Maps Foundation",
+            url: URL(string: "https://overturemaps.org")!,
+            licenseURL: odbl1
+        ),
+        DataSource(
             name: "Natural Earth",
             role: String(localized: "data-sources.role.natural-earth", defaultValue: "Country and admin-region boundaries", comment: "Data Sources description of how bundled Natural Earth data is used."),
             license: String(localized: "data-sources.license.public-domain", defaultValue: "Public domain", comment: "Data Sources license description for a bundled public-domain dataset (Natural Earth, OurAirports)."),

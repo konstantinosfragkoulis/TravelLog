@@ -351,6 +351,21 @@ struct AccessAirportTests {
         #expect(!Self.townArea.commutes(with: distant))
     }
 
+    @Test("a border part renamed after its own city still commutes with its metro; a namesake does not")
+    func renamedBorderPartCommutes() {
+        // The bundled database renamed the part over the border after its own
+        // town; GHS-FUA's name for the whole metro is kept as its source name.
+        let renamed = CommutingArea(id: 2, name: "Borderton", iso: "QB", minLatitude: 9.5, maxLatitude: 9.7,
+                                    minLongitude: 19.8, maxLongitude: 20.2, sourceName: "Twinville")
+        #expect(Self.townArea.commutes(with: renamed))
+        #expect(renamed.commutes(with: Self.townArea))
+        // A touching area over the border that only shares the renamed part's
+        // display name belongs to another metro.
+        let namesake = CommutingArea(id: 6, name: "Borderton", iso: "QA", minLatitude: 9.5, maxLatitude: 9.7,
+                                     minLongitude: 19.8, maxLongitude: 20.2, sourceName: "Otherville")
+        #expect(!renamed.commutes(with: namesake))
+    }
+
     @Test("the ground is read only when an airport within reach stands on an island")
     func groundReadOnlyNearIslandAirports() {
         let mainland = [Self.fixture("QQR", lat: 10.1, size: "M", island: nil)]

@@ -18,6 +18,7 @@ The full licence texts ship in the app (`TravelLog/Resources/Acknowledgements.tx
 |---|---|---|
 | [GeoNames](https://www.geonames.org) | Cities and admin names in the offline geocoder database; place names in other languages in `TravelLog/Resources/PlaceNames.sqlite` | CC BY 4.0 |
 | [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors | Island and neighbourhood layers in the offline geocoder database; island names that key `TravelLog/Resources/PlaceNames.sqlite` | ODbL 1.0 |
+| [Overture Maps Foundation](https://overturemaps.org) divisions, release 2026-11-18.0 | Country layer of the offline geocoder database: OpenStreetMap country and dependency boundary relations out to the territorial-sea limit, as Overture publishes them, topologically simplified (`scripts/export-country-boundaries.py`, `scripts/build-geocoder-db.py` phase 1G) | ODbL 1.0, © OpenStreetMap contributors, Overture Maps Foundation |
 | [Natural Earth](https://www.naturalearthdata.com) | `TravelLog/Resources/countries.geojson`, admin-1 boundaries | Public domain |
 | [OurAirports](https://ourairports.com/data/) | `TravelLog/Resources/airports.json` | Public domain |
 | [mledoze/countries](https://github.com/mledoze/countries) | `TravelLog/Services/Geography/CountryCatalogData.swift` (generated) | ODbL 1.0 |

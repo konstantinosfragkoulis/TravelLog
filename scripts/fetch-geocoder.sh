@@ -35,5 +35,5 @@ fetch() {
     echo "Saved $dest"
 }
 
-fetch Geocoder.sqlite a9e4fceba59e180796557d51b3e204034a69557faeaec9d3f4a61fba9a76ede3 "106 MB"
-fetch PlaceNames.sqlite ab9c4a792eafffc3de98375477dad46dbcbbd74e1c1e8c9036d05237ddb04305 "6 MB" PlaceNames-ab9c4a79.sqlite
+fetch Geocoder.sqlite b948f574b637c3656f46d4036f95367c0a9de2fc86e3f696025938b47aa32a2e "123 MB" Geocoder-b948f574.sqlite
+fetch PlaceNames.sqlite 5b85a6c179940d8b8d75d73d1d2f547199708546bcd8dc1ceca698fb9cc1b179 "6 MB" PlaceNames-5b85a6c1.sqlite

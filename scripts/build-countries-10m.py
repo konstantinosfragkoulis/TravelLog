@@ -43,6 +43,16 @@ To bump: replace the commit SHA in SOURCE_URL, rebuild, and review the
 geometry diff before shipping. Update this note with the revision and date.
 NE_ADMIN1_URL in build-geocoder-db.py has a separate source/version policy.
 
+# Worldview
+
+The globe colours the countries stays store, so its codes follow the same
+reviewed table as the geocoder's country layer,
+`scripts/country-layer-overrides.json`: a feature whose code a stay never
+stores is drawn under the code it does (`store_as`; French overseas regions
+are FR). The geocoder build checks that the two agree on every country
+(`check_country_layer`, the globe comparison) and fails on a difference the
+table does not list.
+
 # Run
 
     python3 scripts/build-countries-10m.py
@@ -81,6 +91,14 @@ SIMPLIFY_TOLERANCE = 0.01
 # Where to write the final GeoJSON.
 REPO_ROOT = Path(__file__).resolve().parent.parent
 OUTPUT_PATH = REPO_ROOT / "TravelLog" / "Resources" / "countries.geojson"
+# The worldview table the geocoder's country layer is built under.
+OVERRIDES_PATH = Path(__file__).resolve().with_name("country-layer-overrides.json")
+
+
+def stored_codes() -> dict[str, str]:
+    """`store_as` of the country-layer overrides: source code -> stored code."""
+    with open(OVERRIDES_PATH, encoding="utf-8") as f:
+        return json.load(f).get("store_as", {})
 
 
 def download_to(tmpdir: Path) -> Path:
@@ -169,7 +187,7 @@ def simplify_geometry(geom: dict, tolerance: float) -> dict:
     return geom
 
 
-def trim_properties(props: dict) -> dict | None:
+def trim_properties(props: dict, store_as: dict[str, str] | None = None) -> dict | None:
     """
     Keep only ISO_A2 — the only property the app reads. Drops ~50
     other columns (names, populations, GDP, etc.) that Natural Earth
@@ -186,7 +204,7 @@ def trim_properties(props: dict) -> dict | None:
     for key in ("ISO_A2", "ISO_A2_EH", "WB_A2"):
         code = props.get(key)
         if code and len(code) == 2 and code.isalpha():
-            return {"ISO_A2": code}
+            return {"ISO_A2": (store_as or {}).get(code, code)}
     return None
 
 
@@ -214,13 +232,14 @@ def main():
     features_in = data.get("features", [])
     print(f"Read {len(features_in)} features from source")
 
+    store_as = stored_codes()
     features_out = []
     total_coords_in = 0
     total_coords_out = 0
     skipped = 0
 
     for f in features_in:
-        props = trim_properties(f.get("properties", {}))
+        props = trim_properties(f.get("properties", {}), store_as)
         if props is None:
             skipped += 1
             continue

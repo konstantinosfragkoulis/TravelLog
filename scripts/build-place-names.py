@@ -48,17 +48,25 @@ polygon, when one name is a whole-word prefix of the other ("New York" ->
 New York City, "Jerez" -> Jerez de la Frontera). The polygon keeps a
 namesake elsewhere in the country from answering for the metro.
 
-Stored codes: a stay stores the country code of the admin-1 polygon it lies
-in, before its city's (`GeocodeResolver.resolve`), and the metro part it
-lies in is the one in its own country. So a city, metro or island row keyed
-under a territory's GeoNames code that no admin-1 polygon carries (MQ, GP,
-RE, YT, GF under FR; BQ under NL; SJ under NO: the code of most of the
-polygons holding its cities) gets the same key under the code its stays
-store, and a cross-border metro's part the table cannot key (Basel in DE,
-Singapore in MY) takes the key of the most populous part of that name in
+Stored codes: a stay stores the code of the country layer's polygon it
+lies in, else of its admin-1 polygon, before its city's
+(`GeocodeResolver.resolve`), and a metro part answers only stays of the
+country it files its stays in (`fua.stay_iso`). So a city, metro or island
+row keyed under a territory's GeoNames code that neither layer stores (MQ,
+GP, RE, YT, GF under FR; BQ under NL; SJ under NO: the code most of its
+cities resolve to) gets the same key under the code its stays store, and a
+cross-border metro's part the table cannot key under the country its stays
+file in takes the key of the most populous part of that name filed under
 another country whose box meets its own. Either only where that country
 has no key of its own, and an island key islands of two of a country's
-territories carry is left out, as above.
+territories carry is left out, as above. The geocoder must carry FUA naming
+policy 2 or later (`build_meta.fua_naming_policy_version`): before policy 1,
+a part named after the core across the border (San Diego's part was
+"Tijuana", Johor Bahru's "Singapore") took that core's names; before policy
+2, parts had no stay country. Such parts are now renamed at build time, so
+a part that still shares a foreign part's name files its stays in that
+core's country (`scripts/fua-name-corrections.json`), and its names are the
+core's.
 
 Islands: an `island` row keys an island of the geocoder by its stored name
 (`name_en`, else its Latin `name`, diacritics stripped; a non-Latin name is
@@ -216,6 +224,8 @@ SOURCE_TO_LANGUAGE = {
     for rank, source in enumerate(sources)
 }
 ALIAS_SOURCE = "en"
+# The geocoder's cross-border metro naming this table's keys assume.
+MINIMUM_FUA_NAMING_POLICY_VERSION = 2
 
 # The script a language's names must be written in (Unicode name prefixes).
 LATIN = ("LATIN",)
@@ -451,32 +461,37 @@ def is_country_code(value: str | None) -> bool:
 
 
 def territory_codes(geocoder: sqlite3.Connection) -> dict[str, str]:
-    """City country code -> the code a stay there stores, for each code no
-    admin-1 polygon carries (see Stored codes): the code of most of the
-    admin-1 polygons holding its cities."""
+    """City country code -> the code a stay there stores, for each code
+    neither the country layer nor the admin-1 layer stores (see Stored
+    codes): the code most of its cities resolve to."""
     builder = load_geocoder_builder()
-    wrapped = builder.wrapped_lon_delta
+    lookup = builder.CountryLookup(geocoder)
     carried = {iso for (iso,) in geocoder.execute("SELECT DISTINCT iso_country FROM admin1")}
+    if lookup.has_country:
+        carried |= {iso for (iso,) in geocoder.execute(
+            "SELECT DISTINCT iso_country FROM country WHERE iso_country IS NOT NULL")}
     votes: dict[str, dict[str, int]] = {}
     for iso, lat, lon in geocoder.execute("SELECT iso_country, lat, lon FROM city").fetchall():
         if iso in carried:
             continue
-        for admin_iso, wkb in geocoder.execute(
-                "SELECT admin1.iso_country, admin1.wkb FROM admin1_rtree"
-                " JOIN admin1 ON admin1.id = admin1_rtree.id"
-                " WHERE min_lat <= ?1 AND max_lat >= ?1 AND min_lon <= ?2 AND max_lon >= ?2"
-                " ORDER BY admin1.id", (lat, lon)).fetchall():
-            if is_country_code(admin_iso) and geometry_contains(
-                    builder.decode_wkb_to_geojson(wkb), lon, lat, wrapped):
-                counts = votes.setdefault(iso, {})
-                counts[admin_iso] = counts.get(admin_iso, 0) + 1
-                break
+        stored = lookup.resolved(lat, lon)
+        if is_country_code(stored):
+            counts = votes.setdefault(iso, {})
+            counts[stored] = counts.get(stored, 0) + 1
     codes = {}
     for iso, counts in votes.items():
         stored, count = max(counts.items(), key=lambda item: (item[1], item[0]))
         if 2 * count > sum(counts.values()) and stored != iso:
             codes[iso] = stored
     return codes
+
+
+def fua_naming_policy_version(geocoder: sqlite3.Connection) -> int:
+    """`build_meta.fua_naming_policy_version`, 0 for a geocoder built before
+    cross-border parts were renamed (see Stored codes)."""
+    row = geocoder.execute(
+        "SELECT value FROM build_meta WHERE key = 'fua_naming_policy_version'").fetchone()
+    return int(row[0]) if row else 0
 
 
 def cross_border_metro_aliases(
@@ -487,8 +502,11 @@ def cross_border_metro_aliases(
     country, for a metro part the table cannot key (see Stored codes)."""
     builder = load_geocoder_builder()
     parts: dict[str, list[tuple[str, int, tuple[float, float, float, float]]]] = {}
+    # The country a part answers stays of (policy 2 carries it).
+    stay = "stay_iso" if "stay_iso" in {
+        row[1] for row in geocoder.execute("PRAGMA table_info(fua)")} else "iso_country"
     for name, iso, population, wkb in geocoder.execute(
-            "SELECT name, iso_country, uc_pop_2015, wkb FROM fua ORDER BY efua_id"):
+            f"SELECT name, {stay}, uc_pop_2015, wkb FROM fua ORDER BY efua_id"):
         primary = primary_place_name(name)
         if is_latin(primary) and name_key(primary):
             parts.setdefault(name_key(primary), []).append(
@@ -972,6 +990,13 @@ def main() -> int:
         print(f"  {key} = {value}")
 
     source = sqlite3.connect(f"file:{args.geocoder}?mode=ro", uri=True)
+    policy = fua_naming_policy_version(source)
+    if policy < MINIMUM_FUA_NAMING_POLICY_VERSION:
+        raise SystemExit(
+            f"{args.geocoder}: FUA naming policy {policy}, need "
+            f"{MINIMUM_FUA_NAMING_POLICY_VERSION}: its cross-border metro parts may "
+            "carry a foreign core's name, which the cross-border keys would spread")
+    sources["source.geocoder.fua_naming_policy_version"] = str(policy)
     cities: dict[int, tuple[str, str, int]] = {}
     # A city's GeoNames name where stripping its diacritics changed it.
     accented_names: dict[int, str] = {}

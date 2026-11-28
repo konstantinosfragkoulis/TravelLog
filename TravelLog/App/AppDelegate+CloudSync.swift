@@ -120,6 +120,11 @@ extension AppDelegate {
         // whatever the check left untitled. Only trips the history window
         // touched, unless the pass has no bounded window.
         let titleRepairScope = history.titleRepairScope
+        // Stays an older build geocoded differently (a replaced metro name, a
+        // country across a border): re-resolved first, so the title check reads
+        // repaired stays. Its own gate units, scoped like the title check.
+        completed = await Self.repairStaleStayGeocodes(
+            modelContainer: Self.modelContainer, scope: titleRepairScope) && completed
         completed = await PipelineGate.shared.runReturning(touching: [.trip]) {
             Self.reconcileStoredTitles(
                 modelContainer: Self.modelContainer, scope: titleRepairScope)

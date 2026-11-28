@@ -22,6 +22,10 @@ Covers:
 - supplement-islands refuses an --output that aliases the baseline
   and publishes its output atomically.
 - Resolver dump comparisons reject ambiguous labels and mismatched probes.
+- Cross-border metro names: a correction renames only the part's name and
+  refuses a changed source, a wrong anchor or core, a part that holds its
+  core or lies mostly abroad, and any unreviewed foreign-named part, leaving
+  the layer untouched; the shipped database carries the pinned renames.
 """
 
 import contextlib
@@ -29,7 +33,9 @@ import hashlib
 import importlib.util
 import io
 import json
+import math
 import os
+import random
 import sqlite3
 import struct
 import sys
@@ -54,6 +60,7 @@ def _load_script(module_name: str, file_name: str):
 st = _load_script("ship_trim_geocoder", "ship-trim-geocoder.py")
 si = _load_script("supplement_islands", "supplement-islands.py")
 cg = _load_script("compare_geocoder_dumps", "compare-geocoder-dumps.py")
+pn = _load_script("build_place_names", "build-place-names.py")
 
 
 def _polygon_body(end: str, rings):
@@ -652,7 +659,7 @@ def _synthetic_build_phases():
 
     with contextlib.ExitStack() as stack:
         for name in ("phase_geonames", "phase_admin1_codes", "phase_admin1_polygons",
-                     "phase_ghs_fua", "phase_osm_places", "phase_ghs_ucdb"):
+                     "phase_country_layer", "phase_ghs_fua", "phase_osm_places", "phase_ghs_ucdb"):
             stack.enter_context(_patched(bg, name, layer if name == "phase_geonames"
                                          else lambda *_args, **_kwargs: None))
         yield
@@ -775,7 +782,519 @@ def test_comparison_rejects_ambiguous_probes():
     print("✓ dump comparison rejects duplicates, malformed rows and mismatched probes")
 
 
+# ---------------------------------------------------------------------------
+# Cross-border metro names (fua-name-corrections.json)
+
+# The build gate on the shipped country layer: at most this many GeoNames
+# cities may resolve to another country than their own, each one reviewed
+# by id in country-layer-overrides.json.
+COUNTRY_AUDIT_MAX_MISMATCHES = 40
+
+# Every part the shipped manifest renames, with its source country (ids only:
+# the repository carries no place names; the build derives them).
+PINNED_FUA_RENAMES = {
+    44: "DE", 105: "MO", 142: "KP", 181: "UY", 347: "VE", 455: "OM", 614: "RW",
+    1002: "KP", 1561: "AR", 1996: "CA", 2188: "RO", 2204: "US", 2227: "DE",
+    2493: "BR", 2524: "MY", 2808: "BF", 2980: "BR", 3090: "CM", 3291: "BR",
+    3432: "ZM", 3487: "CM", 3637: "MA", 3950: "GH", 4132: "MA", 4293: "FR",
+    4576: "US", 4835: "CN", 5059: "US", 5526: "TR", 6284: "EG", 6980: "CN",
+    8815: "CN", 9910: "IN", 10239: "IN", 10514: "IN",
+}
+# Parts that keep their source name, and why; a part keeping a foreign
+# core's name files its stays in that core's country.
+PINNED_FUA_KEPT = {
+    1982: "holds_core", 1988: "holds_core", 6793: "holds_core",
+    589: "core_side", 1640: "core_side", 3038: "core_side", 1335: "reviewed",
+}
+
+
+def _square(lon0, lat0, lon1, lat1):
+    return {"type": "Polygon", "coordinates": [[
+        [lon0, lat0], [lon1, lat0], [lon1, lat1], [lon0, lat1], [lon0, lat0]]]}
+
+
+def _naming_fixture(conn):
+    """Two fictional countries meeting at 11°E. Part 1, in AA, carries the name
+    of BB's core across the border; Hometown is AA's largest city inside it."""
+    conn.executescript("""
+        CREATE TABLE city (geoname_id INTEGER PRIMARY KEY, name TEXT, iso_country TEXT,
+                           population INTEGER, lat REAL, lon REAL);
+        CREATE VIRTUAL TABLE city_rtree USING rtree(geoname_id, min_lat, max_lat, min_lon, max_lon);
+        CREATE TABLE admin1 (id INTEGER PRIMARY KEY, iso_country TEXT, wkb BLOB);
+        CREATE VIRTUAL TABLE admin1_rtree USING rtree(id, min_lat, max_lat, min_lon, max_lon);
+        CREATE TABLE fua (efua_id INTEGER PRIMARY KEY, name TEXT, iso_country TEXT,
+                          fua_area_km2 REAL, uc_area_km2 REAL, fua_pop_2015 INTEGER,
+                          uc_pop_2015 INTEGER, wkb BLOB);
+        CREATE VIRTUAL TABLE fua_rtree USING rtree(efua_id, min_lat, max_lat, min_lon, max_lon);
+    """)
+    for geoname_id, name, iso, population, lat, lon in [
+            (10, "Hometown", "AA", 5000, 40.5, 10.5),
+            (11, "Smallville", "AA", 100, 40.2, 10.2),
+            (20, "Otherton", "BB", 90000, 40.5, 11.5)]:
+        conn.execute("INSERT INTO city VALUES (?,?,?,?,?,?)",
+                     (geoname_id, name, iso, population, lat, lon))
+        conn.execute("INSERT INTO city_rtree VALUES (?,?,?,?,?)", (geoname_id, lat, lat, lon, lon))
+    for admin_id, iso, lon0, lon1 in [(1, "AA", 9.0, 11.0), (2, "BB", 11.0, 13.0)]:
+        conn.execute("INSERT INTO admin1 VALUES (?,?,?)",
+                     (admin_id, iso, bg.encode_wkb(_square(lon0, 39.0, lon1, 42.0))))
+        conn.execute("INSERT INTO admin1_rtree VALUES (?,?,?,?,?)", (admin_id, 39.0, 42.0, lon0, lon1))
+    for efua_id, iso, lon0, lon1 in [(1, "AA", 10.0, 11.0), (2, "BB", 11.0, 12.0)]:
+        conn.execute("INSERT INTO fua VALUES (?,?,?,?,?,?,?,?)",
+                     (efua_id, "Otherton", iso, 1.0, 1.0, 10, 10,
+                      bg.encode_wkb(_square(lon0, 40.0, lon1, 41.0))))
+        conn.execute("INSERT INTO fua_rtree VALUES (?,?,?,?,?)", (efua_id, 40.0, 41.0, lon0, lon1))
+    conn.commit()
+
+
+def _naming_manifest(**changes):
+    correction = {"efua_id": 1, "iso_country": "AA", "anchor": {"city": 10}, "core": {"city": 20}}
+    correction.update(changes)
+    return {"policy_version": 2, "corrections": [correction], "reviewed_kept": []}
+
+
+def _naming_snapshot(conn):
+    tables = [name for (name,) in conn.execute(
+        "SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name")]
+    return {table: conn.execute(f"SELECT * FROM {table} ORDER BY 1").fetchall()
+            for table in tables if not table.startswith(("city_rtree_", "admin1_rtree_", "fua_rtree_"))}
+
+
+def _apply_naming(conn, manifest, geonames=None):
+    return bg.apply_fua_name_corrections(conn, manifest, "f" * 64, geonames=geonames or {})
+
+
+def test_fua_name_corrections_rename_only_names():
+    conn = sqlite3.connect(":memory:")
+    _naming_fixture(conn)
+    before = _naming_snapshot(conn)
+    meta = _apply_naming(conn, _naming_manifest())
+    conn.commit()
+    after = _naming_snapshot(conn)
+    assert after["fua"][0][1] == "Hometown" and after["fua"][1][1] == "Otherton"
+    assert [row[:1] + row[2:8] for row in after["fua"]] == [row[:1] + row[2:] for row in before["fua"]], \
+        "IDs, countries, populations and geometry are untouched"
+    assert [row[8] for row in after["fua"]] == ["AA", "BB"], "each part files its stays in its country"
+    assert after["fua_rtree"] == before["fua_rtree"]
+    assert after["fua_superseded_name"] == [(1, "Otherton", "AA")]
+    assert meta["fua_naming_policy_version"] == "2" and meta["fua_name_correction_count"] == "1"
+    assert meta["fua_name_corrections_sha256"] == "f" * 64
+    assert meta["fua_stay_iso_foreign_count"] == "0"
+
+    # A part outside the city table's reach takes the name of the GeoNames
+    # place recorded for it by id.
+    conn = sqlite3.connect(":memory:")
+    _naming_fixture(conn)
+    conn.execute("DELETE FROM city WHERE geoname_id IN (10, 11)")
+    conn.commit()
+    _apply_naming(conn, _naming_manifest(anchor={"geonames": 99}),
+                  geonames={99: ("Farmstead", "AA", 40.5, 10.6)})
+    assert conn.execute("SELECT name FROM fua WHERE efua_id = 1").fetchone() == ("Farmstead",)
+    print("✓ a cross-border part takes its own largest city's name; nothing else changes")
+
+
+def test_fua_stay_country_follows_the_country_layer():
+    """A part's stays take the country the country layer gives most of it,
+    which is not always the source's code (an overseas region is FR)."""
+    conn = sqlite3.connect(":memory:")
+    _naming_fixture(conn)
+    conn.executescript("""
+        CREATE TABLE country (id INTEGER PRIMARY KEY, iso_country TEXT, source_iso TEXT, wkb BLOB);
+        CREATE VIRTUAL TABLE country_rtree USING rtree(id, min_lat, max_lat, min_lon, max_lon);
+    """)
+    # The country layer puts the true border at 10.3°E: most of part 1 is BB.
+    for row_id, iso, lon0, lon1 in [(1, "AA", 9.0, 10.3), (2, "BB", 10.3, 13.0)]:
+        conn.execute("INSERT INTO country VALUES (?,?,?,?)",
+                     (row_id, iso, iso, bg.encode_wkb(_square(lon0, 39.0, lon1, 42.0))))
+        conn.execute("INSERT INTO country_rtree VALUES (?,?,?,?,?)", (row_id, 39.0, 42.0, lon0, lon1))
+    conn.commit()
+    lookup = bg.CountryLookup(conn)
+    sampled = bg.assign_fua_stay_countries(conn, lookup)
+    assert dict(conn.execute("SELECT efua_id, stay_iso FROM fua")) == {1: "BB", 2: "BB"}
+    assert 1 in sampled and 2 not in sampled, "a part only one country meets is not sampled"
+    # Renaming part 1 after an AA city would hand BB stays an AA name: refused.
+    _expect_raise(lambda: _apply_naming(conn, _naming_manifest()), RuntimeError)
+    print("✓ metro parts file their stays in the country the country layer gives them")
+
+
+def test_fua_name_corrections_refuse_changed_preconditions():
+    """Each entry is checked against the source and the reference layers; a
+    failed check leaves the layer as it was."""
+    farmstead = {99: ("Farmstead", "AA", 40.5, 10.6)}
+    cases = [
+        ("country changed", _naming_manifest(iso_country="BB"), None, None),
+        ("anchor is not the largest city inside", _naming_manifest(anchor={"city": 11}), None, None),
+        ("anchor not in the city table", _naming_manifest(anchor={"city": 12}), None, None),
+        ("GeoNames anchor where the city table has one",
+         _naming_manifest(anchor={"geonames": 99}), None, farmstead),
+        ("GeoNames anchor outside the part", _naming_manifest(anchor={"geonames": 99}),
+         "DELETE FROM city WHERE geoname_id IN (10, 11)", {99: ("Farmstead", "AA", 40.5, 9.6)}),
+        ("GeoNames anchor missing from the dump", _naming_manifest(anchor={"geonames": 98}),
+         "DELETE FROM city WHERE geoname_id IN (10, 11)", farmstead),
+        ("core is not foreign", _naming_manifest(core={"city": 10}), None, None),
+        ("part mostly abroad", _naming_manifest(),
+         "UPDATE admin1 SET iso_country = 'BB' WHERE id = 1", None),
+        ("another foreign-named part", _naming_manifest(), "third part", None),
+    ]
+    for label, manifest, mutation, geonames in cases:
+        conn = sqlite3.connect(":memory:")
+        _naming_fixture(conn)
+        if mutation == "third part":
+            conn.execute("INSERT INTO fua VALUES (3, 'Otherton', 'CC', 1, 1, 1, 1, ?)",
+                         (bg.encode_wkb(_square(11.6, 40.2, 11.9, 40.8)),))
+        elif mutation:
+            conn.execute(mutation)
+        conn.commit()
+        before = _naming_snapshot(conn)
+        try:
+            _apply_naming(conn, manifest, geonames)
+        except RuntimeError:
+            pass
+        else:
+            raise AssertionError(f"{label}: accepted")
+        after = _naming_snapshot(conn)
+        assert {k: v for k, v in after.items() if k != "fua"} == \
+            {k: v for k, v in before.items() if k != "fua"}, f"{label}: tables changed"
+        assert [row[:8] for row in after["fua"]] == before["fua"], f"{label}: the layer changed"
+        conn.close()
+
+    # A reviewed keep must hold. Kept as holding its core: the core lies outside.
+    conn = sqlite3.connect(":memory:")
+    _naming_fixture(conn)
+    kept = {"policy_version": 2, "corrections": [], "reviewed_kept": [
+        {"efua_id": 1, "iso_country": "AA", "keep": "holds_core", "core": {"city": 20}}]}
+    _expect_raise(lambda: _apply_naming(conn, kept), RuntimeError)
+    # The core inside, but the part's stays file in AA, which would take BB's name.
+    conn.execute("UPDATE city SET lon = 10.8 WHERE geoname_id = 20")
+    conn.commit()
+    _expect_raise(lambda: _apply_naming(conn, kept), RuntimeError)
+    kept["reviewed_kept"][0] = {"efua_id": 1, "iso_country": "AA", "keep": "reviewed",
+                                "reason": "core_district"}
+    _apply_naming(conn, kept)
+    print("✓ corrections refuse a changed source, a wrong anchor or core, a foreign-held part "
+          "and any unreviewed foreign-named part, leaving the layer untouched")
+
+
+def test_fua_name_manifest_holds_ids_only():
+    with tempfile.TemporaryDirectory() as tmp:
+        path = Path(tmp) / "manifest.json"
+        for entry in [
+                {"efua_id": 1, "iso_country": "AA", "name": "Hometown", "anchor": {"city": 10},
+                 "core": {"city": 20}},
+                {"efua_id": 1, "iso_country": "AA", "anchor": {"city": 10, "name": "Hometown"},
+                 "core": {"city": 20}},
+                {"efua_id": 1, "iso_country": "AA", "anchor": {"city": 10},
+                 "core": {"geonames": 7, "iso_country": "BB", "lat": 1.0, "lon": 2.0}}]:
+            path.write_text(json.dumps({"policy_version": 2, "corrections": [entry],
+                                        "reviewed_kept": []}))
+            _expect_raise(lambda: bg.load_fua_name_corrections(path), RuntimeError)
+        path.write_text(json.dumps({"policy_version": 2, "corrections": [], "reviewed_kept": [
+            {"efua_id": 1, "iso_country": "AA", "keep": "reviewed", "reason": "a free-text reason"}]}))
+        _expect_raise(lambda: bg.load_fua_name_corrections(path), RuntimeError)
+    manifest, _ = bg.load_fua_name_corrections()
+    text = bg.FUA_NAME_CORRECTIONS_PATH.read_text()
+    assert '"name"' not in text and '"source_name"' not in text
+    assert all(set(e) == {"efua_id", "iso_country", "anchor", "core"} for e in manifest["corrections"])
+    assert '"lat"' not in text and '"lon"' not in text, "points come from the pinned sources"
+    print("✓ the metro naming manifest holds ids only")
+
+
+def test_fua_names_phase_needs_the_pinned_source_layer():
+    with tempfile.TemporaryDirectory() as tmp:
+        conn = sqlite3.connect(Path(tmp) / "renamed.sqlite")
+        _naming_fixture(conn)
+        _expect_raise(lambda: bg.phase_fua_names(conn), RuntimeError)
+        conn.execute("CREATE TABLE country (id INTEGER PRIMARY KEY)")
+        conn.commit()
+        _expect_raise(lambda: bg.phase_fua_names(conn), RuntimeError)
+        conn.close()
+    print("✓ --phase=1d-names needs the country layer and the pinned source layer")
+
+
+def test_shipped_fua_naming_matches_the_manifest():
+    manifest, manifest_sha = bg.load_fua_name_corrections()
+    renames = {entry["efua_id"]: entry["iso_country"] for entry in manifest["corrections"]}
+    assert renames == PINNED_FUA_RENAMES, "the reviewed rename list changed"
+    assert {entry["efua_id"]: entry["keep"] for entry in manifest["reviewed_kept"]} == PINNED_FUA_KEPT
+    db_path = Path(__file__).resolve().parents[1] / "TravelLog" / "Resources" / "Geocoder.sqlite"
+    if not db_path.exists():
+        print("⚠ shipped Geocoder.sqlite not present — naming checked against the manifest only")
+        return
+    db = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
+    meta = dict(db.execute("SELECT key, value FROM build_meta WHERE key LIKE 'fua_%'"))
+    assert meta.get("fua_naming_policy_version") == str(manifest["policy_version"]), meta
+    assert meta.get("fua_name_corrections_sha256") == manifest_sha, "built from another manifest"
+    superseded = {row[0]: row[1:] for row in db.execute("SELECT * FROM fua_superseded_name")}
+    assert set(superseded) == set(PINNED_FUA_RENAMES)
+    for entry in manifest["corrections"]:
+        efua_id = entry["efua_id"]
+        name, iso, stay_iso = db.execute(
+            "SELECT name, iso_country, stay_iso FROM fua WHERE efua_id = ?", (efua_id,)).fetchone()
+        assert iso == PINNED_FUA_RENAMES[efua_id] and superseded[efua_id][1] == iso, efua_id
+        assert name != superseded[efua_id][0], efua_id
+        assert stay_iso == iso, f"{efua_id}: a renamed part files its stays in its own country"
+        if "city" in entry["anchor"]:
+            assert db.execute("SELECT name FROM city WHERE geoname_id = ?",
+                              (entry["anchor"]["city"],)).fetchone() == (name,), efua_id
+    assert db.execute("SELECT COUNT(*) FROM fua WHERE stay_iso IS NULL").fetchone() == (0,)
+    db.close()
+    print(f"✓ shipped Geocoder.sqlite carries all {len(PINNED_FUA_RENAMES)} cross-border renames, "
+          "their superseded names and every part's stay country")
+
+
+def test_place_names_refuse_an_uncorrected_geocoder():
+    db = sqlite3.connect(":memory:")
+    db.execute("CREATE TABLE build_meta (key TEXT PRIMARY KEY, value TEXT)")
+    assert pn.fua_naming_policy_version(db) == 0
+    db.execute("INSERT INTO build_meta VALUES ('fua_naming_policy_version', '1')")
+    assert pn.fua_naming_policy_version(db) < pn.MINIMUM_FUA_NAMING_POLICY_VERSION, \
+        "a geocoder without stay countries is refused"
+    db.execute("UPDATE build_meta SET value = '2'")
+    assert pn.fua_naming_policy_version(db) >= pn.MINIMUM_FUA_NAMING_POLICY_VERSION
+    db.close()
+    print("✓ build-place-names reads the geocoder's FUA naming policy")
+
+
+# ---------------------------------------------------------------------------
+# Country layer (phase 1G, country-layer-overrides.json)
+
+def _wiggly_border(n=600, seed=11):
+    """A detailed fictional land border along 10.5°E from 40°N to 41°N."""
+    rng = random.Random(seed)
+    border = [(10.5 + 0.004 * math.sin(i / 9.0) + rng.uniform(-0.0004, 0.0004), 40.0 + i / n)
+              for i in range(n + 1)]
+    border[0], border[-1] = (10.5, 40.0), (10.5, 41.0)
+    return border
+
+
+def _two_country_features():
+    """AA west of the border with an enclave CC inside it, BB east of it.
+    AA's ring runs up the border, BB's down it, as two relations share a way."""
+    border = _wiggly_border()
+    enclave = [(10.1 + 0.03 * math.cos(t / 40 * 2 * math.pi),
+                40.5 + 0.03 * math.sin(t / 40 * 2 * math.pi)) for t in range(40)]
+    west = [(10.0, 40.0)] + border + [(10.0, 41.0)]
+    east = list(reversed(border)) + [(11.0, 40.0), (11.0, 41.0)]
+    return [
+        {"source_iso": "AA", "parts": [[west, list(reversed(enclave))]], "area": 0.5, "admin_level": 2},
+        {"source_iso": "BB", "parts": [[east]], "area": 0.5, "admin_level": 2},
+        {"source_iso": "CC", "parts": [[enclave]], "area": 0.003, "admin_level": 2},
+    ]
+
+
+def _tile_geometries(features):
+    tiles = []
+    for feature in features:
+        for box, parts in bg.tile_country_feature(feature):
+            tiles.append((feature["source_iso"], box, {"type": "MultiPolygon", "coordinates": [
+                [[list(p) for p in ring] + [list(ring[0])] for ring in part] for part in parts]}))
+    return tiles
+
+
+def test_country_topology_keeps_shared_borders_gap_free():
+    features = _two_country_features()
+    stats = bg.simplify_country_topology(features)
+    assert stats["vertices_out"] < stats["vertices_in"] / 3, stats
+    assert stats["shared_arcs"] >= 2 and stats["rings_dropped"] == 0, stats
+    with _patched(bg, "COUNTRY_TILE_MAX_VERTICES", 16):
+        tiles = _tile_geometries(features)
+    assert len(tiles) > 20, "dense tiles split"
+    assert all(-180 <= box[0] < box[2] <= 180 for _, box, _ in tiles)
+    rng = random.Random(3)
+    points = [(rng.uniform(10.0001, 10.9999), rng.uniform(40.0001, 40.9999)) for _ in range(4000)]
+    # Every vertex of the simplified border, and points on tile edges, too.
+    points += [p for f in features for part in f["parts"] for ring in part for p in ring
+               if 10.0 < p[0] < 11.0 and 40.0 < p[1] < 41.0]
+    points += [(box[0], (box[1] + box[3]) / 2) for _, box, _ in tiles if 10.0 < box[0] < 11.0]
+    for lon, lat in points:
+        holders = [iso for iso, _, geom in tiles if bg.geometry_contains(geom, lon, lat)]
+        assert len(holders) == 1, f"({lon}, {lat}) is held by {holders}"
+    print("✓ the country layer simplifies a shared border once: no gap or overlap, tiles included")
+
+
+def test_country_tiles_cross_the_antimeridian():
+    # One fictional island country from 179.5°E to 179.5°W.
+    ring = [(179.5, -17.0), (-179.5, -17.0), (-179.5, -16.0), (179.5, -16.0)]
+    feature = {"source_iso": "DD", "parts": [[ring]], "area": 1.0, "admin_level": 2}
+    bg.simplify_country_topology([feature])
+    tiles = _tile_geometries([feature])
+    assert len(tiles) == 2, [box for _, box, _ in tiles]
+    assert all(-180 <= box[0] < box[2] <= 180 for _, box, _ in tiles)
+    for lon in (179.8, -179.8, 180.0, -180.0):
+        holders = [box for _, box, geom in tiles if bg.geometry_contains(geom, lon, -16.5)]
+        assert len(holders) == 1, (lon, holders)
+    assert not any(bg.geometry_contains(geom, 179.0, -16.5) for _, _, geom in tiles)
+    print("✓ country tiles split at ±180° and hold points on both sides")
+
+
+def _country_fixture(conn, *, cities):
+    """City and admin-1 tables for the two fictional countries; admin-1's
+    coarse border sits at 10.6°E, east of the true one."""
+    conn.executescript("""
+        CREATE TABLE city (geoname_id INTEGER PRIMARY KEY, name TEXT, iso_country TEXT,
+                           population INTEGER, lat REAL, lon REAL);
+        CREATE VIRTUAL TABLE city_rtree USING rtree(geoname_id, min_lat, max_lat, min_lon, max_lon);
+        CREATE TABLE admin1 (id INTEGER PRIMARY KEY, iso_country TEXT, wkb BLOB);
+        CREATE VIRTUAL TABLE admin1_rtree USING rtree(id, min_lat, max_lat, min_lon, max_lon);
+    """)
+    for geoname_id, iso, lat, lon in cities:
+        conn.execute("INSERT INTO city VALUES (?, ?, ?, 50000, ?, ?)",
+                     (geoname_id, f"Town {geoname_id}", iso, lat, lon))
+        conn.execute("INSERT INTO city_rtree VALUES (?,?,?,?,?)", (geoname_id, lat, lat, lon, lon))
+    for admin_id, iso, lon0, lon1 in [(1, "AA", 10.0, 10.6), (2, "BB", 10.6, 11.0)]:
+        conn.execute("INSERT INTO admin1 VALUES (?,?,?)",
+                     (admin_id, iso, bg.encode_wkb(_square(lon0, 40.0, lon1, 41.0))))
+        conn.execute("INSERT INTO admin1_rtree VALUES (?,?,?,?,?)", (admin_id, 40.0, 41.0, lon0, lon1))
+    conn.commit()
+
+
+def _country_overrides(directory: Path, **changes) -> Path:
+    overrides = {"policy_version": 1, "store_as": {"CC": "AA"}, "defer": [], "prefer": [],
+                 "expected_admin1_differences": {}, "expected_globe_differences": {},
+                 "expected_city_mismatches": {}}
+    overrides.update(changes)
+    path = directory / "country-layer-overrides.json"
+    path.write_text(json.dumps(overrides))
+    return path
+
+
+def _country_input(directory: Path) -> Path:
+    path = directory / "countries.geojsonseq"
+    with open(path, "w") as out:
+        for feature in _two_country_features():
+            props = {"boundary": "administrative", "admin_level": "2",
+                     "ISO3166-1:alpha2": feature["source_iso"], "@type": "relation", "@id": 1}
+            rings = [[list(p) for p in ring] + [list(ring[0])] for ring in feature["parts"][0]]
+            out.write("\x1e" + json.dumps({"type": "Feature", "properties": props,
+                                          "geometry": {"type": "Polygon", "coordinates": rings}}) + "\n")
+        # Not a country: no ISO 3166-1 code.
+        out.write(json.dumps({"type": "Feature", "properties": {"boundary": "administrative"},
+                              "geometry": _square(10.0, 40.0, 10.2, 40.2)}) + "\n")
+    return path
+
+
+def test_country_layer_phase_builds_and_checks():
+    with tempfile.TemporaryDirectory() as tmp:
+        directory = Path(tmp)
+        conn = sqlite3.connect(directory / "master.sqlite")
+        # Town 2 is a border town 3 km inside BB that the coarse admin-1 puts in AA.
+        _country_fixture(conn, cities=[(1, "AA", 40.5, 10.3), (2, "BB", 40.3, 10.54),
+                                       (3, "BB", 40.5, 10.8), (4, "CC", 40.5, 10.1)])
+        overrides = _country_overrides(directory)
+        with _patched(bg, "COUNTRY_OVERRIDES_PATH", overrides), \
+                _patched(bg, "GLOBE_OVERLAY_PATH", directory / "absent.geojson"):
+            bg.phase_country_layer(conn, _country_input(directory))
+        lookup = bg.CountryLookup(conn)
+        assert lookup.resolved(40.3, 10.54) == "BB", "the border town is in its own country"
+        assert lookup.admin1(40.3, 10.54) == "AA", "admin-1 alone puts it across the border"
+        assert lookup.resolved(40.5, 10.1) == "AA", "the enclave's code is stored as AA"
+        assert conn.execute("SELECT iso_country FROM country_store_as WHERE source_iso = 'CC'"
+                            ).fetchone() == ("AA",)
+        ids = dict(conn.execute("SELECT source_iso, MIN(id) FROM country GROUP BY source_iso"))
+        assert ids["CC"] < ids["AA"], "a smaller feature inside another is looked up first"
+        meta = dict(conn.execute("SELECT key, value FROM build_meta WHERE key LIKE 'country_%'"))
+        assert meta["country_layer_policy_version"] == str(bg.COUNTRY_LAYER_POLICY_VERSION)
+        assert meta["country_feature_count"] == "3"
+        assert json.loads(meta["country_city_audit"])["city_mismatches"] == 0
+
+        # `defer` leaves an area to admin-1; `prefer` puts a feature first where two overlap.
+        _country_overrides(directory, store_as={}, defer=["CC"],
+                           prefer=[{"iso": "AA", "over": "CC", "reason": "fixture"}],
+                           expected_city_mismatches={"4": "AA"})
+        with _patched(bg, "COUNTRY_OVERRIDES_PATH", overrides), \
+                _patched(bg, "GLOBE_OVERLAY_PATH", directory / "absent.geojson"):
+            bg.phase_country_layer(conn, _country_input(directory))
+        ids = dict(conn.execute("SELECT source_iso, MIN(id) FROM country GROUP BY source_iso"))
+        assert ids["AA"] < ids["CC"]
+        assert conn.execute("SELECT COUNT(*) FROM country WHERE source_iso = 'CC' "
+                            "AND iso_country IS NULL").fetchone()[0] > 0
+        conn.close()
+    print("✓ the country layer stores codes as stays do, defers and orders by the overrides")
+
+
+def test_country_layer_refuses_unreviewed_differences():
+    with tempfile.TemporaryDirectory() as tmp:
+        directory = Path(tmp)
+        conn = sqlite3.connect(directory / "master.sqlite")
+        # GeoNames files city 5 in AA, though it lies in BB.
+        _country_fixture(conn, cities=[(1, "AA", 40.5, 10.3), (5, "AA", 40.5, 10.8)])
+        cases = [
+            ("unlisted city", {}),
+            ("listed with another country", {"expected_city_mismatches": {"5": "CC"}}),
+            ("stale listing", {"expected_city_mismatches": {"5": "BB", "1": "BB"}}),
+            ("unknown code", {"defer": ["ZZ"]}),
+        ]
+        for label, changes in cases:
+            overrides = _country_overrides(directory, **changes)
+            with _patched(bg, "COUNTRY_OVERRIDES_PATH", overrides), \
+                    _patched(bg, "GLOBE_OVERLAY_PATH", directory / "absent.geojson"):
+                try:
+                    bg.phase_country_layer(conn, _country_input(directory))
+                except RuntimeError:
+                    pass
+                else:
+                    raise AssertionError(f"{label}: accepted")
+            conn.rollback()
+        overrides = _country_overrides(directory, expected_city_mismatches={"5": "BB"})
+        globe = directory / "globe.geojson"
+        globe.write_text(json.dumps({"type": "FeatureCollection", "features": [
+            {"type": "Feature", "properties": {"ISO_A2": "AA"}, "geometry": _square(10.0, 40.0, 10.45, 41.0)},
+            {"type": "Feature", "properties": {"ISO_A2": "BB"}, "geometry": _square(10.6, 40.0, 11.0, 41.0)}]}))
+        with _patched(bg, "COUNTRY_OVERRIDES_PATH", overrides), _patched(bg, "GLOBE_OVERLAY_PATH", globe):
+            bg.phase_country_layer(conn, _country_input(directory))
+        # A globe that draws BB's land as AA is a worldview difference.
+        globe.write_text(json.dumps({"type": "FeatureCollection", "features": [
+            {"type": "Feature", "properties": {"ISO_A2": "AA"}, "geometry": _square(10.6, 40.0, 11.0, 41.0)}]}))
+        with _patched(bg, "COUNTRY_OVERRIDES_PATH", overrides), _patched(bg, "GLOBE_OVERLAY_PATH", globe):
+            _expect_raise(lambda: bg.phase_country_layer(conn, _country_input(directory)), RuntimeError)
+        conn.close()
+    print("✓ the country layer refuses a city, admin-1 or globe difference the overrides do not list")
+
+
+def test_shipped_country_overrides_are_well_formed():
+    overrides, _ = bg.load_country_overrides()
+    assert overrides["store_as"].get("RE") == "FR", "French overseas regions stay FR"
+    countries_py = _load_script("build_countries_10m", "build-countries-10m.py")
+    assert countries_py.stored_codes() == overrides["store_as"]
+    assert countries_py.trim_properties({"ISO_A2": "RE"}, overrides["store_as"]) == {"ISO_A2": "FR"}
+    globe = json.loads((Path(__file__).resolve().parents[1] / "TravelLog" / "Resources"
+                        / "countries.geojson").read_text())
+    drawn = {feature["properties"]["ISO_A2"] for feature in globe["features"]}
+    assert not drawn & set(overrides["store_as"]), "the globe draws only codes stays store"
+    print("✓ the globe overlay and the country layer share one worldview table")
+
+
+def test_shipped_country_layer_matches_its_audit():
+    db_path = Path(__file__).resolve().parents[1] / "TravelLog" / "Resources" / "Geocoder.sqlite"
+    if not db_path.exists():
+        print("⚠ shipped Geocoder.sqlite not present; country layer checked on fixtures only")
+        return
+    db = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
+    overrides, overrides_sha = bg.load_country_overrides()
+    meta = dict(db.execute("SELECT key, value FROM build_meta WHERE key LIKE 'country_%'"))
+    assert meta.get("country_layer_policy_version") == str(bg.COUNTRY_LAYER_POLICY_VERSION), meta
+    assert meta.get("country_overrides_sha256") == overrides_sha, "built under other overrides"
+    audit = json.loads(meta["country_city_audit"])
+    assert audit["city_mismatches"] == len(overrides["expected_city_mismatches"])
+    assert audit["city_mismatches"] <= COUNTRY_AUDIT_MAX_MISMATCHES, audit
+    db.close()
+    print(f"✓ shipped country layer: {audit['city_mismatches']} reviewed city mismatches of "
+          f"{audit['cities']:,}")
+
+
 if __name__ == "__main__":
+    test_fua_name_corrections_rename_only_names()
+    test_fua_stay_country_follows_the_country_layer()
+    test_fua_name_corrections_refuse_changed_preconditions()
+    test_fua_name_manifest_holds_ids_only()
+    test_fua_names_phase_needs_the_pinned_source_layer()
+    test_shipped_fua_naming_matches_the_manifest()
+    test_place_names_refuse_an_uncorrected_geocoder()
+    test_country_topology_keeps_shared_borders_gap_free()
+    test_country_tiles_cross_the_antimeridian()
+    test_country_layer_phase_builds_and_checks()
+    test_country_layer_refuses_unreviewed_differences()
+    test_shipped_country_overrides_are_well_formed()
+    test_shipped_country_layer_matches_its_audit()
     test_full_build_success_replaces_output_atomically()
     test_full_build_failure_keeps_earlier_output()
     test_partial_build_keeps_other_layers()

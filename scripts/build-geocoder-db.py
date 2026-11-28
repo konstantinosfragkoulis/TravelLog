@@ -16,22 +16,31 @@ Swift `GeocodeResolver` queries these layers to turn a coordinate into
 2. **admin1**          — Natural Earth 10m admin_1_states_provinces.
                           Polygons replacing Apple's deprecated
                           administrativeArea. ~5 MB.
-3. **fua**             — GHS-FUA UCDB2015 R2019A. Functional Urban
-                          Areas (metros) globally. ~9 MB.
-4. **island**          — OSM place=island (named, all). ~8 MB.
-5. **neighbourhood**   — OSM place=neighbourhood/suburb, filtered to
+3. **country**         : OpenStreetMap boundary relations with an
+                          ISO 3166-1 code, topologically simplified and
+                          tiled: a stay's country (phase 1G), under
+                          `country-layer-overrides.json`.
+4. **fua**             — GHS-FUA UCDB2015 R2019A. Functional Urban
+                          Areas (metros) globally. ~9 MB. Cross-border
+                          parts named after a foreign core are renamed
+                          by `fua-name-corrections.json`; every part
+                          carries the country its stays store.
+5. **island**          — OSM place=island (named, all). ~8 MB.
+6. **neighbourhood**   — OSM place=neighbourhood/suburb, filtered to
                           notable (has wikidata/wikipedia/name:en
                           tags). ~10 MB.
 
-Layers 1-3 use stdlib-only Python. Layers 4-5 require OSM tooling
-(see `_phase_osm` for the strategy in use).
+All layers use stdlib-only Python. Layers 3, 5 and 6 read GeoJSON that
+OSM tooling (osmium) exports from a planet file first.
 
 # Run
 
     python3 scripts/build-geocoder-db.py            # full rebuild
     python3 scripts/build-geocoder-db.py --phase=1b # just GeoNames
     python3 scripts/build-geocoder-db.py --phase=1c # just admin-1
+    python3 scripts/build-geocoder-db.py --phase=1g # just the country layer
     python3 scripts/build-geocoder-db.py --phase=1d # just GHS-FUA
+    python3 scripts/build-geocoder-db.py --phase=1d-names # name an existing FUA layer
     python3 scripts/build-geocoder-db.py --phase=1e # just OSM
     python3 scripts/build-geocoder-db.py --phase=1f # just GHS-UCDB urban centres
 
@@ -77,6 +86,7 @@ import struct
 import sys
 import tempfile
 import time
+import unicodedata
 import urllib.request
 import zipfile
 from pathlib import Path
@@ -97,7 +107,9 @@ CACHE_DIR = Path(os.environ.get("TRAVELLOG_GEOCODER_CACHE", CACHE_DIR))
 GEOCODER_LICENCE = (
     "Contains information from OpenStreetMap © OpenStreetMap contributors, "
     "made available under the Open Database License 1.0 "
-    "(https://opendatacommons.org/licenses/odbl/1-0/). Also contains GeoNames "
+    "(https://opendatacommons.org/licenses/odbl/1-0/); its country boundaries are "
+    "OpenStreetMap data as published by the Overture Maps Foundation (© OpenStreetMap "
+    "contributors, Overture Maps Foundation, ODbL 1.0). Also contains GeoNames "
     "(CC BY 4.0), GHS-UCDB R2024A and GHS-FUA R2019A (CC BY 4.0, © European "
     "Union), Natural Earth (public domain) and Wikidata (CC0) data. The database "
     "as a whole is available under the ODbL 1.0. Attributions: "
@@ -194,6 +206,27 @@ FUA_EXPECTED_WKB_BYTES = 7_149_034
 FUA_EXPECTED_LAYER_SHA256 = (
     "009ff305a7a984330bc364942e3881c8b7d85755f2e5743f9f7a1171bfccd948"
 )
+# GHS-FUA names each per-country part of a cross-border area after the area's
+# main core, so a part can carry a foreign city's name (San Diego's part is
+# "Tijuana"). The reviewed manifest renames those parts after the pinned raw
+# layer validates; `apply_fua_name_corrections` checks every entry and fails
+# on any part still named after a foreign namesake that it does not cover.
+# The manifest holds ids only: names come from the pinned sources.
+FUA_NAME_CORRECTIONS_PATH = Path(__file__).resolve().with_name(
+    "fua-name-corrections.json"
+)
+# The manifest holds ids only; a part kept by hand gives one of these reasons.
+FUA_REVIEWED_REASONS = {
+    "core_district": "The part holds districts of its core that the city table's single "
+                     "point for the core lies outside of.",
+}
+# How far around a part's box the foreign-name check looks for namesakes.
+FUA_FOREIGN_NAME_SCAN_DEGREES = 0.3
+# Grid side for sampling which country holds a part (the country its stays store).
+FUA_COUNTRY_SHARE_GRID = 40
+# A kept part files its stays in its core's country, which must hold at least
+# this share of it; a part more domestic than that is renamed instead.
+FUA_KEPT_MIN_CORE_SHARE = 0.25
 
 # OSM island polygons. Aggressive simplification since islands are usually
 # well-separated from each other (a 1km coastline wiggle never makes the
@@ -1637,6 +1670,705 @@ def phase_admin1_polygons(conn: sqlite3.Connection) -> None:
 
 
 # ---------------------------------------------------------------------
+# Phase 1G: country layer (ADM0)
+# ---------------------------------------------------------------------
+#
+# The admin-1 layer is Natural Earth 1:10m simplified to 0.01°, so near a
+# land border it can put a city in the neighbouring country (a border town
+# a kilometre inside its country falls in the other's polygon). The
+# country layer gives a stay its country instead; admin-1 only names the
+# province. Its source is OpenStreetMap: every boundary relation tagged
+# with an ISO 3166-1 alpha-2 code (countries and the territories the app
+# keeps apart, HK and MO included), exported by osmium as polygons with
+# their territorial sea (see scripts/REBUILD_GEOCODER.md, "Country layer").
+#
+# The build keeps the source's shared borders shared: every arc of border
+# two features have in common is simplified once and used by both, so no
+# gap or overlap opens along it. Arcs a feature has alone (its sea limit,
+# or a coast where the source stops at it) are simplified coarser. The
+# result is cut into tiles so a lookup decodes a few hundred vertices.
+#
+# `country-layer-overrides.json` keeps today's de facto view: which codes a
+# stay stores for a source code (French overseas regions are FR), which
+# areas keep the admin-1 answer (`defer`), which feature wins where two
+# overlap, and the reviewed places where the layer answers differently
+# from the admin-1 layer or from GeoNames. The build fails on any other
+# difference.
+
+COUNTRY_INPUT_PATH_DEFAULT = (
+    REPO_ROOT / ".build-cache" / "geocoder" / "countries.geojsonseq"
+)
+COUNTRY_OVERRIDES_PATH = Path(__file__).resolve().with_name(
+    "country-layer-overrides.json"
+)
+# The country layer's resolver contract (`GeocodeResolver.expectedCountryLayerPolicy`).
+COUNTRY_LAYER_POLICY_VERSION = 1
+# Shared land borders: about 50 m.
+COUNTRY_SHARED_TOLERANCE = 0.0005
+# Arcs one feature has alone (sea limits, coasts): about 200 m. A point
+# just outside falls back to the admin-1 layer and the nearest city.
+COUNTRY_OUTER_TOLERANCE = 0.002
+# Tiles: an 8° grid aligned to the antimeridian, split into quarters while
+# a tile holds more vertices than this, down to 1/64 of a degree.
+COUNTRY_TILE_ROOT_DEGREES = 8.0
+COUNTRY_TILE_MIN_DEGREES = 8.0 / 512
+COUNTRY_TILE_MAX_VERTICES = 400
+# OSM stores coordinates to 1e-7°; two features share a vertex when both
+# carry it at that precision.
+COUNTRY_KEY_SCALE = 10_000_000
+# The city audit: GeoNames cities of at least this population whose
+# resolved country differs from their GeoNames country (through `store_as`)
+# must all be listed in the overrides' `expected_city_mismatches`.
+COUNTRY_AUDIT_MIN_POPULATION = 15_000
+# Worldview checks sample this many points per side of each admin-1 or
+# globe polygon's box, and flag a polygon when at least this share of its
+# inside samples resolves to another country.
+COUNTRY_WORLDVIEW_GRID = 12
+COUNTRY_WORLDVIEW_SHARE = 0.5
+GLOBE_OVERLAY_PATH = REPO_ROOT / "TravelLog" / "Resources" / "countries.geojson"
+
+
+def load_country_overrides(path: Path | None = None) -> tuple[dict, str]:
+    """The reviewed country overrides and their SHA-256, structurally validated."""
+    path = path or COUNTRY_OVERRIDES_PATH
+    raw = path.read_bytes()
+    overrides = json.loads(raw)
+
+    def code(value) -> bool:
+        return isinstance(value, str) and len(value) == 2 and value.isascii() \
+            and value.isalpha() and value.isupper()
+
+    problems = []
+    if not isinstance(overrides.get("policy_version"), int) or overrides["policy_version"] < 1:
+        problems.append("policy_version must be a positive integer")
+    store_as = overrides.get("store_as", {})
+    if not isinstance(store_as, dict) or not all(code(k) and code(v) and k != v
+                                                 for k, v in store_as.items()):
+        problems.append("store_as maps a source code to another code")
+    defer = overrides.get("defer", [])
+    if not isinstance(defer, list) or not all(code(c) for c in defer):
+        problems.append("defer lists source codes")
+    defer_admin1 = overrides.get("defer_admin1", {})
+    if not isinstance(defer_admin1, dict) or not all(
+            k.isdigit() and isinstance(v, str) and v for k, v in defer_admin1.items()):
+        problems.append("defer_admin1 maps admin-1 ids to a reason")
+    for rule in overrides.get("prefer", []):
+        if not (isinstance(rule, dict) and code(rule.get("iso")) and code(rule.get("over"))
+                and rule["iso"] != rule["over"] and rule.get("reason")):
+            problems.append(f"malformed prefer rule {rule!r}")
+    for key in ("expected_admin1_differences", "expected_globe_differences",
+                "expected_city_mismatches"):
+        table = overrides.get(key, {})
+        if not isinstance(table, dict) or not all(
+                k.isdigit() or code(k) for k in table) or not all(
+                v is None or code(v) for v in table.values()):
+            problems.append(f"{key} maps ids to a country code or null")
+    if problems:
+        raise RuntimeError(f"{path.name}: " + "; ".join(problems))
+    return overrides, hashlib.sha256(raw).hexdigest()
+
+
+def _source_country_code(props: dict) -> str | None:
+    """A boundary relation's ISO 3166-1 alpha-2 code, or None."""
+    if props.get("boundary") != "administrative":
+        return None
+    for key in ("ISO3166-1:alpha2", "ISO3166-1"):
+        value = (props.get(key) or "").strip()
+        if len(value) == 2 and value.isascii() and value.isalpha() and value.isupper():
+            return value
+    return None
+
+
+def _polygon_parts(geom: dict) -> list[list[list[tuple[float, float]]]]:
+    """A Polygon or MultiPolygon as parts of rings of (lon, lat) tuples,
+    each ring without its closing vertex or repeated vertices."""
+    parts = []
+    polygons = ([geom["coordinates"]] if geom.get("type") == "Polygon"
+                else geom.get("coordinates", []) if geom.get("type") == "MultiPolygon"
+                else [])
+    for rings in polygons:
+        part = []
+        for ring in rings:
+            points: list[tuple[float, float]] = []
+            for lon, lat, *_ in ring:
+                point = (float(lon), float(lat))
+                if not points or points[-1] != point:
+                    points.append(point)
+            if len(points) > 1 and points[0] == points[-1]:
+                points.pop()
+            if len(points) >= 3:
+                part.append(points)
+            elif not part:
+                break  # an outer ring with no area drops its part
+        if part:
+            parts.append(part)
+    return parts
+
+
+def _unwrapped_xs(points) -> list[float]:
+    """Longitudes made continuous along a sequence (consecutive wrapped
+    deltas), so a ring or arc crossing ±180° stays in one frame."""
+    xs = []
+    for lon, _ in points:
+        xs.append(lon if not xs else xs[-1] + wrapped_lon_delta(lon, points[len(xs) - 1][0]))
+    return xs
+
+
+def _ring_area(xs: list[float], ys: list[float]) -> float:
+    """Signed shoelace area in square degrees."""
+    n = len(xs)
+    return sum(xs[i] * ys[(i + 1) % n] - xs[(i + 1) % n] * ys[i] for i in range(n)) / 2
+
+
+def read_country_features(path: Path, overrides: dict) -> list[dict]:
+    """The country features of an osmium GeoJSON sequence: one per source
+    code, the relation with the lowest admin level (the larger on a tie)."""
+    by_code: dict[str, dict] = {}
+    skipped_spanning = 0
+    for feature in _iter_geojsonseq(path):
+        props = feature.get("properties") or {}
+        source_iso = _source_country_code(props)
+        if source_iso is None:
+            continue
+        parts = _polygon_parts(feature.get("geometry") or {})
+        kept = []
+        area = 0.0
+        for part in parts:
+            xs = _unwrapped_xs(part[0])
+            if max(xs) - min(xs) >= 360.0 or abs(xs[-1] + wrapped_lon_delta(
+                    part[0][0][0], part[0][-1][0]) - xs[0]) > 1e-9:
+                # A ring around a pole (Antarctica) has no unwrapped frame.
+                skipped_spanning += 1
+                continue
+            kept.append(part)
+            area += abs(_ring_area(xs, [lat for _, lat in part[0]])) * math.cos(
+                math.radians(sum(lat for _, lat in part[0]) / len(part[0])))
+        if not kept:
+            continue
+        try:
+            level = int(props.get("admin_level") or 99)
+        except ValueError:
+            level = 99
+        candidate = {
+            "source_iso": source_iso,
+            "osm_id": props.get("@id") or props.get("id") or feature.get("id"),
+            "admin_level": level,
+            "parts": kept,
+            "area": area,
+        }
+        current = by_code.get(source_iso)
+        if current is None or (level, -area) < (current["admin_level"], -current["area"]):
+            by_code[source_iso] = candidate
+    features = [by_code[code] for code in sorted(by_code)]
+    print(f"  {len(features)} country features; {skipped_spanning} pole-spanning parts skipped")
+    return features
+
+
+def _country_precedence(features: list[dict], overrides: dict) -> list[dict]:
+    """Features in lookup order: the first that holds a point gives its
+    country. Smaller first, so a territory inside its sovereign's relation
+    wins there; then each `prefer` rule moves its feature ahead of the one
+    it overrides."""
+    ordered = sorted(features, key=lambda f: (f["area"], f["source_iso"]))
+    position = {f["source_iso"]: i for i, f in enumerate(ordered)}
+    for rule in overrides.get("prefer", []):
+        if rule["iso"] not in position or rule["over"] not in position:
+            raise RuntimeError(f"prefer rule names a code the source lacks: {rule}")
+    changed = True
+    rounds = 0
+    while changed:
+        rounds += 1
+        if rounds > len(ordered) + 1:
+            raise RuntimeError("prefer rules contradict each other")
+        changed = False
+        for rule in overrides.get("prefer", []):
+            winner, loser = position[rule["iso"]], position[rule["over"]]
+            if winner > loser:
+                feature = ordered.pop(winner)
+                ordered.insert(loser, feature)
+                position = {f["source_iso"]: i for i, f in enumerate(ordered)}
+                changed = True
+    return ordered
+
+
+def _vertex_key(point: tuple[float, float]) -> int:
+    return (round((point[0] + 180.0) * COUNTRY_KEY_SCALE) << 32) \
+        | round((point[1] + 90.0) * COUNTRY_KEY_SCALE)
+
+
+def _douglas_peucker(xs: list[float], ys: list[float], tolerance: float) -> list[int]:
+    """Kept indices of an open polyline (both ends kept); a closed one
+    repeats its first point last."""
+    n = len(xs)
+    if n <= 2:
+        return list(range(n))
+    keep = [False] * n
+    keep[0] = keep[-1] = True
+    stack = [(0, n - 1)]
+    while stack:
+        lo, hi = stack.pop()
+        if hi - lo < 2:
+            continue
+        ax, ay, bx, by = xs[lo], ys[lo], xs[hi], ys[hi]
+        dx, dy = bx - ax, by - ay
+        length_sq = dx * dx + dy * dy
+        max_dist, max_index = -1.0, -1
+        for i in range(lo + 1, hi):
+            px, py = xs[i], ys[i]
+            if length_sq == 0.0:
+                dist = math.hypot(px - ax, py - ay)
+            else:
+                t = max(0.0, min(1.0, ((px - ax) * dx + (py - ay) * dy) / length_sq))
+                dist = math.hypot(px - (ax + t * dx), py - (ay + t * dy))
+            if dist > max_dist:
+                max_dist, max_index = dist, i
+        if max_dist > tolerance:
+            keep[max_index] = True
+            stack.append((lo, max_index))
+            stack.append((max_index, hi))
+    return [i for i in range(n) if keep[i]]
+
+
+def simplify_country_topology(features: list[dict]) -> dict:
+    """Simplify every feature's rings arc by arc, in place. An arc is a run
+    of edges with one set of owners; the arc two features share is
+    simplified once (`COUNTRY_SHARED_TOLERANCE`), in one canonical
+    direction, so both keep identical vertices along it. Returns counts."""
+    owners: dict[int, int | set] = {}
+    for index, feature in enumerate(features):
+        for part in feature["parts"]:
+            for ring in part:
+                for point in ring:
+                    key = _vertex_key(point)
+                    current = owners.get(key)
+                    if current is None:
+                        owners[key] = index
+                    elif isinstance(current, int):
+                        if current != index:
+                            owners[key] = {current, index}
+                    else:
+                        current.add(index)
+
+    def owner_set(key: int) -> frozenset:
+        current = owners[key]
+        return frozenset((current,)) if isinstance(current, int) else frozenset(current)
+
+    cache: dict[tuple, list[tuple[float, float]]] = {}
+    stats = {"vertices_in": 0, "vertices_out": 0, "shared_arcs": 0, "outer_arcs": 0,
+             "rings_dropped": 0, "parts_dropped": 0}
+
+    def simplify_arc(points: list[tuple[float, float]], keys: list[int],
+                     shared: bool, closed: bool) -> list[tuple[float, float]]:
+        """`points` from one breakpoint to the next (closed: around a ring
+        from its canonical start, which is repeated last)."""
+        forward = keys[0] < keys[-1] or (keys[0] == keys[-1] and keys[1] <= keys[-2])
+        if not forward:
+            points, keys = points[::-1], keys[::-1]
+        signature = (keys[0], keys[-1], len(keys), hash(tuple(keys)))
+        result = cache.get(signature)
+        if result is None:
+            xs = _unwrapped_xs(points)
+            ys = [lat for _, lat in points]
+            tolerance = COUNTRY_SHARED_TOLERANCE if shared else COUNTRY_OUTER_TOLERANCE
+            result = [points[i] for i in _douglas_peucker(xs, ys, tolerance)]
+            cache[signature] = result
+            stats["shared_arcs" if shared else "outer_arcs"] += 1
+        return result if forward else result[::-1]
+
+    for feature in features:
+        parts = []
+        for part in feature["parts"]:
+            rings = []
+            for ring_index, ring in enumerate(part):
+                stats["vertices_in"] += len(ring)
+                keys = [_vertex_key(point) for point in ring]
+                sets = [owner_set(key) for key in keys]
+                n = len(ring)
+                edge = [sets[i] & sets[(i + 1) % n] for i in range(n)]
+                breaks = [i for i in range(n)
+                          if edge[i - 1] != edge[i] or len(sets[i]) >= 3]
+                if not breaks:
+                    # One arc around the whole ring: start at its smallest
+                    # vertex so every owner starts it at the same place.
+                    start = min(range(n), key=keys.__getitem__)
+                    order = list(range(start, n)) + list(range(0, start + 1))
+                    out = simplify_arc([ring[i] for i in order], [keys[i] for i in order],
+                                       len(edge[0]) >= 2, closed=True)[:-1]
+                else:
+                    out = []
+                    for b, start in enumerate(breaks):
+                        end = breaks[(b + 1) % len(breaks)]
+                        span = (end - start) % n or n
+                        order = [(start + k) % n for k in range(span + 1)]
+                        arc = simplify_arc([ring[i] for i in order], [keys[i] for i in order],
+                                           len(edge[start]) >= 2, closed=False)
+                        out.extend(arc[:-1])
+                if len(out) < 3 or abs(_ring_area(_unwrapped_xs(out), [lat for _, lat in out])) == 0.0:
+                    stats["rings_dropped"] += 1
+                    if ring_index == 0:
+                        stats["parts_dropped"] += 1
+                        break
+                    continue
+                stats["vertices_out"] += len(out)
+                rings.append(out)
+            if rings:
+                parts.append(rings)
+        feature["parts"] = parts
+    return stats
+
+
+def _clip_ring(ring: list[tuple[float, float]], x0: float, y0: float,
+               x1: float, y1: float) -> list[tuple[float, float]]:
+    """Sutherland-Hodgman against a box, in the ring's own frame. A
+    crossing point is computed from the edge's endpoints in a fixed order,
+    so two features clipping a shared edge get the same point."""
+
+    def crossing(a, b, axis: int, value: float) -> tuple[float, float]:
+        p, q = (a, b) if a <= b else (b, a)
+        t = (value - p[axis]) / (q[axis] - p[axis])
+        if axis == 0:
+            return (value, p[1] + t * (q[1] - p[1]))
+        return (p[0] + t * (q[0] - p[0]), value)
+
+    out = ring
+    for axis, value, keep_above in ((0, x0, True), (0, x1, False),
+                                    (1, y0, True), (1, y1, False)):
+        if not out:
+            break
+        source, out = out, []
+        previous = source[-1]
+        previous_in = previous[axis] >= value if keep_above else previous[axis] <= value
+        for point in source:
+            inside = point[axis] >= value if keep_above else point[axis] <= value
+            if inside != previous_in:
+                out.append(crossing(previous, point, axis, value))
+            if inside:
+                out.append(point)
+            previous, previous_in = point, inside
+    deduped = []
+    for point in out:
+        if not deduped or deduped[-1] != point:
+            deduped.append(point)
+    if len(deduped) > 1 and deduped[0] == deduped[-1]:
+        deduped.pop()
+    return deduped
+
+
+def _clip_part(part: list[list[tuple[float, float]]], box) -> list[list[tuple[float, float]]] | None:
+    """A part's rings clipped to `box`; None when nothing of its area is left."""
+    x0, y0, x1, y1 = box
+    outer = _clip_ring(part[0], x0, y0, x1, y1)
+    if len(outer) < 3:
+        return None
+    area = abs(_ring_area([p[0] for p in outer], [p[1] for p in outer]))
+    if area == 0.0:
+        return None
+    rings = [outer]
+    for hole in part[1:]:
+        clipped = _clip_ring(hole, x0, y0, x1, y1)
+        if len(clipped) >= 3:
+            hole_area = abs(_ring_area([p[0] for p in clipped], [p[1] for p in clipped]))
+            if hole_area > 0.0:
+                rings.append(clipped)
+                area -= hole_area
+    if area <= 1e-12:
+        return None
+    return rings
+
+
+def _unwrapped_part(part: list[list[tuple[float, float]]]) -> list[list[tuple[float, float]]]:
+    """A part's rings in one continuous frame anchored at its first vertex."""
+    anchor = part[0][0][0]
+    rings = []
+    for ring in part:
+        xs = _unwrapped_xs(ring)
+        shift = round((xs[0] - (anchor + wrapped_lon_delta(ring[0][0], anchor))) / 360.0) * 360.0
+        rings.append([(x - shift, lat) for x, (_, lat) in zip(xs, ring)])
+    return rings
+
+
+def tile_country_feature(feature: dict):
+    """(box, parts) tiles of a feature: the parts clipped to each tile of
+    the antimeridian-aligned grid, split while a tile is dense. Boxes and
+    coordinates are shifted into [-180, 180]."""
+    root = COUNTRY_TILE_ROOT_DEGREES
+    tiles: dict[tuple[float, float, float, float], list] = {}
+
+    def visit(box, parts):
+        count = sum(len(ring) for part in parts for ring in part)
+        size = box[2] - box[0]
+        if count > COUNTRY_TILE_MAX_VERTICES and size > COUNTRY_TILE_MIN_DEGREES:
+            half = size / 2
+            for qx in (box[0], box[0] + half):
+                for qy in (box[1], box[1] + half):
+                    sub = (qx, qy, qx + half, qy + half)
+                    clipped = [c for c in (_clip_part(p, sub) for p in parts) if c]
+                    if clipped:
+                        visit(sub, clipped)
+            return
+        tiles.setdefault(box, []).extend(parts)
+
+    for part in feature["parts"]:
+        frame = _unwrapped_part(part)
+        xs = [x for x, _ in frame[0]]
+        ys = [y for _, y in frame[0]]
+        for gx in range(math.floor((min(xs) + 180) / root), math.floor((max(xs) + 180) / root) + 1):
+            for gy in range(math.floor((min(ys) + 90) / root), math.floor((max(ys) + 90) / root) + 1):
+                box = (-180 + gx * root, -90 + gy * root, -180 + (gx + 1) * root, -90 + (gy + 1) * root)
+                clipped = _clip_part(frame, box)
+                if clipped:
+                    visit(box, [clipped])
+
+    for box, parts in sorted(tiles.items()):
+        shift = math.floor((box[0] + 180.0) / 360.0) * 360.0
+        shifted_box = (box[0] - shift, box[1], box[2] - shift, box[3])
+        shifted = [[[(x - shift, y) for x, y in ring] for ring in part] for part in parts]
+        yield shifted_box, shifted
+
+
+def phase_country_layer(conn: sqlite3.Connection, input_path: Path) -> None:
+    """
+    Phase 1G: the country layer, from an osmium export of every OSM
+    boundary relation tagged with an ISO 3166-1 code. Needs the city and
+    admin-1 layers (phases 1B and 1C) for its checks. Afterwards phase
+    1D-names gives each metro part the country its stays store.
+    """
+    print()
+    print("═" * 60)
+    print(" Phase 1G: country layer (OSM boundaries, ADM0)")
+    print("═" * 60)
+    for table, phase in (("city", "1B"), ("admin1", "1C")):
+        if not conn.execute("SELECT 1 FROM sqlite_master WHERE name = ?", (table,)).fetchone():
+            raise RuntimeError(f"The country layer needs the {table} layer (phase {phase}) first")
+    if not input_path.exists():
+        raise RuntimeError(
+            f"Country input not found: {input_path}. Export it with the osmium "
+            "commands under 'Country layer' in scripts/REBUILD_GEOCODER.md.")
+    overrides, overrides_sha256 = load_country_overrides()
+    source_sha256 = _sha256_file(input_path)
+
+    t0 = time.time()
+    features = read_country_features(input_path, overrides)
+    missing = sorted((set(overrides.get("store_as", {})) | set(overrides.get("defer", [])))
+                     - {f["source_iso"] for f in features})
+    if missing:
+        raise RuntimeError(f"Overrides name codes the source lacks: {', '.join(missing)}")
+    stats = simplify_country_topology(features)
+    print(f"  Vertices {stats['vertices_in']:,} → {stats['vertices_out']:,}; "
+          f"{stats['shared_arcs']:,} shared and {stats['outer_arcs']:,} outer arcs; "
+          f"{stats['rings_dropped']:,} rings collapsed ({time.time() - t0:.0f}s)")
+
+    store_as = overrides.get("store_as", {})
+    defer = set(overrides.get("defer", []))
+    rows: list[tuple] = []
+    rtree_rows: list[tuple] = []
+    tile_vertices = 0
+    # Admin-1 areas whose country stays where admin-1 puts it, whatever the
+    # boundary relations say: their admin-1 polygons come first and defer.
+    for admin_id in sorted(int(k) for k in overrides.get("defer_admin1", {})):
+        found = conn.execute(
+            "SELECT a.iso_country, a.wkb, r.min_lat, r.max_lat, r.min_lon, r.max_lon "
+            "FROM admin1 a JOIN admin1_rtree r ON r.id = a.id WHERE a.id = ?",
+            (admin_id,)).fetchone()
+        if found is None:
+            raise RuntimeError(f"defer_admin1 names admin-1 id {admin_id}, which the layer lacks")
+        row_id = len(rows) + 1
+        rows.append((row_id, None, found[0] or "", found[1]))
+        rtree_rows.append((row_id, *found[2:]))
+    for feature in _country_precedence(features, overrides):
+        source_iso = feature["source_iso"]
+        iso = None if source_iso in defer else store_as.get(source_iso, source_iso)
+        for box, parts in tile_country_feature(feature):
+            polygons = [[[list(point) for point in ring] + [list(ring[0])] for ring in part]
+                        for part in parts]
+            geom = ({"type": "Polygon", "coordinates": polygons[0]} if len(polygons) == 1
+                    else {"type": "MultiPolygon", "coordinates": polygons})
+            tile_vertices += sum(len(ring) for part in polygons for ring in part)
+            min_lat, max_lat, min_lon, max_lon = geometry_bbox(geom)
+            row_id = len(rows) + 1
+            rows.append((row_id, iso, source_iso, encode_wkb(geom)))
+            rtree_rows.append((row_id, min_lat, max_lat, min_lon, max_lon))
+
+    # One transaction, DDL included (no executescript, which commits): a
+    # failed check leaves an in-place phase's database as it was.
+    conn.commit()
+    conn.execute("BEGIN")
+    try:
+        for statement in (
+            "DROP TABLE IF EXISTS country",
+            "DROP TABLE IF EXISTS country_rtree",
+            "DROP TABLE IF EXISTS country_store_as",
+            "CREATE TABLE country ("
+            " id INTEGER PRIMARY KEY,"     # lookup order: the first holder wins
+            " iso_country TEXT,"           # NULL: the admin-1 layer answers there
+            " source_iso TEXT NOT NULL,"
+            " wkb BLOB NOT NULL)",
+            "CREATE VIRTUAL TABLE country_rtree USING rtree("
+            " id, min_lat, max_lat, min_lon, max_lon)",
+            # The code a stay stores for a GeoNames country code where they
+            # differ, so the resolver can prefer a city of the stay's country.
+            "CREATE TABLE country_store_as ("
+            " source_iso TEXT PRIMARY KEY,"
+            " iso_country TEXT NOT NULL)",
+        ):
+            conn.execute(statement)
+        conn.executemany("INSERT INTO country VALUES (?, ?, ?, ?)", rows)
+        conn.executemany("INSERT INTO country_rtree VALUES (?, ?, ?, ?, ?)", rtree_rows)
+        conn.executemany("INSERT INTO country_store_as VALUES (?, ?)", sorted(store_as.items()))
+
+        report = check_country_layer(conn, overrides)
+        wkb_bytes = sum(len(row[3]) for row in rows)
+        _upsert_build_metadata(conn, {
+            "country_layer_policy_version": str(COUNTRY_LAYER_POLICY_VERSION),
+            "country_source": "OpenStreetMap boundary relations with ISO3166-1 codes (osmium export)",
+            "country_source_sha256": source_sha256,
+            "country_overrides_policy_version": str(overrides["policy_version"]),
+            "country_overrides_sha256": overrides_sha256,
+            "country_feature_count": str(len(features)),
+            "country_row_count": str(len(rows)),
+            "country_vertex_count": str(tile_vertices),
+            "country_wkb_bytes": str(wkb_bytes),
+            "country_shared_tolerance": str(COUNTRY_SHARED_TOLERANCE),
+            "country_outer_tolerance": str(COUNTRY_OUTER_TOLERANCE),
+            "country_layer_sha256": _stable_rows_sha256(rows),
+            "country_city_audit": json.dumps(report["city_audit"], sort_keys=True),
+        })
+        conn.commit()
+    except BaseException:
+        conn.rollback()
+        raise
+    print(f"\n✓ Phase 1G complete: {len(features)} features in {len(rows):,} tiles, "
+          f"{wkb_bytes / 1024 / 1024:.1f} MB of WKB")
+
+class CountryLookup:
+    """The resolver's country precedence over a built database: the country
+    layer's first holder (unless it defers), then the admin-1 polygon's
+    code. Polygons are decoded once and kept."""
+
+    def __init__(self, conn: sqlite3.Connection):
+        self.conn = conn
+        self.has_country = bool(conn.execute(
+            "SELECT 1 FROM sqlite_master WHERE name = 'country'").fetchone())
+        self.polygons: dict[tuple[str, int], dict] = {}
+
+    def _first(self, table: str, lat: float, lon: float):
+        for row_id, iso, wkb in self.conn.execute(
+                f"SELECT t.id, t.iso_country, t.wkb FROM {table}_rtree r "
+                f"JOIN {table} t ON t.id = r.id "
+                "WHERE r.min_lat <= ?1 AND r.max_lat >= ?1 "
+                "AND r.min_lon <= ?2 AND r.max_lon >= ?2 ORDER BY t.id", (lat, lon)):
+            key = (table, row_id)
+            geom = self.polygons.get(key)
+            if geom is None:
+                geom = self.polygons[key] = decode_wkb_to_geojson(wkb)
+            if geometry_contains(geom, lon, lat):
+                return True, iso
+        return False, None
+
+    def country_layer(self, lat: float, lon: float) -> tuple[bool, str | None]:
+        """(holds, code): a holding row that defers answers (True, None)."""
+        return self._first("country", lat, lon) if self.has_country else (False, None)
+
+    def admin1(self, lat: float, lon: float) -> str | None:
+        hit, iso = self._first("admin1", lat, lon)
+        return iso if hit and iso and len(iso) == 2 and iso.isalpha() else None
+
+    def resolved(self, lat: float, lon: float) -> str | None:
+        hit, iso = self.country_layer(lat, lon)
+        if hit and iso:
+            return iso
+        return self.admin1(lat, lon)
+
+
+def _sample_points(geom: dict, grid: int):
+    """Grid points of a polygon's box that lie inside it."""
+    min_lat, max_lat, min_lon, max_lon = geometry_bbox(geom)
+    for i in range(grid):
+        lat = min_lat + (max_lat - min_lat) * (i + 0.5) / grid
+        for j in range(grid):
+            lon = normalized_lon(min_lon + (max_lon - min_lon) * (j + 0.5) / grid)
+            if geometry_contains(geom, lon, lat):
+                yield lat, lon
+
+
+def check_country_layer(conn: sqlite3.Connection, overrides: dict,
+                        globe_path: Path | None = None) -> dict:
+    """Compare the built layer with the views the app already holds and
+    fail on any difference the overrides do not list:
+
+    - cities: each GeoNames city of at least `COUNTRY_AUDIT_MIN_POPULATION`
+      whose resolved country is not its GeoNames country (through
+      `store_as`) is listed, by GeoNames id, with the country it gets;
+    - admin-1: each admin-1 polygon most of whose area resolves to another
+      country than its own is listed by id (the province names a stay
+      there no longer get come with it);
+    - globe: each country of the globe overlay most of whose area resolves
+      to another country is listed by its code.
+
+    A listed entry that no longer differs fails too, so the lists stay the
+    reviewed truth. Returns the audit counts."""
+    globe_path = globe_path or GLOBE_OVERLAY_PATH
+    lookup = CountryLookup(conn)
+    store_as = overrides.get("store_as", {})
+    problems: list[str] = []
+
+    def compare(label: str, found: dict[str, str | None], expected: dict) -> None:
+        for key in sorted(set(found) | set(expected), key=lambda k: (len(k), k)):
+            if key not in expected:
+                problems.append(f"{label} {key}: resolves to {found[key]}, not listed")
+            elif key not in found:
+                problems.append(f"{label} {key}: listed as {expected[key]}, no longer differs")
+            elif found[key] != expected[key]:
+                problems.append(f"{label} {key}: resolves to {found[key]}, listed as {expected[key]}")
+
+    cities: dict[str, str | None] = {}
+    total = 0
+    for geoname_id, iso, lat, lon in conn.execute(
+            "SELECT geoname_id, iso_country, lat, lon FROM city WHERE population >= ? "
+            "ORDER BY geoname_id", (COUNTRY_AUDIT_MIN_POPULATION,)):
+        total += 1
+        resolved = lookup.resolved(lat, lon)
+        if resolved is not None and resolved != store_as.get(iso, iso):
+            cities[str(geoname_id)] = resolved
+    compare("city", cities, overrides.get("expected_city_mismatches", {}))
+
+    admin1: dict[str, str | None] = {}
+    for admin_id, iso, wkb in conn.execute("SELECT id, iso_country, wkb FROM admin1 ORDER BY id"):
+        if not (iso and len(iso) == 2 and iso.isalpha()):
+            continue
+        samples = [lookup.country_layer(lat, lon) for lat, lon in
+                   _sample_points(decode_wkb_to_geojson(wkb), COUNTRY_WORLDVIEW_GRID)]
+        answers = [code for hit, code in samples if hit and code]
+        other = [code for code in answers if code != iso]
+        if samples and len(other) >= COUNTRY_WORLDVIEW_SHARE * len(samples):
+            admin1[str(admin_id)] = max(set(other), key=lambda c: (other.count(c), c))
+    compare("admin-1", admin1, overrides.get("expected_admin1_differences", {}))
+
+    globe: dict[str, str | None] = {}
+    if globe_path.exists():
+        for feature in json.loads(globe_path.read_text(encoding="utf-8"))["features"]:
+            iso = feature["properties"]["ISO_A2"]
+            samples = [lookup.resolved(lat, lon) for lat, lon in
+                       _sample_points(feature["geometry"], COUNTRY_WORLDVIEW_GRID * 2)]
+            other = [code for code in samples if code and code != store_as.get(iso, iso)]
+            if samples and len(other) >= COUNTRY_WORLDVIEW_SHARE * len(samples):
+                globe[iso] = max(set(other), key=lambda c: (other.count(c), c))
+        compare("globe", globe, overrides.get("expected_globe_differences", {}))
+    else:
+        print(f"  ⚠ {globe_path.name} not found; the globe agreement check is skipped")
+
+    if problems:
+        raise RuntimeError(
+            "The country layer differs from the reviewed view; review "
+            f"{COUNTRY_OVERRIDES_PATH.name}:\n" + "\n".join(f"  - {p}" for p in problems))
+    audit = {"cities": total, "city_mismatches": len(cities),
+             "admin1_differences": len(admin1), "globe_differences": len(globe)}
+    print(f"  City audit: {len(cities)} of {total:,} cities resolve to another country, all reviewed; "
+          f"{len(admin1)} admin-1 and {len(globe)} globe differences, all reviewed")
+    return {"city_audit": audit}
+
+
+# ---------------------------------------------------------------------
 # Phase 1D — GHS-FUA metro polygons (Functional Urban Areas)
 # ---------------------------------------------------------------------
 
@@ -1679,6 +2411,524 @@ ISO3_TO_ISO2 = {
 }
 
 
+# ---------------------------------------------------------------------
+# Phase 1D helper — cross-border metro names
+# ---------------------------------------------------------------------
+
+def _ring_contains(ring: list[list[float]], lon: float, lat: float) -> bool:
+    """`GeoMath.pointInPolygon`: ray casting, unwrapped around the first vertex."""
+    if len(ring) < 3:
+        return False
+    ref = ring[0][0]
+    px = ref + wrapped_lon_delta(lon, ref)
+    inside = False
+    j = len(ring) - 1
+    for i in range(len(ring)):
+        xi, yi = ref + wrapped_lon_delta(ring[i][0], ref), ring[i][1]
+        xj, yj = ref + wrapped_lon_delta(ring[j][0], ref), ring[j][1]
+        if (yi > lat) != (yj > lat) and px < (xj - xi) * (lat - yi) / (yj - yi) + xi:
+            inside = not inside
+        j = i
+    return inside
+
+
+def geometry_contains(geom: dict, lon: float, lat: float) -> bool:
+    """`GeocodeResolver`'s polygon test: in an outer ring and in none of its holes."""
+    polygons = ([geom["coordinates"]] if geom["type"] == "Polygon"
+                else geom["coordinates"])
+    return any(
+        rings and _ring_contains(rings[0], lon, lat)
+        and not any(_ring_contains(hole, lon, lat) for hole in rings[1:])
+        for rings in polygons
+    )
+
+
+def fold_place_name(name: str) -> str:
+    """A place name without its bracketed qualifier, diacritics, case,
+    apostrophes or hyphens, for spelling-insensitive comparison."""
+    if name.endswith("]") and " [" in name:
+        name = name[: name.rindex(" [")]
+    decomposed = unicodedata.normalize("NFD", name)
+    bare = "".join(c for c in decomposed if not unicodedata.combining(c))
+    for mark in "'’‘ʼ":
+        bare = bare.replace(mark, "")
+    return " ".join(bare.lower().replace("-", " ").split())
+
+
+def _cities_in_box(
+    conn: sqlite3.Connection,
+    min_lat: float, max_lat: float, min_lon: float, max_lon: float,
+) -> list[tuple[int, str, str, int, float, float]]:
+    """City rows (geoname_id, name, iso, population, lat, lon) in a
+    frame-space box, split at the antimeridian like the R*Tree rows."""
+    rows: dict[int, tuple] = {}
+    for seg_min, seg_max in rtree_lon_segments(min_lon, max_lon):
+        for row in conn.execute(
+            "SELECT c.geoname_id, c.name, c.iso_country, c.population, "
+            "c.lat, c.lon FROM city_rtree r "
+            "JOIN city c ON c.geoname_id = r.geoname_id "
+            "WHERE r.min_lat >= ? AND r.max_lat <= ? "
+            "AND r.min_lon >= ? AND r.max_lon <= ?",
+            (min_lat, max_lat, seg_min, seg_max),
+        ):
+            rows[row[0]] = row
+    return list(rows.values())
+
+
+def _place_ref(ref, *, foreign: bool) -> bool:
+    """A city-table row ({"city": id}) or a GeoNames place outside it
+    ({"geonames": id}, plus "iso_country" for a foreign core). Ids only: names
+    and points come from the pinned sources."""
+    if not isinstance(ref, dict):
+        return False
+    if set(ref) == {"city"}:
+        return isinstance(ref["city"], int)
+    keys = {"geonames"} | ({"iso_country"} if foreign else set())
+    return set(ref) == keys and isinstance(ref["geonames"], int)
+
+
+def load_fua_name_corrections(
+    path: Path = FUA_NAME_CORRECTIONS_PATH,
+) -> tuple[dict, str]:
+    """The reviewed manifest and its SHA-256, structurally validated. It
+    holds ids only (see `FUA_REVIEWED_REASONS`): the public repository
+    carries no place names, which the build derives from the pinned sources."""
+    raw = path.read_bytes()
+    manifest = json.loads(raw)
+    version = manifest.get("policy_version")
+    if not isinstance(version, int) or version < 1:
+        raise RuntimeError(f"{path.name}: policy_version must be a positive integer")
+    corrections = manifest.get("corrections")
+    kept = manifest.get("reviewed_kept")
+    if not isinstance(corrections, list) or not isinstance(kept, list):
+        raise RuntimeError(f"{path.name}: corrections and reviewed_kept must be lists")
+    seen: set[int] = set()
+    for entry in corrections + kept:
+        efua_id = entry.get("efua_id") if isinstance(entry, dict) else None
+        if not isinstance(efua_id, int) or efua_id in seen:
+            raise RuntimeError(f"{path.name}: missing or repeated efua_id {efua_id!r}")
+        seen.add(efua_id)
+        iso = entry.get("iso_country")
+        if not (isinstance(iso, str) and len(iso) == 2 and iso.isupper()):
+            raise RuntimeError(f"{path.name}: {efua_id} needs its source iso_country")
+    for entry in corrections:
+        if set(entry) != {"efua_id", "iso_country", "anchor", "core"} \
+                or not _place_ref(entry["anchor"], foreign=False) \
+                or not _place_ref(entry["core"], foreign=True):
+            raise RuntimeError(f"{path.name}: malformed correction {entry!r}")
+    for entry in kept:
+        keep = entry.get("keep")
+        expected = {"efua_id", "iso_country", "keep"} | (
+            {"reason"} if keep == "reviewed" else {"core"})
+        if keep not in ("holds_core", "core_side", "reviewed") or set(entry) != expected \
+                or (keep != "reviewed" and not _place_ref(entry["core"], foreign=True)) \
+                or (keep == "reviewed" and entry["reason"] not in FUA_REVIEWED_REASONS):
+            raise RuntimeError(f"{path.name}: malformed reviewed_kept entry {entry!r}")
+    return manifest, hashlib.sha256(raw).hexdigest()
+
+
+def geonames_places(ids: set[int], path: Path | None = None) -> dict[int, tuple[str, str, float, float]]:
+    """(name, iso, lat, lon) of each GeoNames id, from the pinned dump phase
+    1B builds the city table from (downloaded into the cache when missing)."""
+    if not ids:
+        return {}
+    path = path or _cached_download(GEONAMES_ALL_COUNTRIES)
+    wanted = {str(i) for i in ids}
+    found: dict[int, tuple[str, str, float, float]] = {}
+    with zipfile.ZipFile(path) as archive:
+        member = next(n for n in archive.namelist() if n.endswith(".txt"))
+        with io.TextIOWrapper(archive.open(member), encoding="utf-8") as rows:
+            for line in rows:
+                head = line[:line.find("\t")]
+                if head in wanted:
+                    fields = line.rstrip("\n").split("\t")
+                    found[int(head)] = (fields[1], fields[8], float(fields[4]), float(fields[5]))
+                    if len(found) == len(wanted):
+                        break
+    return found
+
+
+def fua_part_countries(lookup: "CountryLookup", geom: dict,
+                       grid: int = FUA_COUNTRY_SHARE_GRID) -> dict[str, int]:
+    """How many of a part's grid samples each country holds, by the
+    resolver's precedence (`CountryLookup.resolved`): the country a stay
+    at that point stores."""
+    votes: dict[str, int] = {}
+    for lat, lon in _sample_points(geom, grid):
+        iso = lookup.resolved(lat, lon)
+        if iso:
+            votes[iso] = votes.get(iso, 0) + 1
+    return votes
+
+
+def _majority(votes: dict[str, int]) -> str | None:
+    return max(votes, key=lambda iso: (votes[iso], iso)) if votes else None
+
+
+def assign_fua_stay_countries(conn: sqlite3.Connection, lookup: "CountryLookup") -> dict[int, dict[str, int]]:
+    """Set `fua.stay_iso` on every part: the country holding most of it, by
+    the country layer (a Reunion part is FR, as its stays are). A part that
+    only one country's layer rows meet takes that country without
+    sampling; a part no sample resolves keeps its source code. Returns the
+    sampled votes of every part that was sampled, by efua_id."""
+    columns = {row[1] for row in conn.execute("PRAGMA table_info(fua)")}
+    if "stay_iso" not in columns:
+        conn.execute("ALTER TABLE fua ADD COLUMN stay_iso TEXT")
+    assigned: list[tuple[str, int]] = []
+    sampled: dict[int, dict[str, int]] = {}
+    for efua_id, iso, wkb in conn.execute(
+            "SELECT efua_id, iso_country, wkb FROM fua WHERE efua_id < ? ORDER BY efua_id",
+            (FUA_DATELINE_OFF,)).fetchall():
+        geom = decode_wkb_to_geojson(wkb)
+        stay_iso = None
+        if lookup.has_country:
+            min_lat, max_lat, min_lon, max_lon = geometry_bbox(geom)
+            meeting = set()
+            for seg_min, seg_max in rtree_lon_segments(min_lon, max_lon):
+                meeting |= {code for (code,) in conn.execute(
+                    "SELECT c.iso_country FROM country_rtree r JOIN country c ON c.id = r.id "
+                    "WHERE r.min_lat <= ? AND r.max_lat >= ? AND r.min_lon <= ? AND r.max_lon >= ?",
+                    (max_lat, min_lat, seg_max, seg_min))}
+            if len(meeting) == 1 and None not in meeting:
+                stay_iso = next(iter(meeting))
+        if stay_iso is None:
+            votes = fua_part_countries(lookup, geom)
+            sampled[efua_id] = votes
+            stay_iso = _majority(votes) or iso
+        assigned.append((stay_iso, efua_id))
+        assigned.append((stay_iso, FUA_DATELINE_OFF + efua_id))
+    conn.executemany("UPDATE fua SET stay_iso = ? WHERE efua_id = ?", assigned)
+    conn.execute("CREATE INDEX IF NOT EXISTS fua_stay_iso_idx ON fua(stay_iso)")
+    return sampled
+
+
+def foreign_named_fua_parts(conn: sqlite3.Connection) -> list[tuple[int, str, str]]:
+    """(efua_id, name, code) of every part that no city of its own country
+    near it is named like, while a city of another country near it is: a
+    part named after a core across the border, or one whose cells the
+    source put in the wrong country. Its own country is both its source
+    code, against the cities' GeoNames codes, and the country its stays
+    store (`stay_iso`), when the layer has it, against the countries stays
+    at those cities store."""
+    flagged = []
+    pad = FUA_FOREIGN_NAME_SCAN_DEGREES
+    has_stay = "stay_iso" in {row[1] for row in conn.execute("PRAGMA table_info(fua)")}
+    lookup = CountryLookup(conn)
+    for efua_id, name, iso, stay_iso, wkb in conn.execute(
+            "SELECT efua_id, name, iso_country, "
+            + ("stay_iso" if has_stay else "iso_country")
+            + ", wkb FROM fua WHERE efua_id < ? ORDER BY efua_id", (FUA_DATELINE_OFF,)):
+        if name == "UNNAMED":
+            continue
+        folded = fold_place_name(name)
+        min_lat, max_lat, min_lon, max_lon = geometry_bbox(decode_wkb_to_geojson(wkb))
+        near = _cities_in_box(conn, min_lat - pad, max_lat + pad, min_lon - pad, max_lon + pad)
+        namesakes = [row for row in near if fold_place_name(row[1]) == folded]
+        named = {row[2] for row in namesakes}
+        if named and iso not in named:
+            flagged.append((efua_id, name, iso))
+        elif namesakes and has_stay and stay_iso and stay_iso != iso and stay_iso not in {
+                lookup.resolved(lat, lon) or row_iso
+                for _id, _name, row_iso, _pop, lat, lon in namesakes}:
+            flagged.append((efua_id, name, stay_iso))
+    return flagged
+
+
+def _restore_fua_source_names(conn: sqlite3.Connection) -> int:
+    """Put back the source names an earlier naming pass replaced
+    (`fua_superseded_name`), so a master renamed under an older manifest can
+    be named again. Returns how many parts it restored."""
+    if not conn.execute("SELECT 1 FROM sqlite_master WHERE name = 'fua_superseded_name'").fetchone():
+        return 0
+    rows = conn.execute("SELECT efua_id, name FROM fua_superseded_name").fetchall()
+    conn.executemany("UPDATE fua SET name = ? WHERE efua_id IN (?, ?)",
+                     [(name, efua_id, FUA_DATELINE_OFF + efua_id) for efua_id, name in rows])
+    return len(rows)
+
+
+def apply_fua_name_corrections(
+    conn: sqlite3.Connection,
+    manifest: dict,
+    manifest_sha256: str,
+    *,
+    geonames: dict[int, tuple[str, str, float, float]] | None = None,
+) -> dict[str, str]:
+    """Give every part the country its stays store (`assign_fua_stay_countries`),
+    rename the manifest's foreign-named parts after the names the sources
+    give their anchors, and record the names they replace in
+    `fua_superseded_name`, after checking each entry, renamed or kept,
+    against the source row, the city table and the country its stays store.
+    `geonames` supplies places outside the city table (default: the pinned
+    GeoNames dump). IDs, geometry, populations and R*Tree rows are
+    untouched. Returns build metadata."""
+    for table, phase in (("city", "1B"), ("admin1", "1C")):
+        if not conn.execute(
+                "SELECT 1 FROM sqlite_master WHERE name = ?", (table,)).fetchone():
+            raise RuntimeError(
+                f"FUA name corrections need the {table} layer (phase {phase}) first")
+
+    entries = manifest["corrections"] + manifest["reviewed_kept"]
+    if geonames is None:
+        geonames = geonames_places({
+            ref["geonames"] for entry in entries for key in ("anchor", "core")
+            for ref in [entry.get(key)] if isinstance(ref, dict) and "geonames" in ref})
+    lookup = CountryLookup(conn)
+    problems: list[str] = []
+
+    def part(efua_id: int, iso: str):
+        row = conn.execute(
+            "SELECT name, iso_country, wkb FROM fua WHERE efua_id = ?", (efua_id,)).fetchone()
+        if row is None:
+            problems.append(f"{efua_id}: no such part")
+            return None
+        if row[1] != iso:
+            problems.append(f"{efua_id}: expected a part of {iso}, the source has {row[1]}")
+            return None
+        return row[0], decode_wkb_to_geojson(row[2])
+
+    def city(geoname_id: int):
+        return conn.execute(
+            "SELECT name, iso_country, lat, lon FROM city WHERE geoname_id = ?",
+            (geoname_id,)).fetchone()
+
+    def place(efua_id: int, ref: dict, role: str):
+        """(name, iso, lat, lon) of a manifest reference, from the sources."""
+        if "city" in ref:
+            found = city(ref["city"])
+            if found is None:
+                problems.append(f"{efua_id}: {role} city {ref['city']} is not in the city table")
+            return found
+        found = geonames.get(ref["geonames"])
+        if found is None:
+            problems.append(f"{efua_id}: {role} GeoNames place {ref['geonames']} not found")
+            return None
+        if "iso_country" in ref and found[1] != ref["iso_country"]:
+            problems.append(f"{efua_id}: {role} GeoNames place {ref['geonames']} changed country")
+            return None
+        return found
+
+    def foreign_core(efua_id: int, iso: str, geom: dict, ref: dict):
+        """(core country, whether the part holds the core); None when the
+        reference is wrong."""
+        found = place(efua_id, ref, "core")
+        if found is None:
+            return None
+        if found[1] == iso:
+            problems.append(f"{efua_id}: core {ref} is not foreign")
+            return None
+        return found[1], geometry_contains(geom, found[3], found[2])
+
+    # The column, its values and the renames commit or roll back together.
+    if not conn.in_transaction:
+        conn.execute("BEGIN")
+    sampled = assign_fua_stay_countries(conn, lookup)
+
+    def votes_of(efua_id: int, geom: dict) -> dict[str, int]:
+        return sampled[efua_id] if efua_id in sampled else fua_part_countries(lookup, geom)
+
+    def stay_iso_of(efua_id: int) -> str:
+        return conn.execute("SELECT stay_iso FROM fua WHERE efua_id = ?", (efua_id,)).fetchone()[0]
+
+    renames: list[tuple[int, str, str, str]] = []
+    for entry in manifest["corrections"]:
+        efua_id, iso = entry["efua_id"], entry["iso_country"]
+        found_part = part(efua_id, iso)
+        if found_part is None:
+            continue
+        source_name, geom = found_part
+        min_lat, max_lat, min_lon, max_lon = geometry_bbox(geom)
+        domestic = sorted(
+            (-(population or 0), geoname_id, name)
+            for geoname_id, name, row_iso, population, lat, lon
+            in _cities_in_box(conn, min_lat, max_lat, min_lon, max_lon)
+            if row_iso == iso and geometry_contains(geom, lon, lat))
+        anchor = entry["anchor"]
+        anchor_place = place(efua_id, anchor, "anchor")
+        if anchor_place is None:
+            continue
+        name = anchor_place[0]
+        if anchor_place[1] != iso:
+            problems.append(f"{efua_id}: anchor {anchor} is not in {iso}")
+        elif "city" in anchor:
+            if not domestic or domestic[0][1] != anchor["city"]:
+                problems.append(f"{efua_id}: anchor city {anchor['city']} is not the most populous "
+                                f"city of {iso} inside the part ({domestic[:1]})")
+        else:
+            if domestic:
+                problems.append(f"{efua_id}: the city table has {domestic[0][1]} inside the part; "
+                                "the anchor must come from it")
+            if not geometry_contains(geom, anchor_place[3], anchor_place[2]):
+                problems.append(f"{efua_id}: anchor {anchor['geonames']} lies outside the part")
+        if name == source_name:
+            problems.append(f"{efua_id}: the correction renames nothing")
+        foreign_core(efua_id, iso, geom, entry["core"])
+        # Its stays must file in its own country, which its new name is of.
+        if stay_iso_of(efua_id) != iso:
+            votes = votes_of(efua_id, geom)
+            share = votes.get(iso, 0) / sum(votes.values()) if votes else 1.0
+            problems.append(f"{efua_id}: only {share:.0%} of the part lies in {iso}, where its "
+                            f"stays would file in {stay_iso_of(efua_id)}; keep it instead")
+        renames.append((efua_id, iso, source_name, name))
+
+    kept_ids = set()
+    core_stays: list[tuple[str, int]] = []
+    for entry in manifest["reviewed_kept"]:
+        efua_id, iso = entry["efua_id"], entry["iso_country"]
+        found_part = part(efua_id, iso)
+        if found_part is None:
+            continue
+        kept_ids.add(efua_id)
+        _, geom = found_part
+        if entry["keep"] == "reviewed":
+            continue
+        # A part that keeps a foreign core's name files its stays in the
+        # core's country: its own side takes no metro from it.
+        core = foreign_core(efua_id, iso, geom, entry["core"])
+        if core is None:
+            continue
+        votes = votes_of(efua_id, geom)
+        share = votes.get(core[0], 0) / sum(votes.values()) if votes else 0.0
+        if share < FUA_KEPT_MIN_CORE_SHARE:
+            problems.append(f"{efua_id}: only {share:.0%} of the part lies in {core[0]}, its "
+                            "core's country; rename it instead")
+        if entry["keep"] == "holds_core" and not core[1]:
+            problems.append(f"{efua_id}: kept as holding its core, which lies outside it")
+        if entry["keep"] == "core_side":
+            min_lat, max_lat, min_lon, max_lon = geometry_bbox(geom)
+            domestic = [geoname_id for geoname_id, _name, row_iso, _pop, lat, lon
+                        in _cities_in_box(conn, min_lat, max_lat, min_lon, max_lon)
+                        if row_iso == iso and geometry_contains(geom, lon, lat)]
+            if domestic:
+                problems.append(f"{efua_id}: the city table has {domestic[0]} inside the part; "
+                                "rename it after that city instead")
+        core_stays.append((core[0], efua_id))
+
+    if problems:
+        conn.rollback()
+        raise RuntimeError(
+            "FUA name corrections no longer match the source; review "
+            f"{FUA_NAME_CORRECTIONS_PATH.name}:\n"
+            + "\n".join(f"  - {problem}" for problem in problems))
+
+    # One transaction (no executescript, which commits): a failed check
+    # below leaves an in-place phase's database as it was.
+    try:
+        conn.executemany("UPDATE fua SET stay_iso = ? WHERE efua_id IN (?, ?)",
+                         [(code, efua_id, FUA_DATELINE_OFF + efua_id) for code, efua_id in core_stays])
+        for efua_id, _iso, _source, name in renames:
+            conn.execute("UPDATE fua SET name = ? WHERE efua_id IN (?, ?)",
+                         (name, efua_id, FUA_DATELINE_OFF + efua_id))
+        conn.execute("DROP TABLE IF EXISTS fua_superseded_name")
+        conn.execute(
+            "CREATE TABLE fua_superseded_name ("
+            " efua_id INTEGER PRIMARY KEY,"
+            " name TEXT NOT NULL,"         # the source's name, replaced
+            " iso_country TEXT NOT NULL)")
+        conn.executemany(
+            "INSERT INTO fua_superseded_name (efua_id, name, iso_country) VALUES (?, ?, ?)",
+            [(efua_id, source, iso) for efua_id, iso, source, _name in renames])
+
+        # A superseded name must not still name another part of its country:
+        # the app re-resolves stays that carry it.
+        still_named = conn.execute(
+            "SELECT s.efua_id, f.efua_id FROM fua_superseded_name s "
+            "JOIN fua f ON f.name = s.name AND f.iso_country = s.iso_country").fetchall()
+        unreviewed = [
+            (efua_id, name, iso) for efua_id, name, iso in foreign_named_fua_parts(conn)
+            if efua_id not in kept_ids]
+        if still_named or unreviewed:
+            raise RuntimeError(
+                "FUA names need review in "
+                f"{FUA_NAME_CORRECTIONS_PATH.name}:\n"
+                + "".join(f"  - superseded name of {a} still names part {b}\n"
+                          for a, b in still_named)
+                + "".join(f"  - {efua_id} {name}/{iso} is named like a foreign city near it\n"
+                          for efua_id, name, iso in unreviewed))
+    except BaseException:
+        conn.rollback()
+        raise
+
+    named_rows = list(conn.execute(
+        "SELECT efua_id, name, iso_country, fua_area_km2, uc_area_km2, "
+        "fua_pop_2015, uc_pop_2015, wkb FROM fua ORDER BY efua_id"))
+    stay_rows = list(conn.execute("SELECT efua_id, stay_iso FROM fua ORDER BY efua_id"))
+    foreign_stays = conn.execute(
+        "SELECT COUNT(*) FROM fua WHERE efua_id < ? AND stay_iso != iso_country",
+        (FUA_DATELINE_OFF,)).fetchone()[0]
+    print(f"  Renamed {len(renames)} cross-border parts "
+          f"(naming policy v{manifest['policy_version']}); "
+          f"{len(kept_ids)} reviewed parts keep their names; "
+          f"{foreign_stays} parts file their stays in another country than their source code")
+    return {
+        "fua_naming_policy_version": str(manifest["policy_version"]),
+        "fua_name_corrections_sha256": manifest_sha256,
+        "fua_name_correction_count": str(len(renames)),
+        "fua_named_layer_sha256": _stable_rows_sha256(named_rows),
+        "fua_stay_iso_sha256": _stable_rows_sha256(stay_rows),
+        "fua_stay_iso_foreign_count": str(foreign_stays),
+    }
+
+
+def fua_rename_report(conn: sqlite3.Connection, manifest: dict) -> list[tuple]:
+    """(efua_id, iso, stay_iso, source name, name) of each renamed part and
+    (efua_id, iso, stay_iso, name, keep) of each kept one, for the private
+    review copy (`--fua-names-report`)."""
+    superseded = dict(conn.execute("SELECT efua_id, name FROM fua_superseded_name"))
+    rows = []
+    for entry in manifest["corrections"] + manifest["reviewed_kept"]:
+        name, iso, stay_iso = conn.execute(
+            "SELECT name, iso_country, stay_iso FROM fua WHERE efua_id = ?",
+            (entry["efua_id"],)).fetchone()
+        rows.append((entry["efua_id"], iso, stay_iso,
+                     superseded.get(entry["efua_id"], name), name, entry.get("keep", "renamed")))
+    return rows
+
+
+def phase_fua_names(conn: sqlite3.Connection, report_path: Path | None = None) -> None:
+    """
+    Phase 1D-names: name a master's existing FUA layer under the reviewed
+    manifest and give every part the country its stays store, without
+    rebuilding the layer, so its geometry and R*Tree rows stay
+    byte-identical (a newer SQLite can round R*Tree bounds differently).
+    Names an earlier pass replaced are put back first; the layer must then
+    be the pinned source layer. Run it after phase 1G: the stays' country
+    comes from the country layer. Phase 1D names a fresh layer the same way.
+    """
+    print()
+    print("═" * 60)
+    print(" Phase 1D-names: cross-border metro names and stay countries")
+    print("═" * 60)
+    if not conn.execute("SELECT 1 FROM sqlite_master WHERE name = 'country'").fetchone():
+        raise RuntimeError("Metro parts take their stays' country from the country layer; "
+                           "run phase 1G first")
+    restored = _restore_fua_source_names(conn)
+    rows = list(conn.execute(
+        "SELECT efua_id, name, iso_country, fua_area_km2, uc_area_km2, "
+        "fua_pop_2015, uc_pop_2015, wkb FROM fua ORDER BY efua_id"))
+    if _stable_rows_sha256(rows) != FUA_EXPECTED_LAYER_SHA256:
+        conn.rollback()
+        raise RuntimeError(
+            "The fua layer is not the pinned source layer (built from other "
+            "data); rebuild it with --phase=1d")
+    if restored:
+        print(f"  Put back {restored} source names an earlier pass replaced")
+    manifest, manifest_sha256 = load_fua_name_corrections()
+    _upsert_build_metadata(
+        conn, apply_fua_name_corrections(conn, manifest, manifest_sha256))
+    conn.commit()
+    if report_path:
+        write_fua_rename_report(conn, manifest, report_path)
+    print("\n✓ Phase 1D-names complete")
+
+
+def write_fua_rename_report(conn: sqlite3.Connection, manifest: dict, path: Path) -> None:
+    """The readable review copy of the manifest, with names: keep it private."""
+    with open(path, "w", encoding="utf-8", newline="") as out:
+        writer = csv.writer(out, delimiter="\t")
+        writer.writerow(["efua_id", "iso_country", "stay_iso", "source_name", "name", "decision"])
+        writer.writerows(fua_rename_report(conn, manifest))
+    print(f"  Wrote the rename report to {path}")
+
 def phase_ghs_fua(conn: sqlite3.Connection) -> None:
     """
     Load GHS-FUA Functional Urban Areas, reproject from Mollweide to
@@ -1690,6 +2940,11 @@ def phase_ghs_fua(conn: sqlite3.Connection) -> None:
     After reprojection, simplification at FUA_SIMPLIFY_TOLERANCE, and
     WKB packing, expect ~5-8 MB at 0.003° (was ~1.3 MB at the old,
     layer-destroying 0.02° — see the tolerance constant's comment).
+
+    Needs the city, admin-1 and country layers (phases 1B, 1C and 1G): once
+    the source layer validates, `apply_fua_name_corrections` gives every part
+    the country its stays store and renames cross-border parts named after a
+    foreign core.
     """
     print()
     print("═" * 60)
@@ -1889,9 +3144,17 @@ def phase_ghs_fua(conn: sqlite3.Connection) -> None:
         wkb_bytes=wkb_bytes,
         layer_sha256=layer_digest,
     )
+    # `fua_layer_sha256` stays the digest of the source's names; the named
+    # layer gets its own digest and the manifest's.
+    if not conn.execute("SELECT 1 FROM sqlite_master WHERE name = 'country'").fetchone():
+        raise RuntimeError("Metro parts take their stays' country from the country layer; "
+                           "run phase 1G first")
+    manifest, manifest_sha256 = load_fua_name_corrections()
+    naming_metadata = apply_fua_name_corrections(conn, manifest, manifest_sha256)
     _upsert_build_metadata(
         conn,
         {
+            **naming_metadata,
             "fua_dataset_version": FUA_DATASET_VERSION,
             "fua_edge_interpolation": "minor-great-circle",
             "fua_feature_count": str(inserted),
@@ -2592,7 +3855,7 @@ def main():
     )
     parser.add_argument(
         "--phase",
-        choices=["1b", "1c", "1d", "1e", "1f", "all"],
+        choices=["1b", "1c", "1g", "1d", "1d-names", "1e", "1f", "all"],
         default="all",
         help="Build only a specific phase (default: all)",
     )
@@ -2615,6 +3878,20 @@ def main():
         default=OSM_GEOJSONSEQ_PATH_DEFAULT,
         help="Path to the GeoJSON-sequence produced by the osmium commands "
              "in scripts/REBUILD_GEOCODER.md, section 4. Phase 1E only.",
+    )
+    parser.add_argument(
+        "--country-input",
+        type=Path,
+        default=COUNTRY_INPUT_PATH_DEFAULT,
+        help="Path to the GeoJSON sequence of OSM boundary relations produced by "
+             "the osmium commands under 'Country layer' in scripts/REBUILD_GEOCODER.md. "
+             "Phase 1G only.",
+    )
+    parser.add_argument(
+        "--fua-names-report",
+        type=Path,
+        help="Phase 1D-names: also write the readable rename report (with place "
+             "names) here. Keep it out of the repository.",
     )
     parser.add_argument(
         "--ucdb-input",
@@ -2643,8 +3920,12 @@ def main():
                 phase_admin1_codes(conn)
             if args.phase in ("1c", "all"):
                 phase_admin1_polygons(conn)
+            if args.phase in ("1g", "all"):
+                phase_country_layer(conn, args.country_input)
             if args.phase in ("1d", "all"):
                 phase_ghs_fua(conn)
+            if args.phase == "1d-names":
+                phase_fua_names(conn, report_path=args.fua_names_report)
             if args.phase in ("1e", "all"):
                 phase_osm_places(conn, args.osm_input,
                                  wipe_supplement=args.wipe_supplement)

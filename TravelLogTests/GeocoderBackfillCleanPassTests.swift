@@ -77,23 +77,26 @@ struct GeocoderBackfillCleanPassTests {
     }
 
     /// A device whose earlier passes latched: v11 over the whole store, v12
-    /// over bracketed names only.
-    private static func defaultsLatchedThroughV12() throws -> (UserDefaults, String) {
+    /// over bracketed names only, v13 before cross-border metro parts were renamed,
+    /// v14 (a development build only) before the country layer.
+    private static func defaultsLatchedThroughV14() throws -> (UserDefaults, String) {
         let suite = "geocoder-clean-pass-\(UUID().uuidString)"
         let defaults = try #require(UserDefaults(suiteName: suite))
         defaults.set(true, forKey: "offlineGeocoderBackfillCompleted_v11")
         defaults.set(true, forKey: "offlineGeocoderBackfillCompleted_v12")
+        defaults.set(true, forKey: "offlineGeocoderBackfillCompleted_v13")
+        defaults.set(true, forKey: "offlineGeocoderBackfillCompleted_v14")
         return (defaults, suite)
     }
 
-    @Test("after the v11 and v12 passes latched, the pass repairs a wrong unbracketed row and leaves clean rows unwritten",
+    @Test("after the v11 to v14 passes latched, the pass repairs a wrong unbracketed row and leaves clean rows unwritten",
           .timeLimit(.minutes(1)))
     func latchedDeviceRepairsUnbracketedWrongRows() async throws {
         let resolved = try #require(
             await GeocodeResolver.shared.resolve(latitude: place.lat, longitude: place.lon),
             "bundled geocoder unavailable in this run")
         try #require(resolved.bestLocalityName != nil && resolved.isoCountryCode != nil)
-        let (defaults, suite) = try Self.defaultsLatchedThroughV12()
+        let (defaults, suite) = try Self.defaultsLatchedThroughV14()
         defer { UserDefaults.standard.removePersistentDomain(forName: suite) }
         #expect(!defaults.bool(forKey: AppDelegate.offlineGeocoderBackfillCompletedKey))
 
@@ -158,7 +161,7 @@ struct GeocoderBackfillCleanPassTests {
             await GeocodeResolver.shared.resolve(latitude: place.lat, longitude: place.lon),
             "bundled geocoder unavailable in this run")
         try #require(resolved.bestLocalityName != nil && resolved.isoCountryCode != nil)
-        let (defaults, suite) = try Self.defaultsLatchedThroughV12()
+        let (defaults, suite) = try Self.defaultsLatchedThroughV14()
         defer { UserDefaults.standard.removePersistentDomain(forName: suite) }
 
         // One more stay than a page: the last one is read on the second page.

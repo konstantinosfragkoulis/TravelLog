@@ -1,0 +1,21 @@
+{
+  "policy_version": 1,
+  "rule": "The reviewed worldview of the country layer (build-geocoder-db.py phase 1G) and the globe overlay (build-countries-10m.py). store_as: a source code stays never store, mapped to the code they do (French overseas regions are FR, as admin-1 has them). defer: source areas left to the admin-1 layer (the source's disputed-area codes). defer_admin1: admin-1 polygons, by id, where admin-1's country stands whatever the boundaries say (Crimea, Western Sahara). prefer: a feature looked up before another where both hold a point. The expected tables list every reviewed difference by id: GeoNames cities whose resolved country is not their GeoNames country, admin-1 polygons and globe countries most of which resolve elsewhere. The build fails on an unlisted or a stale entry.",
+  "store_as": {
+    "BQ": "NL", "BV": "NO", "CP": "FR", "GF": "FR", "GP": "FR", "MQ": "FR",
+    "RE": "FR", "SJ": "NO", "XE": "NL", "XJ": "NO", "XS": "NL", "YT": "FR"
+  },
+  "defer": ["XA", "XB", "XC", "XD", "XG", "XH", "XI", "XL", "XM", "XN", "XO", "XP", "XQ", "XR", "XT", "XU", "XW", "XX", "XY", "XZ"],
+  "defer_admin1": {"55": "western_sahara", "56": "western_sahara", "57": "western_sahara", "1640": "crimea", "2273": "crimea"},
+  "prefer": [],
+  "expected_admin1_differences": {"423": "CH", "562": "IT", "593": "FR"},
+  "expected_globe_differences": {"MC": "FR"},
+  "expected_city_mismatches": {
+    "186180": "ET", "281717": "IL", "281818": "IL", "284335": "IL", "284572": "IL", "688105": "RU",
+    "688533": "RU", "692315": "RU", "693805": "RU", "694423": "RU", "694910": "RU", "704362": "RU",
+    "706524": "RU", "709161": "RU", "709334": "RU", "712587": "RU", "712930": "RU", "712969": "RU",
+    "713203": "RU", "713513": "RU", "1808588": "VN", "2461993": "MA", "2462881": "MA", "2463029": "MA",
+    "2463447": "MA", "6311119": "SO", "8199378": "PS", "8199394": "PS", "13527308": "MO", "13527315": "MO",
+    "13527316": "MO", "13527318": "MO"
+  }
+}

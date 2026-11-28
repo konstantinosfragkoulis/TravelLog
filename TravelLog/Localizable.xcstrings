@@ -29550,6 +29550,120 @@
         }
       }
     },
+    "data-sources.role.overture" : {
+      "comment" : "Data Sources description of how the bundled Overture Maps country boundaries (OpenStreetMap data) are used.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Landegrænser til offlinegeokodning, fra OpenStreetMap"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ländergrenzen für den Offline-Geocoder, aus OpenStreetMap"
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Σύνορα χωρών για τον γεωκωδικοποιητή εκτός σύνδεσης, από το OpenStreetMap"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Country boundaries for the offline geocoder, from OpenStreetMap"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fronteras de países para el geocodificador sin conexión, de OpenStreetMap"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Frontières des pays pour le géocodeur hors ligne, issues d’OpenStreetMap"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Confini dei paesi per il geocodificatore offline, da OpenStreetMap"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "オフラインジオコーダー用の国境（OpenStreetMap より）"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "오프라인 지오코더용 국경(OpenStreetMap 기반)"
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Landegrenser for den frakoblede geokoderen, fra OpenStreetMap"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Landsgrenzen voor de offline geocoder, uit OpenStreetMap"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fronteiras de países para o geocodificador offline, do OpenStreetMap"
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fronteiras de países para o geocodificador offline, do OpenStreetMap"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Landsgränser för offlinegeokodaren, från OpenStreetMap"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Çevrimdışı coğrafi kodlayıcı için ülke sınırları, OpenStreetMap verilerinden"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Đường biên giới quốc gia cho bộ mã hóa địa lý ngoại tuyến, từ OpenStreetMap"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "供离线地理编码器使用的国界，来自 OpenStreetMap"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "供離線地理編碼器使用的國界，來自 OpenStreetMap"
+          }
+        }
+      }
+    },
     "data-sources.role.swifth3" : {
       "comment" : "Data Sources description of the SwiftH3 open-source library.",
       "extractionState" : "extracted_with_value",

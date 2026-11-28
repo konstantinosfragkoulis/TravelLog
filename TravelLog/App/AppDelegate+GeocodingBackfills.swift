@@ -292,7 +292,17 @@ extension AppDelegate {
     /// `_v13`: every row again. A `_v12` pass on a device that had latched `_v11` re-resolved
     /// only bracketed names, so pings named by their cell's centre across a border and
     /// two-core metro names stored before their fixes stayed wrong there.
-    nonisolated static let offlineGeocoderBackfillCompletedKey = "offlineGeocoderBackfillCompleted_v13"
+    /// `_v14` (never released): cross-border metro parts GHS-FUA named after the core across the
+    /// border are renamed in the bundled database (metro naming policy 1: San Diego is no longer
+    /// "Tijuana").
+    /// `_v15`: a stay's country comes from the country layer (OpenStreetMap borders) before the
+    /// coarse admin-1 polygons, which put border towns such as El Paso in the neighbouring country,
+    /// and a point takes its metro and locality from its own country (metro naming policy 2).
+    /// Every row, home and temporary home is re-resolved once; a row that changes country drops
+    /// the province, metro, locality and neighbourhood of the old one, and changed stays retitle
+    /// their trips' generated titles. It also carries `_v14`'s renames, so a device that latched
+    /// a development build's `_v14` runs once more.
+    nonisolated static let offlineGeocoderBackfillCompletedKey = "offlineGeocoderBackfillCompleted_v15"
 
     /// Re-geocode existing Stay, LocationPing, and HexVisit rows without a CloudKit schema change.
     /// Save bounded chunks and yield between them; latch completion once per device.
@@ -303,10 +313,22 @@ extension AppDelegate {
         guard !defaults.bool(forKey: offlineGeocoderBackfillCompletedKey) else { return }
 
         let logger = Logger(subsystem: "com.travellog.app", category: "OfflineGeocoderBackfill")
+        // This key's pass exists to apply the current country layer and metro naming; a bundle
+        // built before them would latch the key with the old answers. (A database that fails to
+        // open is the backfill's own unavailable case.)
+        if let naming = await GeocodeResolver.shared.metroNaming(), !naming.meetsExpectedPolicies {
+            logger.error("Bundled geocoder predates metro naming policy \(GeocodeResolver.expectedMetroNamingPolicy) or country layer \(GeocodeResolver.expectedCountryLayerPolicy); the backfill stays owed.")
+            return
+        }
         logger.info("Starting Stage 1 offline-geocoder backfill.")
 
         let passStartedAt = Date.now
         let result = await backfillOfflineGeocoder(modelContainer: container, defaults: defaults)
+        // Widgets read trip countries and titles from the shared store; the extension does not
+        // see in-process change bumps.
+        if result.recomputedTrips > 0 || result.updatedHomes > 0 {
+            await MainActor.run { WidgetCenter.shared.reloadAllTimelines() }
+        }
 
         // Latch only after successful saves so stale place data remains retryable.
         guard result.saved else {
@@ -323,7 +345,8 @@ extension AppDelegate {
             Offline-geocoder backfill complete: \
             \(result.updatedStays) stay(s), \
             \(result.updatedPings) ping(s), \
-            \(result.updatedHexVisits) hex visit(s) changed, \
+            \(result.updatedHexVisits) hex visit(s), \
+            \(result.updatedHomes) home(s) changed, \
             \(result.recomputedTrips) trip summary(ies) refreshed.
             """)
     }
@@ -372,14 +395,15 @@ extension AppDelegate {
         modelContainer: ModelContainer,
         gate: PipelineGate = .shared,
         defaults: UserDefaults = .standard
-    ) async -> (updatedStays: Int, updatedPings: Int, updatedHexVisits: Int, recomputedTrips: Int, saved: Bool) {
+    ) async -> (updatedStays: Int, updatedPings: Int, updatedHexVisits: Int, updatedHomes: Int,
+                recomputedTrips: Int, saved: Bool) {
         let logger = Logger(subsystem: "com.travellog.app", category: "OfflineGeocoderBackfill")
 
         // A database that failed to open answers every point with nil, like the open ocean:
         // such a pass would change nothing yet latch. It stays owed instead.
         guard await GeocodeResolver.shared.isAvailable() else {
             logger.error("Offline geocoder unavailable; the backfill stays owed.")
-            return (0, 0, 0, 0, false)
+            return (0, 0, 0, 0, 0, false)
         }
 
         // Latch only when every fetch and save succeeds; partial failures must retry.
@@ -549,36 +573,10 @@ extension AppDelegate {
                             ) else { continue }
                             result = fresh
                         }
-                        // Country-name guard — shared definition: `Result.localityForStorage`.
-                        // Outer non-nil test preserves clear-vs-keep semantics (guard
-                        // fired → clear; no candidate → keep existing value).
-                        var locality = stay.locality
-                        if result.bestLocalityName != nil {
-                            locality = result.localityForStorage
-                        } else if result.isStaleLandmassLocality(stay.locality) {
-                            // Clear a landmass-derived locality when the resolver's size cap demotes that landmass.
-                            locality = nil
-                        }
-                        // Coalesce, don't wipe: island-only hits can omit country/ISO;
-                        // keep known values so country-based views remain consistent.
-                        let administrativeArea = result.administrativeArea ?? stay.administrativeArea
-                        let country = result.country ?? stay.country
-                        let isoCountryCode = result.isoCountryCode ?? stay.isoCountryCode
-                        // Coalesce dedicated place fields too: centroid drift can miss a previously matched polygon.
-                        let subLocality = result.subLocalityName ?? stay.subLocality
-                        let metroName = result.metroName ?? stay.metroName
-                        var islandName = stay.islandName
-                        if let island = result.islandName {
-                            islandName = island
-                        } else if result.demotedIslandName != nil {
-                            // A confirmed demoted landmass must not survive the island-name coalesce.
-                            islandName = nil
-                        }
                         // An unchanged stay is left clean: no write, no title snapshot.
-                        guard locality != stay.locality || administrativeArea != stay.administrativeArea
-                                || country != stay.country || isoCountryCode != stay.isoCountryCode
-                                || subLocality != stay.subLocality || metroName != stay.metroName
-                                || islandName != stay.islandName else { continue }
+                        let stored = StayPlaceFields(stay)
+                        let fields = stored.resolved(by: result)
+                        guard fields != stored else { continue }
                         if let trip = stay.trip {
                             let identity = ObjectIdentifier(trip)
                             if titleSnapshots[identity] == nil {
@@ -589,13 +587,7 @@ extension AppDelegate {
                                             for: trip))
                             }
                         }
-                        stay.setIfChanged(\.locality, locality)
-                        stay.setIfChanged(\.administrativeArea, administrativeArea)
-                        stay.setIfChanged(\.country, country)
-                        stay.setIfChanged(\.isoCountryCode, isoCountryCode)
-                        stay.setIfChanged(\.subLocality, subLocality)
-                        stay.setIfChanged(\.metroName, metroName)
-                        stay.setIfChanged(\.islandName, islandName)
+                        fields.apply(to: stay)
                         applied += 1
                     }
                     guard applied > 0 else { return (0, 0, true) }
@@ -680,11 +672,12 @@ extension AppDelegate {
                         let r = entry.r
                         var changed = false
                         // Country-name guard — shared definition: `Result.localityForStorage`.
-                        // Outer non-nil test preserves clear-vs-keep semantics.
+                        // Outer non-nil test preserves clear-vs-keep semantics; a cell that moved
+                        // country drops the old country's town.
                         if r.bestLocalityName != nil {
                             changed = hex.setIfChanged(\.locality, r.localityForStorage) || changed
-                        } else if r.isStaleLandmassLocality(hex.locality) {
-                            changed = hex.setIfChanged(\.locality, nil) || changed  // `_v9`, see the Stay block above
+                        } else if r.isStaleLandmassLocality(hex.locality) || r.movesCountry(from: hex.isoCountryCode) {
+                            changed = hex.setIfChanged(\.locality, nil) || changed  // `_v9`, see `StayPlaceFields`
                         }
                         // Coalesce instead of wipe — see Stay block above for
                         // the rationale.
@@ -707,13 +700,101 @@ extension AppDelegate {
             hexOffset = next
         }
 
+        // Phases 7 and 8: homes and temporary homes. A title keeps a home's town out of a trip
+        // only in the home's country (`TripTitleStore.isHomePlace`), so a home filed across the
+        // border would make its own town a destination once its stays move back.
+        let homes = await backfillHomeCountries(modelContainer: modelContainer, gate: gate)
+        if !homes.ok { allSaved = false }
+
         return (
             updatedStays: updatedStays,
             updatedPings: updatedPings,
             updatedHexVisits: updatedHexVisits,
+            updatedHomes: homes.updated,
             recomputedTrips: recomputedTrips,
             saved: allSaved
         )
+    }
+
+    /// Re-resolves the country of every Home and TemporaryHome. Only a row the resolver puts in
+    /// another country changes: its country, code and province are replaced; its locality, which
+    /// can be a name the user typed, stays. A changed row owes the trip summary pass, which
+    /// derives every summary and generated title again with the new home places. Callers MUST
+    /// invoke this outside PipelineGate.
+    nonisolated static func backfillHomeCountries(
+        modelContainer: ModelContainer, gate: PipelineGate = .shared
+    ) async -> (updated: Int, ok: Bool) {
+        let logger = Logger(subsystem: "com.travellog.app", category: "OfflineGeocoderBackfill")
+        typealias HomeSnapshot = (identifier: PersistentIdentifier, lat: Double, lon: Double)
+        // Phase 7 (UNGATED): snapshot both tables; there are a handful of rows.
+        let snapshots: (homes: [HomeSnapshot], temporary: [HomeSnapshot])? = autoreleasepool {
+            let context = ModelContext(modelContainer)
+            context.autosaveEnabled = false
+            guard let homes = try? context.fetch(FetchDescriptor<Home>()),
+                  let temporary = try? context.fetch(FetchDescriptor<TemporaryHome>()) else { return nil }
+            return (homes.map { ($0.persistentModelID, $0.latitude, $0.longitude) },
+                    temporary.map { ($0.persistentModelID, $0.latitude, $0.longitude) })
+        }
+        guard let snapshots else {
+            logger.error("Homes unreadable; their countries were not checked.")
+            return (0, false)
+        }
+        var homeResults: [(snapshot: HomeSnapshot, r: GeocodeResolver.Result)] = []
+        for snapshot in snapshots.homes {
+            if let r = await GeocodeResolver.shared.resolve(latitude: snapshot.lat, longitude: snapshot.lon) {
+                homeResults.append((snapshot, r))
+            }
+        }
+        var temporaryResults: [(snapshot: HomeSnapshot, r: GeocodeResolver.Result)] = []
+        for snapshot in snapshots.temporary {
+            if let r = await GeocodeResolver.shared.resolve(latitude: snapshot.lat, longitude: snapshot.lon) {
+                temporaryResults.append((snapshot, r))
+            }
+        }
+        guard !homeResults.isEmpty || !temporaryResults.isEmpty else { return (0, true) }
+
+        // Phase 8 (GATED): apply to rows still at the snapshotted point.
+        let homeEntries = homeResults
+        let temporaryEntries = temporaryResults
+        return await gate.runReturning(touching: [.home, .temporaryHome]) {
+            let context = ModelContext(modelContainer)
+            var updated = 0
+            do {
+                for entry in homeEntries {
+                    let identifier = entry.snapshot.identifier
+                    guard let home = try context.fetch(FetchDescriptor<Home>(
+                        predicate: #Predicate<Home> { $0.persistentModelID == identifier })).first,
+                          !home.isDeleted,
+                          home.latitude == entry.snapshot.lat, home.longitude == entry.snapshot.lon,
+                          entry.r.movesCountry(from: home.isoCountryCode) else { continue }
+                    home.setIfChanged(\.isoCountryCode, entry.r.isoCountryCode)
+                    home.setIfChanged(\.country, entry.r.country ?? home.country)
+                    home.setIfChanged(\.administrativeArea, entry.r.administrativeArea)
+                    updated += 1
+                }
+                for entry in temporaryEntries {
+                    let identifier = entry.snapshot.identifier
+                    guard let home = try context.fetch(FetchDescriptor<TemporaryHome>(
+                        predicate: #Predicate<TemporaryHome> { $0.persistentModelID == identifier })).first,
+                          !home.isDeleted,
+                          home.latitude == entry.snapshot.lat, home.longitude == entry.snapshot.lon,
+                          entry.r.movesCountry(from: home.isoCountryCode) else { continue }
+                    home.setIfChanged(\.isoCountryCode, entry.r.isoCountryCode)
+                    home.setIfChanged(\.country, entry.r.country ?? home.country)
+                    home.setIfChanged(\.administrativeArea, entry.r.administrativeArea)
+                    updated += 1
+                }
+                guard updated > 0 else { return (0, true) }
+                // Recorded before the save, so a kill between the two still owes the pass.
+                TripTitleStore.oweSummaryRefresh()
+                try context.save()
+                return (updated, true)
+            } catch {
+                context.rollback()
+                logger.error("Home country save failed: \(error.localizedDescription)")
+                return (0, false)
+            }
+        }
     }
 
     /// Each apply chunk owns one short gate unit so wake-ping saves wait at most one chunk.
@@ -798,5 +879,194 @@ extension AppDelegate {
             if let row = try fetchOne(identifier), !row.isDeleted { rows[identifier] = row }
         }
         return rows
+    }
+
+    // MARK: - Stale stay geocodes (completed CloudKit imports)
+
+    /// Re-resolves each stay `scope` names that a device on an older build geocoded differently
+    /// from the bundled database and that arrived after this device's backfill latched: one that
+    /// still carries a metro name the database replaced (`GeocodeResolver.MetroNaming`, matched
+    /// by name and country code), or whose stored country is not the one the country layer or
+    /// admin-1 polygon gives its centroid (`GeocodeResolver.countryCode`, a few polygon lookups
+    /// per stay; a stay near a border an older build filed across it). Each candidate is
+    /// resolved again and takes the backfill's fields (`StayPlaceFields`), so no string is ever
+    /// replaced blindly; a stay that changes country drops the old country's province, metro,
+    /// locality and neighbourhood. A changed stay's trip has its summary and generated titles
+    /// derived again in the same save (a custom name never changes). Callers MUST invoke this
+    /// outside PipelineGate. True when every read and save succeeded.
+    nonisolated static func repairStaleStayGeocodes(
+        modelContainer: ModelContainer,
+        scope: StoredTitleCheckScope = .all,
+        gate: PipelineGate = .shared
+    ) async -> Bool {
+        let logger = Logger(subsystem: "com.travellog.app", category: "StaleStayGeocodeRepair")
+        guard let naming = await GeocodeResolver.shared.metroNaming() else {
+            logger.error("Offline geocoder unavailable; stale stay geocodes not checked.")
+            return false
+        }
+        // A bundle older than the app's policies would write its own stale answers.
+        guard naming.meetsExpectedPolicies else {
+            logger.error("Bundled geocoder predates the app's policies; stale stay geocodes not checked.")
+            return false
+        }
+
+        // Phase 1 (UNGATED): the physical rows in scope, by identifier.
+        typealias Snapshot = (identifier: PersistentIdentifier, lat: Double, lon: Double,
+                              metroName: String?, isoCountryCode: String?)
+        let context = ModelContext(modelContainer)
+        func snapshot(_ stay: Stay) -> Snapshot? {
+            guard !stay.isDeleted else { return nil }
+            return (stay.persistentModelID, stay.centroidLatitude, stay.centroidLongitude,
+                    stay.metroName, stay.isoCountryCode)
+        }
+        var snapshots: [Snapshot] = []
+        do {
+            switch scope {
+            case .all:
+                var descriptor = FetchDescriptor<Stay>()
+                descriptor.propertiesToFetch = [
+                    \.id, \.metroName, \.isoCountryCode, \.centroidLatitude, \.centroidLongitude,
+                ]
+                snapshots = try context.fetch(descriptor).compactMap(snapshot)
+            case .changed(_, let stayRows):
+                for row in stayRows {
+                    if let stay = try context.fetch(FetchDescriptor<Stay>(
+                        predicate: #Predicate<Stay> { $0.persistentModelID == row })).first,
+                       let found = snapshot(stay) {
+                        snapshots.append(found)
+                    }
+                }
+            }
+        } catch {
+            logger.error("Stays unreadable; stale stay geocodes not checked.")
+            return false
+        }
+
+        // Phase 2 (UNGATED): pick the stale rows and resolve them offline. A point the resolver
+        // gives nothing for keeps what it has.
+        var resolved: [(snapshot: Snapshot, r: GeocodeResolver.Result)] = []
+        for entry in snapshots {
+            var stale = naming.supersedes(metroName: entry.metroName, isoCountryCode: entry.isoCountryCode)
+            if !stale, let stored = entry.isoCountryCode,
+               let current = await GeocodeResolver.shared.countryCode(latitude: entry.lat, longitude: entry.lon) {
+                stale = current != stored
+            }
+            guard stale, let r = await GeocodeResolver.shared.resolve(
+                latitude: entry.lat, longitude: entry.lon) else { continue }
+            resolved.append((entry, r))
+        }
+        guard !resolved.isEmpty else { return true }
+
+        // Phase 3 (GATED, chunked): apply to rows still at the snapshotted point.
+        var allSaved = true
+        var repaired = 0
+        var index = 0
+        while index < resolved.count {
+            let chunk = Array(resolved[index ..< min(index + Self.geocoderBackfillStayChunk, resolved.count)])
+            index += chunk.count
+            let outcome: (applied: Int, ok: Bool) = await gate.runReturning(touching: [.stay, .trip]) {
+                let context = ModelContext(modelContainer)
+                var applied = 0
+                var titleSnapshots: [ObjectIdentifier: TripTitleStore.ParentSemanticSnapshot] = [:]
+                do {
+                    for entry in chunk {
+                        let identifier = entry.snapshot.identifier
+                        guard let stay = try context.fetch(FetchDescriptor<Stay>(
+                            predicate: #Predicate<Stay> { $0.persistentModelID == identifier })).first,
+                              !stay.isDeleted,
+                              stay.centroidLatitude == entry.snapshot.lat,
+                              stay.centroidLongitude == entry.snapshot.lon else { continue }
+                        let stored = StayPlaceFields(stay)
+                        let fields = stored.resolved(by: entry.r)
+                        guard fields != stored else { continue }
+                        if let trip = stay.trip, titleSnapshots[ObjectIdentifier(trip)] == nil {
+                            titleSnapshots[ObjectIdentifier(trip)] = TripTitleStore.ParentSemanticSnapshot(
+                                trip: trip, semantic: TripTitleStore.semanticSnapshot(for: trip))
+                        }
+                        fields.apply(to: stay)
+                        applied += 1
+                    }
+                    guard applied > 0 else { return (0, true) }
+                    let changedTrips = try TripTitleStore.invalidateChangedParentTitles(
+                        from: Array(titleSnapshots.values), in: context)
+                    if changedTrips > 0 { Self.oweLocalizedTitleRefill() }
+                    try context.save()
+                    return (applied, true)
+                } catch {
+                    context.rollback()
+                    logger.error("Stale stay geocode repair save failed: \(error.localizedDescription)")
+                    return (0, false)
+                }
+            }
+            repaired += outcome.applied
+            if !outcome.ok { allSaved = false }
+        }
+        if repaired > 0 {
+            logger.info("Re-resolved \(repaired) stay(s) an older build had geocoded differently.")
+        }
+        return allSaved
+    }
+}
+
+/// The place fields an offline re-resolving pass (the geocoder backfill, the stale-geocode
+/// repair) stores for a stay, and the one rule for deriving them from a resolver answer.
+nonisolated struct StayPlaceFields: Equatable {
+    var locality: String?
+    var administrativeArea: String?
+    var country: String?
+    var isoCountryCode: String?
+    var subLocality: String?
+    var metroName: String?
+    var islandName: String?
+
+    init(_ stay: Stay) {
+        locality = stay.locality
+        administrativeArea = stay.administrativeArea
+        country = stay.country
+        isoCountryCode = stay.isoCountryCode
+        subLocality = stay.subLocality
+        metroName = stay.metroName
+        islandName = stay.islandName
+    }
+
+    /// These fields after `result`. A missing answer keeps the stored value (an island-only
+    /// hit can omit the country; centroid drift can miss a polygon), except where the result
+    /// says it is gone: a demoted landmass clears its island and the locality named after it,
+    /// a confirmed absent metro clears the metro, and a stay the result puts in another
+    /// country drops the old country's province, metro, locality and neighbourhood.
+    func resolved(by result: GeocodeResolver.Result) -> StayPlaceFields {
+        var fields = self
+        let movesCountry = result.movesCountry(from: isoCountryCode)
+        // Country-name guard — shared definition: `Result.localityForStorage`. Outer non-nil
+        // test preserves clear-vs-keep semantics (guard fired → clear; no candidate → keep).
+        if result.bestLocalityName != nil {
+            fields.locality = result.localityForStorage
+        } else if result.isStaleLandmassLocality(locality) || movesCountry {
+            fields.locality = nil
+        }
+        fields.administrativeArea = movesCountry
+            ? result.administrativeArea : result.administrativeArea ?? administrativeArea
+        fields.country = result.country ?? country
+        fields.isoCountryCode = result.isoCountryCode ?? isoCountryCode
+        fields.subLocality = movesCountry ? result.subLocalityName : result.subLocalityName ?? subLocality
+        fields.metroName = result.metroForStorage(replacing: metroName, storedIsoCountryCode: isoCountryCode)
+        if let island = result.islandName {
+            fields.islandName = island
+        } else if result.demotedIslandName != nil {
+            // A confirmed demoted landmass must not survive the island-name coalesce.
+            fields.islandName = nil
+        }
+        return fields
+    }
+
+    /// Writes the fields whose value changes (`setIfChanged`).
+    func apply(to stay: Stay) {
+        stay.setIfChanged(\.locality, locality)
+        stay.setIfChanged(\.administrativeArea, administrativeArea)
+        stay.setIfChanged(\.country, country)
+        stay.setIfChanged(\.isoCountryCode, isoCountryCode)
+        stay.setIfChanged(\.subLocality, subLocality)
+        stay.setIfChanged(\.metroName, metroName)
+        stay.setIfChanged(\.islandName, islandName)
     }
 }

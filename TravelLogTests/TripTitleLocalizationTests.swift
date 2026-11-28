@@ -419,11 +419,13 @@ struct TripTitleLocalizationTests {
     }
 
     /// A destination stay built from what the bundled geocoder stores for a point.
-    private static func geocodedStay(_ result: GeocodeResolver.Result) -> TripTitlePolicy.StayInput {
+    private static func geocodedStay(
+        _ result: GeocodeResolver.Result, keepsMetro: Bool = true
+    ) -> TripTitlePolicy.StayInput {
         TripTitlePolicy.StayInput(
             id: UUID(), orderInTrip: 0, startTime: start, endTime: start.addingTimeInterval(30 * 3_600),
             durationMinutes: 30 * 60, categoryRaw: StayCategory.destination.rawValue,
-            isAirport: false, metroName: result.metroName, islandName: result.islandName,
+            isAirport: false, metroName: keepsMetro ? result.metroName : nil, islandName: result.islandName,
             locality: result.localityForStorage, administrativeArea: result.administrativeArea,
             country: result.country, isoCountryCode: result.isoCountryCode)
     }
@@ -437,7 +439,15 @@ struct TripTitleLocalizationTests {
         // GeoNames files the island under Martinique's.
         #expect(result.islandName == "Martinique")
         #expect(result.isoCountryCode == "FR")
-        let stays = [Self.geocodedStay(result)]
+        // The island's commuting zone files its stays in France too, so a
+        // point outside it takes it by proximity, as on the mainland, and
+        // the metro titles the stay (metro first, then island).
+        #expect(result.metroName == "Fort-de-France")
+        #expect(TripTitlePolicy.defaultTitle(stays: [Self.geocodedStay(result)], homePlaceNames: [])
+            == "Fort-de-France")
+        // A stay that names no metro is titled by its island, localized
+        // under the code the stay stores.
+        let stays = [Self.geocodedStay(result, keepsMetro: false)]
         let canonical = try #require(TripTitlePolicy.defaultTitle(stays: stays, homePlaceNames: []))
         #expect(canonical == "Martinique")
         #expect(PlaceNameTable.shared.name(
@@ -445,18 +455,34 @@ struct TripTitleLocalizationTests {
         #expect(Self.bundledLocalized(canonical, stays, "es") == "Martinica")
     }
 
-    @Test("a stay in a cross-border metro's other part localizes the metro like its core city")
-    func crossBorderMetroLocalizes() async throws {
-        // The German part of the Basel commuting zone.
+    @Test("a stay in a cross-border metro's other part is titled after that part's own city")
+    func crossBorderMetroPartNamesItsOwnCity() async throws {
+        // The German part of the Basel commuting zone, which GHS-FUA calls "Basel".
         let result = try #require(
             await GeocodeResolver.shared.resolve(latitude: 47.6, longitude: 7.65),
             "bundled geocoder unavailable in this run")
-        #expect(result.metroName == "Basel")
+        #expect(result.metroName == "Lorrach")
         #expect(result.isoCountryCode == "DE")
         let stays = [Self.geocodedStay(result)]
         let canonical = try #require(TripTitlePolicy.defaultTitle(stays: stays, homePlaceNames: []))
-        #expect(canonical == "Basel")
-        #expect(Self.bundledLocalized(canonical, stays, "fr") == "Bâle")
+        #expect(canonical == "Lorrach")
+        #expect(Self.bundledLocalized(canonical, stays, "de") == "Lörrach")
+        #expect(Self.bundledLocalized(canonical, stays, "fr") != "Bâle")
+    }
+
+    @Test("a metro part that holds its core across the border localizes like that core")
+    func crossBorderMetroLocalizes() async throws {
+        // Chaman's centre: the source's Afghan part of the area holds the
+        // Pakistani core, so it files its stays in Pakistan, as Chaman's are.
+        let result = try #require(
+            await GeocodeResolver.shared.resolve(latitude: 30.92, longitude: 66.45),
+            "bundled geocoder unavailable in this run")
+        #expect(result.metroName == "Chaman")
+        #expect(result.isoCountryCode == "PK")
+        let stays = [Self.geocodedStay(result)]
+        let canonical = try #require(TripTitlePolicy.defaultTitle(stays: stays, homePlaceNames: []))
+        #expect(canonical == "Chaman")
+        #expect(Self.bundledLocalized(canonical, stays, "ja") == "チャマン")
     }
 
     /// A trip with one destination stay per `(locality, hours)` in an
