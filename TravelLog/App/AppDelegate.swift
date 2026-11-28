@@ -211,26 +211,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
                 }
             }
 
-            if Self.shouldRecordCloudKitSyncFailure(
-                eventType: event.type,
-                endDate: event.endDate,
-                succeeded: event.succeeded
-            ), let endDate = event.endDate {
-                let errorDescription = event.error.map {
-                    String(describing: $0)
-                } ?? String(
-                    localized: "settings.icloud.sync-error.unknown-detail",
-                    defaultValue: "CloudKit did not provide error details.",
-                    comment: "Fallback detail when a failed asynchronous CloudKit event has no underlying error."
-                )
-                if let message = Self.cloudKitSyncFailureDescription(
-                    eventType: event.type,
-                    errorDescription: errorDescription,
-                    timestamp: endDate
-                ) {
-                    UserDefaults.standard.set(message, forKey: Self.lastCloudKitErrorKey)
-                }
-            }
+            Self.applyCloudKitSyncDiagnostic(event)
 
             guard Self.shouldRunPostCloudImportMaintenance(
                 eventType: event.type,

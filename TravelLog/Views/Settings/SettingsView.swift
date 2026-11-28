@@ -45,6 +45,8 @@ struct SettingsView: View {
 
     @AppStorage(AppDelegate.iCloudSyncEnabledKey) var iCloudSyncEnabled = false
     @AppStorage(AppDelegate.lastCloudKitErrorKey) private var lastCloudKitError = ""
+    /// Seconds since the reference date; 0 means no successful sync recorded.
+    @AppStorage(AppDelegate.lastSuccessfulCloudSyncAtKey) private var lastSuccessfulCloudSyncAt: Double = 0
     @State private var showRestartAlert = false
     @State private var pendingSyncToggleValue = false
     @State private var showPrivacyPolicy = false
@@ -160,6 +162,55 @@ struct SettingsView: View {
 
     // MARK: - Tracking & Sync Section
 
+    private var iCloudSyncStatus: AppDelegate.ICloudSyncStatus {
+        AppDelegate.iCloudSyncStatus(
+            preference: iCloudSyncEnabled,
+            syncsThisLaunch: AppDelegate.storeSyncsWithCloudThisLaunch,
+            lastSyncedAt: lastSuccessfulCloudSyncAt > 0
+                ? Date(timeIntervalSinceReferenceDate: lastSuccessfulCloudSyncAt) : nil)
+    }
+
+    @ViewBuilder
+    private var iCloudSyncStatusRow: some View {
+        switch iCloudSyncStatus {
+        case .off:
+            EmptyView()
+        case .startsNextLaunch:
+            iCloudSyncStatusText(String(
+                localized: "settings.icloud.status.starts-next-launch",
+                defaultValue: "iCloud Sync starts after you close Travel Log and open it again.",
+                comment: "Settings note under the iCloud Sync toggle when sync is on but this launch opened without iCloud."))
+        case .stopsNextLaunch:
+            iCloudSyncStatusText(String(
+                localized: "settings.icloud.status.stops-next-launch",
+                defaultValue: "iCloud Sync stops after you close Travel Log and open it again.",
+                comment: "Settings note under the iCloud Sync toggle when sync is off but this launch still syncs."))
+        case .waitingForFirstSync:
+            iCloudSyncStatusText(String(
+                localized: "settings.icloud.status.waiting",
+                defaultValue: "Waiting for the first sync.",
+                comment: "Settings note under the iCloud Sync toggle before any sync has completed."))
+        case .lastSynced(let date):
+            TimelineView(.everyMinute) { context in
+                iCloudSyncStatusText(String(
+                    localized: "settings.icloud.status.last-synced",
+                    defaultValue: "Last synced \(Self.lastSyncedPhrase(date, now: context.date))",
+                    comment: "Settings note under the iCloud Sync toggle; the argument is a relative time such as \"5 minutes ago\"."))
+            }
+        }
+    }
+
+    /// A relative time that never reads as the future when clocks disagree.
+    private static func lastSyncedPhrase(_ date: Date, now: Date) -> String {
+        min(date, now).formatted(.relative(presentation: .named, unitsStyle: .wide))
+    }
+
+    private func iCloudSyncStatusText(_ text: String) -> some View {
+        Text(text)
+            .font(.caption)
+            .foregroundStyle(.secondary)
+    }
+
     @ViewBuilder
     private var trackingAndSyncSection: some View {
         Section {
@@ -179,6 +230,8 @@ struct SettingsView: View {
                 SettingsTileLabel("iCloud Sync", systemImage: "icloud", meaning: .record)
             }
             .tint(.green)
+
+            iCloudSyncStatusRow
 
             if !lastCloudKitError.isEmpty {
                 VStack(alignment: .leading, spacing: 4) {

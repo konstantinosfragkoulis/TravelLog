@@ -114,19 +114,91 @@ struct RemoteSyncWidgetReloadTests {
             succeeded: true, iCloudEnabled: false))
     }
 
-    @Test("only completed failed CloudKit imports and exports are recorded")
-    func failedSyncEventGate() {
+    @Test("only completed CloudKit imports and exports change the sync diagnostic; deferrals do not")
+    func syncDiagnosticGate() {
         let finished = Date(timeIntervalSinceReferenceDate: 100)
-        #expect(AppDelegate.shouldRecordCloudKitSyncFailure(
-            eventType: .import, endDate: finished, succeeded: false))
-        #expect(AppDelegate.shouldRecordCloudKitSyncFailure(
-            eventType: .export, endDate: finished, succeeded: false))
-        #expect(!AppDelegate.shouldRecordCloudKitSyncFailure(
-            eventType: .setup, endDate: finished, succeeded: false))
-        #expect(!AppDelegate.shouldRecordCloudKitSyncFailure(
-            eventType: .import, endDate: nil, succeeded: false))
-        #expect(!AppDelegate.shouldRecordCloudKitSyncFailure(
-            eventType: .export, endDate: finished, succeeded: true))
+        let failure = NSError(domain: "CKErrorDomain", code: 4)
+        let deferral = NSError(
+            domain: NSCocoaErrorDomain, code: AppDelegate.cloudKitRequestDeferredErrorCode)
+        func change(_ type: NSPersistentCloudKitContainer.EventType, _ end: Date?,
+                    _ succeeded: Bool, _ error: Error?) -> AppDelegate.CloudKitSyncDiagnosticChange {
+            AppDelegate.cloudKitSyncDiagnosticChange(
+                eventType: type, endDate: end, succeeded: succeeded, error: error)
+        }
+        #expect(change(.import, finished, false, failure) == .failed)
+        #expect(change(.export, finished, false, nil) == .failed)
+        #expect(change(.setup, finished, false, failure) == .none)
+        #expect(change(.import, nil, false, failure) == .none)
+        #expect(change(.export, finished, true, nil) == .succeeded)
+        #expect(change(.import, finished, false, deferral) == .none)
+        #expect(change(.export, finished, false, deferral) == .none)
+    }
+
+    @Test("a later success clears only the failure its own operation recorded")
+    func syncDiagnosticClearsOnSameOperationSuccess() {
+        let suite = "SyncDiagnostic-\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let finished = Date(timeIntervalSinceReferenceDate: 100)
+        let failure = NSError(domain: "CKErrorDomain", code: 4)
+        let deferral = NSError(
+            domain: NSCocoaErrorDomain, code: AppDelegate.cloudKitRequestDeferredErrorCode)
+        func apply(_ type: NSPersistentCloudKitContainer.EventType, _ succeeded: Bool, _ error: Error?) {
+            AppDelegate.applyCloudKitSyncDiagnostic(
+                eventType: type, endDate: finished, succeeded: succeeded,
+                error: error, defaults: defaults)
+        }
+        var message: String? { defaults.string(forKey: AppDelegate.lastCloudKitErrorKey) }
+
+        apply(.import, false, deferral)
+        #expect(message == nil)
+
+        apply(.import, false, failure)
+        #expect(message?.isEmpty == false)
+        apply(.export, true, nil)
+        #expect(message?.isEmpty == false, "an export success says nothing about imports")
+        apply(.import, false, deferral)
+        #expect(message?.isEmpty == false, "a deferral neither records nor clears")
+        apply(.import, true, nil)
+        #expect(message == nil)
+        #expect(defaults.string(forKey: AppDelegate.lastCloudKitErrorEventTypeKey) == nil)
+
+        // A setup failure carries no operation tag, so no event clears it.
+        defaults.set("setup failed", forKey: AppDelegate.lastCloudKitErrorKey)
+        apply(.import, true, nil)
+        apply(.export, true, nil)
+        #expect(message == "setup failed")
+    }
+
+    @Test("Settings says when sync waits for a relaunch, then when it last synced")
+    func iCloudSyncStatus() {
+        let synced = Date(timeIntervalSinceReferenceDate: 100)
+        func status(_ preference: Bool, _ syncs: Bool, _ last: Date?) -> AppDelegate.ICloudSyncStatus {
+            AppDelegate.iCloudSyncStatus(preference: preference, syncsThisLaunch: syncs, lastSyncedAt: last)
+        }
+        #expect(status(false, false, synced) == .off)
+        #expect(status(true, false, synced) == .startsNextLaunch)
+        #expect(status(false, true, synced) == .stopsNextLaunch)
+        #expect(status(true, true, nil) == .waitingForFirstSync)
+        #expect(status(true, true, synced) == .lastSynced(synced))
+    }
+
+    @Test("a successful import or export stamps the last sync; a failure or deferral does not")
+    func lastSyncStamp() {
+        let suite = "SyncStamp-\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let finished = Date(timeIntervalSinceReferenceDate: 200)
+        func apply(_ type: NSPersistentCloudKitContainer.EventType, _ succeeded: Bool) {
+            AppDelegate.applyCloudKitSyncDiagnostic(
+                eventType: type, endDate: finished, succeeded: succeeded,
+                error: succeeded ? nil : NSError(domain: "CKErrorDomain", code: 4), defaults: defaults)
+        }
+        apply(.import, false)
+        #expect(defaults.object(forKey: AppDelegate.lastSuccessfulCloudSyncAtKey) == nil)
+        apply(.export, true)
+        #expect(defaults.double(forKey: AppDelegate.lastSuccessfulCloudSyncAtKey)
+            == finished.timeIntervalSinceReferenceDate)
     }
 
     @Test("failed CloudKit event diagnostics include the operation, timestamp, and error")

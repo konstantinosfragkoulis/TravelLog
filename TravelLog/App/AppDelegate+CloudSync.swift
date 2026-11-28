@@ -392,15 +392,126 @@ extension AppDelegate {
         iCloudEnabled && eventType == .import && endDate != nil && succeeded
     }
 
-    /// A completed failed import/export is an asynchronous sync failure worth
-    /// surfacing. Setup failures are handled by container construction above;
-    /// an event with no end date is still in progress, not a failure result.
-    nonisolated static func shouldRecordCloudKitSyncFailure(
+    /// Core Data's code for an import or export the system deferred ("The
+    /// request was aborted because it was deferred by the system"). The
+    /// mirroring delegate reschedules the work itself, usually within
+    /// seconds, so it is scheduling, not a sync failure. Not in the public
+    /// `CoreDataErrors.h`.
+    nonisolated static let cloudKitRequestDeferredErrorCode = 134419
+
+    /// Which import or export last wrote the Settings diagnostic. Absent when
+    /// the diagnostic is a setup failure or there is none, so only a later
+    /// success of the same operation clears it.
+    nonisolated static let lastCloudKitErrorEventTypeKey = "lastCloudKitErrorEventType_v1"
+
+    /// End of the last successful CloudKit import or export, as seconds since
+    /// the reference date, for the Settings sync status. Device-local.
+    nonisolated static let lastSuccessfulCloudSyncAtKey = "lastSuccessfulCloudSyncAt_v1"
+
+    /// What a CloudKit event means for the Settings sync diagnostic.
+    nonisolated enum CloudKitSyncDiagnosticChange: Equatable, Sendable {
+        /// Nothing to record: still running, a setup event, or a deferral.
+        case none
+        /// A completed import or export failed.
+        case failed
+        /// A completed import or export succeeded, so an earlier failure of
+        /// the same operation no longer describes the sync.
+        case succeeded
+    }
+
+    /// What Settings says about iCloud Sync under its toggle. The toggle shows
+    /// the preference; the container's CloudKit mode is fixed for the process,
+    /// so a preference that differs from it waits for the next launch.
+    nonisolated enum ICloudSyncStatus: Equatable, Sendable {
+        case off
+        case startsNextLaunch
+        case stopsNextLaunch
+        case waitingForFirstSync
+        case lastSynced(Date)
+    }
+
+    nonisolated static func iCloudSyncStatus(
+        preference: Bool, syncsThisLaunch: Bool, lastSyncedAt: Date?
+    ) -> ICloudSyncStatus {
+        switch (preference, syncsThisLaunch) {
+        case (false, false): .off
+        case (true, false): .startsNextLaunch
+        case (false, true): .stopsNextLaunch
+        case (true, true): lastSyncedAt.map(ICloudSyncStatus.lastSynced) ?? .waitingForFirstSync
+        }
+    }
+
+    /// Setup failures are handled by container construction; an event with no
+    /// end date is still in progress. A deferral is rescheduled by Core Data,
+    /// so it neither records a failure nor clears one.
+    nonisolated static func cloudKitSyncDiagnosticChange(
         eventType: NSPersistentCloudKitContainer.EventType,
         endDate: Date?,
-        succeeded: Bool
-    ) -> Bool {
-        !succeeded && endDate != nil && (eventType == .import || eventType == .export)
+        succeeded: Bool,
+        error: Error?
+    ) -> CloudKitSyncDiagnosticChange {
+        guard endDate != nil, eventType == .import || eventType == .export else { return .none }
+        if succeeded { return .succeeded }
+        if let error = error as NSError?, error.domain == NSCocoaErrorDomain,
+           error.code == cloudKitRequestDeferredErrorCode {
+            return .none
+        }
+        return .failed
+    }
+
+    /// The stored tag for an import or export; nil for any other event.
+    nonisolated static func cloudKitErrorEventTag(
+        _ eventType: NSPersistentCloudKitContainer.EventType
+    ) -> String? {
+        switch eventType {
+        case .import: "import"
+        case .export: "export"
+        default: nil
+        }
+    }
+
+    /// Records the Settings sync status for one CloudKit event: a success
+    /// stamps the last sync and clears only a failure the same operation
+    /// recorded (a setup failure, or the other operation's failure, still
+    /// stands); a failure records its diagnostic.
+    nonisolated static func applyCloudKitSyncDiagnostic(
+        _ event: NSPersistentCloudKitContainer.Event,
+        defaults: UserDefaults = .standard
+    ) {
+        applyCloudKitSyncDiagnostic(
+            eventType: event.type, endDate: event.endDate,
+            succeeded: event.succeeded, error: event.error, defaults: defaults)
+    }
+
+    nonisolated static func applyCloudKitSyncDiagnostic(
+        eventType: NSPersistentCloudKitContainer.EventType,
+        endDate: Date?,
+        succeeded: Bool,
+        error: Error?,
+        defaults: UserDefaults = .standard
+    ) {
+        guard let tag = cloudKitErrorEventTag(eventType), let endDate else { return }
+        switch cloudKitSyncDiagnosticChange(
+            eventType: eventType, endDate: endDate, succeeded: succeeded, error: error) {
+        case .none:
+            return
+        case .succeeded:
+            defaults.set(endDate.timeIntervalSinceReferenceDate, forKey: lastSuccessfulCloudSyncAtKey)
+            guard defaults.string(forKey: lastCloudKitErrorEventTypeKey) == tag else { return }
+            defaults.removeObject(forKey: lastCloudKitErrorKey)
+            defaults.removeObject(forKey: lastCloudKitErrorEventTypeKey)
+        case .failed:
+            let errorDescription = error.map { String(describing: $0) } ?? String(
+                localized: "settings.icloud.sync-error.unknown-detail",
+                defaultValue: "CloudKit did not provide error details.",
+                comment: "Fallback detail when a failed asynchronous CloudKit event has no underlying error."
+            )
+            guard let message = cloudKitSyncFailureDescription(
+                eventType: eventType, errorDescription: errorDescription, timestamp: endDate)
+            else { return }
+            defaults.set(message, forKey: lastCloudKitErrorKey)
+            defaults.set(tag, forKey: lastCloudKitErrorEventTypeKey)
+        }
     }
 
     /// Localized diagnostic persisted in the same Settings surface as setup
@@ -458,14 +569,12 @@ extension AppDelegate {
     /// or not. In memory only, like the flag.
     nonisolated static let lastCloudImportStartedAt = OSAllocatedUnfairLock<Date?>(initialState: nil)
 
-    /// Whether this process's store syncs with CloudKit. Fixed once the
-    /// container has opened (a failed CloudKit open clears the preference
-    /// first), unlike the preference, which Settings changes for the next
-    /// launch. `didFinishLaunching` reads it before any screen can.
+    /// Whether this process's store syncs with CloudKit: the container opened
+    /// with CloudKit. Fixed for the process, unlike the preference, which
+    /// onboarding and Settings change for the next launch.
     nonisolated static let storeSyncsWithCloudThisLaunch: Bool = {
         _ = modelContainer
-        return containerMode.isPersistent
-            && UserDefaults.standard.bool(forKey: iCloudSyncEnabledKey)
+        return containerOpenedWithCloudKit.withLock { $0 }
     }()
 
     /// The sync mode the last persistent launch ran with.

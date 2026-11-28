@@ -69,6 +69,11 @@ extension AppDelegate {
         containerModeStorage.withLock { $0 = mode }
     }
 
+    /// Set only by the branch that opened the store with CloudKit, so the
+    /// launch's sync mode never depends on a later read of the preference,
+    /// which onboarding or Settings may change after the container opened.
+    nonisolated static let containerOpenedWithCloudKit = OSAllocatedUnfairLock(initialState: false)
+
     /// The shared ModelContainer, initialized once and shared with the SwiftUI environment.
     ///
     /// Uses `TravelLogMigrationPlan` to handle schema evolution across app updates.
@@ -191,13 +196,16 @@ extension AppDelegate {
                     configurations: [cloudConfig]
                 )
                 UserDefaults.standard.removeObject(forKey: lastCloudKitErrorKey)
+                UserDefaults.standard.removeObject(forKey: lastCloudKitErrorEventTypeKey)
                 recordContainerMode(.persisted)
+                containerOpenedWithCloudKit.withLock { $0 = true }
                 return openedPersistent(container)
             } catch {
                 let errorDetail = String(describing: error)
                 logger.error("CloudKit ModelContainer failed: \(errorDetail). Disabling iCloud sync and falling back to local-only.")
                 UserDefaults.standard.set(false, forKey: iCloudSyncEnabledKey)
                 UserDefaults.standard.set(errorDetail, forKey: lastCloudKitErrorKey)
+                UserDefaults.standard.removeObject(forKey: lastCloudKitErrorEventTypeKey)
                 persistentMode = .localFallback(errorDescription: errorDetail)
             }
         }
