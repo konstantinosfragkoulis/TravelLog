@@ -2,12 +2,12 @@
 //  GeocodeResolverIslandFallbackTests.swift
 //  TravelLogTests
 //
-//  `GeocodeResolver.resolve` names an island in two steps: the centroid's
-//  own polygon, else the island the nearest GeoNames town sits on. Port
-//  stays motivate the second step: a harbour centroid can drift seaward of
-//  any island polygon, and the stay would then read as a second
-//  destination beside its own island. Real coordinates against the
-//  shipped bundle; mainland ports beside islands are the controls.
+//  `GeocodeResolver.resolve` names an island by the centroid's own polygon,
+//  else the nearest GeoNames town's, else an outline just off the centroid
+//  with other land clearly farther (`offshoreIslandReachKm`). A harbour
+//  centroid can drift seaward of every island polygon, and the stay would then
+//  read as a second destination beside its own island. Real coordinates
+//  against the shipped bundle; mainland ports beside islands are the controls.
 //
 
 import Testing
@@ -56,5 +56,37 @@ struct GeocodeResolverIslandFallbackTests {
         let poros = try #require(await GeocodeResolver.shared.resolve(
             latitude: 37.4990, longitude: 23.4560))
         #expect(poros.islandName == "Poros")
+    }
+
+    @Test("a harbour town whose point lies just off its island's outline is on the island")
+    func harbourJustOffTheOutlineIsOnTheIsland() async throws {
+        // GeoNames puts Argostoli and Ketchikan 80 and 190 m seaward
+        // of the outlines of their islands. Each town is its own nearest
+        // town, so the town step finds no island for them.
+        let harbours: [(lat: Double, lon: Double, island: String)] = [
+            (38.1811, 20.4890, "Cephalonia"),
+            (55.3418, -131.6476, "Revillagigedo Island"),
+        ]
+        for harbour in harbours {
+            #expect(await GeocodeResolver.shared.islandHits(latitude: harbour.lat, longitude: harbour.lon).isEmpty,
+                    "the point must lie off every outline for this test to mean anything")
+            let result = try #require(await GeocodeResolver.shared.resolve(
+                latitude: harbour.lat, longitude: harbour.lon))
+            #expect(result.islandName == harbour.island)
+            #expect(result.demotedIslandName == nil)
+        }
+    }
+
+    @Test("water nearer other land than an islet, and a city beside a river island, stay off the island")
+    func otherLandKeepsNearbyPointsOffTheIsland() async throws {
+        // In Queen Charlotte Sound, 130 m from Blumine Island and not three
+        // times as far from other land. No town is near.
+        let channel = try #require(await GeocodeResolver.shared.resolve(latitude: -41.1913, longitude: 174.2200))
+        #expect(channel.islandName == nil)
+        #expect(channel.isoCountryCode == "NZ")
+        // Metz's centre, about 240 m from the Île du Saulcy in the Moselle.
+        let metz = try #require(await GeocodeResolver.shared.resolve(latitude: 49.1191, longitude: 6.1727))
+        #expect(metz.islandName == nil)
+        #expect(metz.localityName == "Metz")
     }
 }

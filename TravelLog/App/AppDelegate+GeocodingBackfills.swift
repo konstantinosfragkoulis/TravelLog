@@ -302,7 +302,12 @@ extension AppDelegate {
     /// the province, metro, locality and neighbourhood of the old one, and changed stays retitle
     /// their trips' generated titles. It also carries `_v14`'s renames, so a device that latched
     /// a development build's `_v14` runs once more.
-    nonisolated static let offlineGeocoderBackfillCompletedKey = "offlineGeocoderBackfillCompleted_v15"
+    /// `_v16`: a locality must lie in the stay's own country (a stay across a border river from the
+    /// only nearby town took that town's name, and keeps none now unless MapKit names one), and a
+    /// stay just off an island's shore, such as at a ferry quay, is on that island
+    /// (`GeocodeResolver.offshoreIslandReachKm`), so its trip is titled by the island rather than
+    /// by the island and the port. Every row is re-resolved once and changed stays retitle.
+    nonisolated static let offlineGeocoderBackfillCompletedKey = "offlineGeocoderBackfillCompleted_v16"
 
     /// Re-geocode existing Stay, LocationPing, and HexVisit rows without a CloudKit schema change.
     /// Save bounded chunks and yield between them; latch completion once per device.
@@ -676,7 +681,7 @@ extension AppDelegate {
                         // country drops the old country's town.
                         if r.bestLocalityName != nil {
                             changed = hex.setIfChanged(\.locality, r.localityForStorage) || changed
-                        } else if r.isStaleLandmassLocality(hex.locality) || r.movesCountry(from: hex.isoCountryCode) {
+                        } else if r.isStaleLocality(hex.locality) || r.movesCountry(from: hex.isoCountryCode) {
                             changed = hex.setIfChanged(\.locality, nil) || changed  // `_v9`, see `StayPlaceFields`
                         }
                         // Coalesce instead of wipe — see Stay block above for
@@ -1032,6 +1037,7 @@ nonisolated struct StayPlaceFields: Equatable {
     /// These fields after `result`. A missing answer keeps the stored value (an island-only
     /// hit can omit the country; centroid drift can miss a polygon), except where the result
     /// says it is gone: a demoted landmass clears its island and the locality named after it,
+    /// a town across the border clears the locality named after it (`Result.isStaleLocality`),
     /// a confirmed absent metro clears the metro, and a stay the result puts in another
     /// country drops the old country's province, metro, locality and neighbourhood.
     func resolved(by result: GeocodeResolver.Result) -> StayPlaceFields {
@@ -1041,7 +1047,7 @@ nonisolated struct StayPlaceFields: Equatable {
         // test preserves clear-vs-keep semantics (guard fired → clear; no candidate → keep).
         if result.bestLocalityName != nil {
             fields.locality = result.localityForStorage
-        } else if result.isStaleLandmassLocality(locality) || movesCountry {
+        } else if result.isStaleLocality(locality) || movesCountry {
             fields.locality = nil
         }
         fields.administrativeArea = movesCountry

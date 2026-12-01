@@ -117,8 +117,8 @@ LICENCE = (
 # receive the same bindings. A rule's count must equal the statement's highest
 # `?N` (checked before trimming), so a parameter added in GeocodeResolver.swift
 # stops the run until its binding is added here.
-POINT, FUA_NEAR, CITY_WIN, NBHD_WIN, ADMIN_CODE, CITY_NAME, CITY_HOMONYMS, ADMIN1_NAMES = range(8)
-COORDINATE_MODES = (POINT, FUA_NEAR, CITY_WIN, NBHD_WIN)
+POINT, FUA_NEAR, CITY_WIN, NBHD_WIN, ADMIN_CODE, CITY_NAME, CITY_HOMONYMS, ADMIN1_NAMES, BOX_WIN = range(9)
+COORDINATE_MODES = (POINT, FUA_NEAR, CITY_WIN, NBHD_WIN, BOX_WIN)
 STATEMENT_BINDINGS = {
     "stmtCountry": (POINT, 2),
     "stmtAdmin1": (POINT, 2),
@@ -132,6 +132,8 @@ STATEMENT_BINDINGS = {
     "stmtCityByName": (CITY_NAME, 4),
     "stmtCityHomonyms": (CITY_HOMONYMS, 3),
     "stmtAdmin1ByName": (ADMIN1_NAMES, 0),
+    "stmtIslandWindow": (BOX_WIN, 4),
+    "stmtAdmin1Window": (BOX_WIN, 4),
 }
 
 
@@ -187,6 +189,9 @@ def coordinate_params(mode: int, lat: float, lon: float, iso: str) -> tuple:
         return (lat, lon - 0.05 / scale, lon + 0.05 / scale)
     if mode == NBHD_WIN:
         return (lat, lon - 0.01 / scale, lon + 0.01 / scale)
+    if mode == BOX_WIN:
+        # The offshore-island step's windows: ?1/?2 latitude, ?3/?4 longitude bounds.
+        return (lat - 0.01, lat + 0.01, lon - 0.01 / scale, lon + 0.01 / scale)
     raise ValueError(f"not a coordinate binding mode: {mode}")
 
 

@@ -90,6 +90,11 @@ actor GeocodeResolver {
         /// here" (clear a stored one, such as a part across the border)
         /// from "no answer" (keep it). False whenever `metroName` is set.
         var metroConfirmedAbsent: Bool = false
+        /// The nearest town to the point when no town of the point's country
+        /// is near and that one lies across the border. Never a display name:
+        /// a stay is not named after it. Like `demotedIslandName` it lets a
+        /// re-resolving pass clear a locality an older build took from it.
+        var foreignLocalityName: String? = nil
 
         /// Best available human-facing place name for `Stay.locality` /
         /// `LocationPing.locality` / `HexVisit.locality`. Falls back from
@@ -106,10 +111,13 @@ actor GeocodeResolver {
             return candidate
         }
 
-        /// Exact-match stale landmass localities for clearing; real town names must remain untouched.
-        func isStaleLandmassLocality(_ current: String?) -> Bool {
-            guard bestLocalityName == nil, let demotedIslandName, let current else { return false }
-            return current == demotedIslandName
+        /// Whether a stored locality is one this result says is wrong for the
+        /// point, when it has none of its own to replace it with: the name of
+        /// the demoted landmass under it, or of the town across the border.
+        /// Exact matches only; real town names must remain untouched.
+        func isStaleLocality(_ current: String?) -> Bool {
+            guard bestLocalityName == nil, let current else { return false }
+            return current == demotedIslandName || current == foreignLocalityName
         }
 
         /// Whether this result puts a row stored in `storedIsoCountryCode` in
@@ -153,6 +161,8 @@ actor GeocodeResolver {
     private var stmtCity: OpaquePointer?
     private var stmtAdmin1Name: OpaquePointer?
     private var stmtIsland: OpaquePointer?
+    private var stmtIslandWindow: OpaquePointer?
+    private var stmtAdmin1Window: OpaquePointer?
     private var stmtNeighborhood: OpaquePointer?
     private var stmtCityByName: OpaquePointer?
     private var stmtCityHomonyms: OpaquePointer?
@@ -379,6 +389,8 @@ actor GeocodeResolver {
         sqlite3_finalize(stmtCity)
         sqlite3_finalize(stmtAdmin1Name)
         sqlite3_finalize(stmtIsland)
+        sqlite3_finalize(stmtIslandWindow)
+        sqlite3_finalize(stmtAdmin1Window)
         sqlite3_finalize(stmtNeighborhood)
         sqlite3_finalize(stmtCityByName)
         sqlite3_finalize(stmtCityHomonyms)
@@ -391,6 +403,8 @@ actor GeocodeResolver {
         stmtCity = nil
         stmtAdmin1Name = nil
         stmtIsland = nil
+        stmtIslandWindow = nil
+        stmtAdmin1Window = nil
         stmtNeighborhood = nil
         stmtCityByName = nil
         stmtCityHomonyms = nil
@@ -421,6 +435,17 @@ actor GeocodeResolver {
             JOIN admin1 ON admin1.id = admin1_rtree.id
             WHERE admin1_rtree.min_lat <= ?1 AND admin1_rtree.max_lat >= ?1
               AND admin1_rtree.min_lon <= ?2 AND admin1_rtree.max_lon >= ?2
+            ORDER BY admin1.id
+            """)
+
+        // Admin-1 polygons whose box overlaps a window (?1/?2 latitude,
+        // ?3/?4 longitude bounds): the land near an offshore point.
+        prepare(&stmtAdmin1Window, sql: """
+            SELECT admin1.id, admin1.wkb
+            FROM admin1_rtree
+            JOIN admin1 ON admin1.id = admin1_rtree.id
+            WHERE admin1_rtree.min_lat <= ?2 AND admin1_rtree.max_lat >= ?1
+              AND admin1_rtree.min_lon <= ?4 AND admin1_rtree.max_lon >= ?3
             ORDER BY admin1.id
             """)
 
@@ -517,6 +542,15 @@ actor GeocodeResolver {
                 JOIN island ON island.osm_id = island_rtree.osm_id
                 WHERE island_rtree.min_lat <= ?1 AND island_rtree.max_lat >= ?1
                   AND island_rtree.min_lon <= ?2 AND island_rtree.max_lon >= ?2
+                ORDER BY island.osm_id
+                """)
+            // Islands whose box overlaps a window, bound as `stmtAdmin1Window`.
+            prepare(&stmtIslandWindow, sql: """
+                SELECT island.osm_id, island.name, island.name_en, island.wkb
+                FROM island_rtree
+                JOIN island ON island.osm_id = island_rtree.osm_id
+                WHERE island_rtree.min_lat <= ?2 AND island_rtree.max_lat >= ?1
+                  AND island_rtree.min_lon <= ?4 AND island_rtree.max_lon >= ?3
                 ORDER BY island.osm_id
                 """)
         }
@@ -695,9 +729,10 @@ actor GeocodeResolver {
             }
         }
 
-        // 3. City (locality): the nearest within the 5 km box, of the country when it is known.
+        // 3. City (locality): the nearest within the 5 km box, in the country when it is known.
         let knownIso = layerIso ?? admin?.iso
-        let cityHit = nearestCity(latitude: latitude, longitude: longitude, preferring: knownIso)
+        let nearby = nearestCity(latitude: latitude, longitude: longitude, in: knownIso)
+        let cityHit = nearby.city
         let countryIso = knownIso ?? cityHit.map { storedCountryCode(ofCity: $0.iso) }
 
         // The province: the admin-1 polygon's when it agrees on the country.
@@ -751,12 +786,18 @@ actor GeocodeResolver {
         // a centroid on a demoted landmass must not adopt a small island
         // across the water just because its nearest town is there (a Kyle
         // of Lochalsh stay is not on Skye).
+        // A centroid still on no island, with no town near or a mainland
+        // one, can be in a harbour just off its island's shore
+        // (`offshoreIslandName`).
         var hits = islandHits(latitude: latitude, longitude: longitude)
         if hits.isEmpty, let city = cityHit {
             hits = islandHits(latitude: city.latitude, longitude: city.longitude)
         }
-        let islandName = hits.first(where: { $0.areaKm2 < Self.islandAreaCapKm2 })?.name
+        var islandName = hits.first(where: { $0.areaKm2 < Self.islandAreaCapKm2 })?.name
         let demotedIslandName = islandName == nil ? hits.last?.name : nil
+        if hits.isEmpty {
+            islandName = offshoreIslandName(latitude: latitude, longitude: longitude)
+        }
 
         // 8. Neighborhood nearest-within-1km.
         var subLocality: String? = nil
@@ -791,7 +832,8 @@ actor GeocodeResolver {
             subLocalityName: subLocality?.toLatinAscii,
             islandName: islandName?.toLatinAscii,
             demotedIslandName: demotedIslandName?.toLatinAscii,
-            metroConfirmedAbsent: metroName == nil && effectiveIso != nil && metroLookedUp
+            metroConfirmedAbsent: metroName == nil && effectiveIso != nil && metroLookedUp,
+            foreignLocalityName: nearby.foreignName?.toLatinAscii
         )
     }
 
@@ -805,6 +847,11 @@ actor GeocodeResolver {
         if let resolve = TestHook.resolve { return resolve(latitude, longitude)?.isoCountryCode }
         #endif
         guard openIfNeeded() else { return nil }
+        return polygonCountryCode(latitude: latitude, longitude: longitude)
+    }
+
+    /// `countryCode` on an open database.
+    private func polygonCountryCode(latitude: Double, longitude: Double) -> String? {
         if let iso = countryLayerCode(latitude: latitude, longitude: longitude) { return iso }
         for cand in pipCandidatesAdmin1(latitude: latitude, longitude: longitude) {
             if let poly = cand.cached ?? polygon(.init(layer: .admin1, id: cand.id), wkb: cand.wkb),
@@ -1023,18 +1070,23 @@ actor GeocodeResolver {
         let longitude: Double
     }
 
-    /// Nearest city within ~5 km, preferring one whose stays store `iso`:
-    /// near a border the nearest town can be across it. With no city of that
-    /// country in the box (or no country known) the nearest of any country,
-    /// as where GeoNames files a place under another code than its stays
-    /// store. Returns nil if none.
-    private func nearestCity(latitude: Double, longitude: Double, preferring country: String?) -> CityHit? {
-        guard let stmt = stmtCity else { return nil }
+    /// The locality of a point in `country`: the nearest city within ~5 km
+    /// whose stays store that country, else the nearest whose own point the
+    /// country layer (or admin-1 polygon) puts in it, as for a town GeoNames
+    /// files under another code (a Western Sahara town is EH, its stays MA).
+    /// Near a border the nearest town can be across it, and a stay is never
+    /// named after it: with no city of the country in the box there is none,
+    /// and `foreignName` is the nearest town, across the border. With no
+    /// country known, the nearest city of any.
+    private func nearestCity(
+        latitude: Double, longitude: Double, in country: String?
+    ) -> (city: CityHit?, foreignName: String?) {
+        guard let stmt = stmtCity else { return (nil, nil) }
         defer { sqlite3_reset(stmt) }
 
         // Query each segment of the latitude-scaled window so polar and dateline candidates remain reachable.
         let halfWidth = GeoMath.longitudeWindowHalfWidth(equatorDegrees: 0.05, atLatitude: latitude)
-        var best: (hit: CityHit, distSq: Double)? = nil
+        var candidates: [(hit: CityHit, distSq: Double)] = []
         var bestInCountry: (hit: CityHit, distSq: Double)? = nil
         for segment in GeoMath.longitudeSegments(center: longitude, halfWidth: halfWidth) {
             sqlite3_reset(stmt)
@@ -1054,16 +1106,26 @@ actor GeocodeResolver {
                 let dSq = dy * dy + dx * dx
                 let hit = CityHit(name: name, iso: iso, adminCode: adminCode,
                                   latitude: cyLat, longitude: cyLon)
-                if best == nil || dSq < best!.distSq {
-                    best = (hit: hit, distSq: dSq)
-                }
+                candidates.append((hit: hit, distSq: dSq))
                 if let country, storedCountryCode(ofCity: hit.iso) == country,
                    bestInCountry == nil || dSq < bestInCountry!.distSq {
                     bestInCountry = (hit: hit, distSq: dSq)
                 }
             }
         }
-        return (bestInCountry ?? best)?.hit
+        // Stable on ties: the first row read wins, as the nearest always has.
+        let byDistance = candidates.enumerated()
+            .sorted { ($0.element.distSq, $0.offset) < ($1.element.distSq, $1.offset) }
+            .map(\.element.hit)
+        guard let country else { return (byDistance.first, nil) }
+        if let bestInCountry { return (bestInCountry.hit, nil) }
+        // The other codes' cities, nearest first, by where their points lie.
+        if let located = byDistance.first(where: {
+            polygonCountryCode(latitude: $0.latitude, longitude: $0.longitude) == country
+        }) {
+            return (located, nil)
+        }
+        return (nil, byDistance.first?.name)
     }
 
     private func adminNameLookup(iso: String, code: String) -> String? {
@@ -1142,6 +1204,122 @@ actor GeocodeResolver {
             hits.append(IslandHit(name: cand.displayName, areaKm2: area))
         }
         return hits.sorted { $0.areaKm2 > $1.areaKm2 }
+    }
+
+    // MARK: - Offshore islands
+
+    /// How far off an island's outline a point can lie and still be on the
+    /// island: a stay in a harbour or at a ferry quay sits just seaward of
+    /// the OpenStreetMap coastline.
+    static let offshoreIslandReachKm = 0.25
+
+    /// How many times farther than the island any other land must be.
+    /// The admin-1 outlines that stand for other land are coarse, so a point
+    /// about as near the mainland as the island stays off the island.
+    static let offshoreIslandLandMargin = 3.0
+
+    /// Islands whose outlines lie within this of the nearest share its
+    /// shore, as an islet drawn inside a larger island's outline does.
+    private static let offshoreIslandShoreToleranceKm = 0.01
+
+    /// The island a point in no island polygon is on because it lies just
+    /// off that island's shore (`offshoreIslandReachKm`): the island of the
+    /// nearest outline, the largest under `islandAreaCapKm2` among those
+    /// sharing that shore, as for a point inside them. Nil when no outline
+    /// is that near, when only a landmass's is, or when other land is not
+    /// clearly farther (`otherLandIsNearer`): a mainland quay beside an
+    /// islet stays on the mainland, and a point in a river beside a city
+    /// island stays in the city.
+    private func offshoreIslandName(latitude: Double, longitude: Double) -> String? {
+        guard hasIslandTable, let stmt = stmtIslandWindow else { return nil }
+        defer { sqlite3_reset(stmt) }
+        let reach = Self.offshoreIslandReachKm
+        var near: [(name: String, distance: Double, area: Double, polygon: WKBPolygon)] = []
+        forEachRow(of: stmt, within: reach, ofLatitude: latitude, longitude: longitude) { stmt in
+            let osmID = sqlite3_column_int64(stmt, 0)
+            let key = PolygonKey(layer: .island, id: osmID)
+            guard let poly = polygonCache[key] ?? polygon(key, wkb: blobColumn(stmt, 3)) else { return }
+            let distance = poly.edgeDistanceKm(lon: longitude, lat: latitude)
+            guard distance <= reach else { return }
+            let area = islandAreaCache[osmID] ?? poly.areaKm2
+            islandAreaCache[osmID] = area
+            // `IslandCandidate.displayName`: `name_en`, else the local name.
+            let nameEn = stringColumn(stmt, 2)
+            let name = nameEn?.isEmpty == false ? nameEn! : stringColumn(stmt, 1) ?? ""
+            near.append((name, distance, area, poly))
+        }
+        guard let nearest = near.map(\.distance).min() else { return nil }
+        let island = near
+            .filter { $0.distance <= nearest + Self.offshoreIslandShoreToleranceKm }
+            .sorted { $0.area > $1.area }
+            .first { $0.area < Self.islandAreaCapKm2 }
+        guard let island,
+              !otherLandIsNearer(latitude: latitude, longitude: longitude, than: island.distance,
+                                 island: island.polygon, islandAreaKm2: island.area) else { return nil }
+        return island.name
+    }
+
+    /// Whether land other than `island` holds the point or lies within
+    /// `offshoreIslandLandMargin` times `islandDistanceKm` of it. Land is
+    /// the admin-1 layer, whose outlines cover islands too: a part of an
+    /// admin-1 polygon is the island itself, not other land, when it lies
+    /// within about 2 km of the island's box and is not much larger than it.
+    private func otherLandIsNearer(
+        latitude: Double, longitude: Double, than islandDistanceKm: Double,
+        island: WKBPolygon, islandAreaKm2: Double
+    ) -> Bool {
+        guard let stmt = stmtAdmin1Window else { return false }
+        defer { sqlite3_reset(stmt) }
+        // The island's box, in the point's longitude frame.
+        let slack = 0.02
+        var box = (minX: Double.infinity, maxX: -Double.infinity, minY: Double.infinity, maxY: -Double.infinity)
+        for bounds in island.ringBounds {
+            guard let outer = bounds.first else { continue }
+            box.minX = min(box.minX, longitude + GeoMath.wrappedLongitudeDelta(outer.minX, longitude) - slack)
+            box.maxX = max(box.maxX, longitude + GeoMath.wrappedLongitudeDelta(outer.maxX, longitude) + slack)
+            box.minY = min(box.minY, outer.minY - slack)
+            box.maxY = max(box.maxY, outer.maxY + slack)
+        }
+        let reach = islandDistanceKm * Self.offshoreIslandLandMargin
+        var nearer = false
+        forEachRow(of: stmt, within: reach, ofLatitude: latitude, longitude: longitude) { stmt in
+            guard !nearer else { return }
+            let key = PolygonKey(layer: .admin1, id: sqlite3_column_int64(stmt, 0))
+            guard let poly = polygonCache[key] ?? polygon(key, wkb: blobColumn(stmt, 1)) else { return }
+            for part in poly.rings.indices {
+                guard let outer = poly.ringBounds[part].first, let ring = poly.rings[part].first else { continue }
+                let minX: Double = longitude + GeoMath.wrappedLongitudeDelta(outer.minX, longitude)
+                let maxX: Double = longitude + GeoMath.wrappedLongitudeDelta(outer.maxX, longitude)
+                let insideBox = minX >= box.minX && maxX <= box.maxX
+                    && outer.minY >= box.minY && outer.maxY <= box.maxY
+                if insideBox && WKBPolygon.ringAreaKm2(ring) <= 1.5 * islandAreaKm2 + 1 { continue }
+                if poly.polygonContains(part, lon: longitude, lat: latitude)
+                    || poly.edgeDistanceKm(lon: longitude, lat: latitude, polygon: part) < reach {
+                    nearer = true
+                    return
+                }
+            }
+        }
+        return nearer
+    }
+
+    /// Steps `stmt` over the rows whose boxes overlap the window `reachKm`
+    /// around the point, binding ?1/?2 to its latitude bounds and ?3/?4 to
+    /// each of its dateline-split longitude segments in turn.
+    private func forEachRow(
+        of stmt: OpaquePointer, within reachKm: Double, ofLatitude latitude: Double, longitude: Double,
+        _ body: (OpaquePointer) -> Void
+    ) {
+        let degrees = reachKm / 111.0
+        let halfWidth = GeoMath.longitudeWindowHalfWidth(equatorDegrees: degrees, atLatitude: latitude)
+        for segment in GeoMath.longitudeSegments(center: longitude, halfWidth: halfWidth) {
+            sqlite3_reset(stmt)
+            sqlite3_bind_double(stmt, 1, latitude - degrees)
+            sqlite3_bind_double(stmt, 2, latitude + degrees)
+            sqlite3_bind_double(stmt, 3, segment.min)
+            sqlite3_bind_double(stmt, 4, segment.max)
+            while sqlite3_step(stmt) == SQLITE_ROW { body(stmt) }
+        }
     }
 
     // MARK: - Parsed polygon cache
@@ -1421,7 +1599,7 @@ extension LocationPing {
         // while no candidate preserves the existing value (`Result.localityForStorage`).
         if r.bestLocalityName != nil {
             changed = setIfChanged(\.locality, r.localityForStorage) || changed
-        } else if r.isStaleLandmassLocality(self.locality) || movesCountry {
+        } else if r.isStaleLocality(self.locality) || movesCountry {
             // Clear a locality matching the demoted landmass; it must not survive the coalesce below.
             changed = setIfChanged(\.locality, nil) || changed
         }

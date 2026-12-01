@@ -176,23 +176,67 @@ nonisolated struct WKBPolygon {
     /// and counts edge crossings; even = outside, odd = inside. If the
     /// point is in the outer ring, we then verify it's NOT in any hole.
     func contains(lon: Double, lat: Double) -> Bool {
-        for (polyIndex, poly) in rings.enumerated() where !poly.isEmpty {
-            let outer = poly[0]
-            let bounds = ringBounds[polyIndex]
-            if Self.ringContains(ring: outer, bounds: bounds[0], x: lon, y: lat) {
-                var inHole = false
-                if poly.count > 1 {
-                    for i in 1..<poly.count {
-                        if Self.ringContains(ring: poly[i], bounds: bounds[i], x: lon, y: lat) {
-                            inHole = true
-                            break
-                        }
-                    }
+        rings.indices.contains { polygonContains($0, lon: lon, lat: lat) }
+    }
+
+    /// `contains` for one polygon of the MultiPolygon (`rings[index]`):
+    /// inside its outer ring and in none of its holes.
+    func polygonContains(_ index: Int, lon: Double, lat: Double) -> Bool {
+        let poly = rings[index]
+        guard !poly.isEmpty else { return false }
+        let bounds = ringBounds[index]
+        guard Self.ringContains(ring: poly[0], bounds: bounds[0], x: lon, y: lat) else { return false }
+        for i in poly.indices.dropFirst()
+        where Self.ringContains(ring: poly[i], bounds: bounds[i], x: lon, y: lat) {
+            return false
+        }
+        return true
+    }
+
+    /// Kilometres per degree of latitude on the mean-radius sphere.
+    private static let kmPerDegree = earthRadiusKm * .pi / 180
+
+    /// The distance in km from the point to the nearest edge of any ring
+    /// (outer or hole) of polygon `index`, or of every polygon when nil:
+    /// how far a point outside is from the shape, or one inside from its
+    /// boundary. Measured on a plane tangent at the point, with longitude
+    /// scaled by its latitude, which is exact enough for the few kilometres
+    /// it is used over. A ring whose box lies farther than the nearest edge
+    /// found so far is skipped.
+    func edgeDistanceKm(lon: Double, lat: Double, polygon index: Int? = nil) -> Double {
+        let xScale = cos(lat * .pi / 180) * Self.kmPerDegree
+        let yScale = Self.kmPerDegree
+        var best = Double.infinity
+        for polyIndex in index.map({ [$0] }) ?? Array(rings.indices) {
+            for (ringIndex, ring) in rings[polyIndex].enumerated() {
+                let n = ring.count / 2
+                guard n > 0 else { continue }
+                // The point in the ring's own unwrapped frame, as `ringContains` sees it.
+                let ref = ring[0]
+                let px = ref + GeoMath.wrappedLongitudeDelta(lon, ref)
+                let b = ringBounds[polyIndex][ringIndex]
+                let boxDx = max(b.minX - px, 0, px - b.maxX) * xScale
+                let boxDy = max(b.minY - lat, 0, lat - b.maxY) * yScale
+                guard boxDx * boxDx + boxDy * boxDy < best * best else { continue }
+                // Vertices relative to the point, in km.
+                func vertex(_ i: Int) -> (x: Double, y: Double) {
+                    ((ref + GeoMath.wrappedLongitudeDelta(ring[2 * i], ref) - px) * xScale,
+                     (ring[2 * i + 1] - lat) * yScale)
                 }
-                if !inHole { return true }
+                var a = vertex(0)
+                if n == 1 { best = min(best, (a.x * a.x + a.y * a.y).squareRoot()) }
+                for i in 1..<max(n, 1) {
+                    let c = vertex(i)
+                    let dx = c.x - a.x, dy = c.y - a.y
+                    let lengthSq = dx * dx + dy * dy
+                    let t = lengthSq > 0 ? min(1, max(0, -(a.x * dx + a.y * dy) / lengthSq)) : 0
+                    let x = a.x + t * dx, y = a.y + t * dy
+                    best = min(best, (x * x + y * y).squareRoot())
+                    a = c
+                }
             }
         }
-        return false
+        return best
     }
 
     /// Classic ray-casting. Ring is stored flat: [x0, y0, x1, y1, ...].

@@ -286,7 +286,8 @@ actor MapKitLocalityCache {
             subLocalityName: offline.subLocalityName,
             islandName: offline.islandName,
             demotedIslandName: offline.demotedIslandName,
-            metroConfirmedAbsent: offline.metroConfirmedAbsent
+            metroConfirmedAbsent: offline.metroConfirmedAbsent,
+            foreignLocalityName: offline.foreignLocalityName
         )
     }
 
