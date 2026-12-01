@@ -6,7 +6,8 @@
 import Foundation
 
 /// What one calendar event says about where the user goes, read from its
-/// title and location only (never its notes). Pure; no geocoding.
+/// title and location; the notes count only for a flight number on an
+/// event whose title does not read as a stay. Pure; no geocoding.
 ///
 /// A transport event (a flight, train, ferry, bus or drive) has two ends. Its
 /// title usually names where it goes, and its location is where it leaves
@@ -236,13 +237,19 @@ nonisolated enum CalendarLegReader {
             if travelNouns.contains(bare[index + 1]) { return true }
         }
         // "Mom arrives", "Guests landing": a non-travel first word, then a
-        // guest's verb. "Arrive London" starts with the verb and is the user's.
+        // guest's verb. "Arrive London" starts with the verb and "I'm flying
+        // to London" with the user, so both are the user's.
         if words.count >= 2, guestVerbs.contains(bare[1]), !travelNouns.contains(first),
-           !guestVerbs.contains(first) {
+           !guestVerbs.contains(first), !firstPersonWords.contains(bare[0]) {
             return true
         }
         return false
     }
+
+    /// First words that make the user the one travelling ("We land at 9").
+    private static let firstPersonWords: Set<String> = [
+        "i", "i'm", "im", "i'll", "we", "we're", "we'll", "my", "our",
+    ]
 
     // MARK: - Mode
 
@@ -277,7 +284,10 @@ nonisolated enum CalendarLegReader {
     ) -> CalendarLegReading.Mode? {
         let lower = title.lowercased()
         for (prefix, mode) in modePrefixes where lower.hasPrefix(prefix) { return mode }
-        if PlannedTripDetector.flightCodeMatch(in: snapshot) != nil { return .flight }
+        // A flight number in the notes alone never turns a stay into a leg:
+        // "Hotel: Harbour Inn" noting "Inbound flight BA 631" is the hotel.
+        if let match = PlannedTripDetector.flightCodeMatch(in: snapshot),
+           match.field != .notes || !readsAsStay(title) { return .flight }
         let words = Set(wordTokens(lower))
         func mentions(_ set: Set<String>) -> Bool {
             !words.isDisjoint(with: set)
@@ -488,8 +498,9 @@ nonisolated enum CalendarLegReader {
         if let lastDigit = words.lastIndex(where: PlannedTripChainer.containsDigit) {
             words = Array(words[(lastDigit + 1)...])
         }
-        while let first = words.first, isModeToken(first.lowercased()) || first.hasSuffix(":")
-                || ["from", "trip", "travel", "my"].contains(first.lowercased()) {
+        while let first = words.first?.lowercased().replacingOccurrences(of: "\u{2019}", with: "'"),
+              isModeToken(first) || first.hasSuffix(":")
+                || ["from", "trip", "travel"].contains(first) || firstPersonWords.contains(first) {
             words.removeFirst()
         }
         return words.joined(separator: " ")
@@ -579,6 +590,29 @@ nonisolated enum CalendarLegReader {
             return (bare, true)
         }
         return nil
+    }
+
+    /// Words for a place to sleep, in the languages above: a title holding
+    /// one is a stay ("Hotel: Harbour Inn", "Check-in Casa Mirrow").
+    private static let stayWords: Set<String> = [
+        "hotel", "hotels", "hostel", "motel", "resort", "airbnb", "accommodation", "lodging", "guesthouse",
+        "stay", "checkin", "checkout", "hôtel", "hébergement", "hebergement", "hostal", "alojamiento",
+        "alojamento", "hospedagem", "pousada", "albergo", "unterkunft", "accommodatie", "boende", "nocleg",
+        "otel", "oteli", "konaklama", "ξενοδοχείο", "ξενοδοχειο", "отель", "гостиница", "فندق",
+        "ホテル", "旅館", "酒店", "宾馆", "民宿", "호텔", "숙소",
+    ]
+
+    /// Whether the title reads as a stay: a stay word, "check in" or
+    /// "check out" (however hyphenated), or a Booking.com reservation.
+    static func readsAsStay(_ title: String) -> Bool {
+        let lower = title.lowercased()
+        let words = wordTokens(lower)
+        if words.contains(where: { stayWords.contains($0) }) { return true }
+        for (word, next) in zip(words, words.dropFirst())
+        where (word == "check" && (next == "in" || next == "out")) || (word == "booking" && next == "com") {
+            return true
+        }
+        return stayWords.contains { $0.unicodeScalars.first.map(isCJKOrArabic) == true && lower.contains($0) }
     }
 
     /// Words for a trip or holiday, which a stay's title pairs with its

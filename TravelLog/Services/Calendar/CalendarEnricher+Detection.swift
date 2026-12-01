@@ -166,6 +166,12 @@ extension CalendarEnricher {
             } else {
                 disposition = .notAttempted
             }
+            // Tags describe the stored place. An undecided placement's are
+            // partial (which side of home is still unknown) and are not
+            // stored: the row keeps the place and tags it had
+            // (`applyScan`), a new row is read by its title until a later
+            // scan decides it.
+            let storedTags = disposition == .notAttempted ? [] : placement.tags
             let distance = placement.scoringDistanceKm
 
             if let detection {
@@ -173,7 +179,7 @@ extension CalendarEnricher {
                                                           transportRoute: routed) ?? detection
                 if disposition == .rejected { rejectedGeocodes[key] = snapshot }
                 result[index] = PlannedTripDetection(snapshot: snapshot, confidence: scored.confidence,
-                    signals: scored.signals + placement.tags, resolved: resolved, geocodeDisposition: disposition)
+                    signals: scored.signals + storedTags, resolved: resolved, geocodeDisposition: disposition)
                 continue
             }
 
@@ -181,7 +187,7 @@ extension CalendarEnricher {
                                                             transportRoute: routed) {
                 if disposition == .rejected { rejectedGeocodes[key] = snapshot }
                 result[index] = PlannedTripDetection(snapshot: snapshot, confidence: detection.confidence,
-                    signals: detection.signals + placement.tags, resolved: resolved, geocodeDisposition: disposition)
+                    signals: detection.signals + storedTags, resolved: resolved, geocodeDisposition: disposition)
                 continue
             }
             // An accepted place that no longer makes this event a detection

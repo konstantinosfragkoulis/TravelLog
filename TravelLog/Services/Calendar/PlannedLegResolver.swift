@@ -138,7 +138,17 @@ nonisolated enum PlannedLegResolver {
                              wasRejected: false, isDecided: true)
         }
 
+        let unansweredBefore = unanswered
         let destination = await resolve(reading.destination)
+        // A written destination whose lookup was put off leaves the leg's
+        // sides unknown for now: its departure is not the place it goes to
+        // ("Flight to <home>" at "JFK" is a return, not a trip to New York),
+        // so nothing is anchored, and the scan keeps the row as it was until
+        // a later scan answers the lookup. A transport leg still scores as one.
+        if destination == nil, unanswered > unansweredBefore {
+            return Placement(anchor: nil, tags: reading.mode == .unspecified ? [] : [tagTransport],
+                             wasRejected: false, isDecided: false)
+        }
         // The departure matters for which side is home; resolve it whenever
         // the destination did not settle the leg on its own (a code is free).
         var origin = await resolve(reading.origin)

@@ -204,6 +204,8 @@ extension CalendarEnricher {
 
             let title = String(snapshot.title.prefix(Self.maxPersistedTitleLength))
             let row: PlannedTrip
+            // The placement tags of a stored place this pass keeps.
+            var keptPlacementTags: [String]?
             if let existing = byKey[key] ?? resolved[index] {
                 // Status is deliberately NOT touched, except for the expired
                 // repair after the date refresh below: `.dismissed` is never
@@ -218,10 +220,16 @@ extension CalendarEnricher {
                 byKey[key] = row
                 // Compare the full source before overwriting its stored text,
                 // using the same conservative check as deferred grounding.
-                if detection.resolved == nil, detection.geocodeDisposition == .notAttempted,
-                   snapshot.title.count > Self.maxPersistedTitleLength || row.title != snapshot.title
-                    || row.locationText != snapshot.locationText {
-                    clearStoredGeography(on: row)
+                if detection.resolved == nil, detection.geocodeDisposition == .notAttempted {
+                    if snapshot.title.count > Self.maxPersistedTitleLength || row.title != snapshot.title
+                        || row.locationText != snapshot.locationText {
+                        clearStoredGeography(on: row)
+                    } else {
+                        // The stored place stays, and with it the tags that
+                        // say which side of home it lies on: a placement put
+                        // off (offline, budget) knows neither yet.
+                        keptPlacementTags = row.signals.filter(PlannedLegResolver.placementTags.contains)
+                    }
                 }
                 if row.title != title { row.title = title }
                 // `startDate` refreshes like every other field: an all-day
@@ -293,7 +301,11 @@ extension CalendarEnricher {
                 byKey[key] = row
             }
             if row.confidence != detection.confidence { row.confidence = detection.confidence }
-            if row.signals != detection.signals { row.signals = detection.signals }
+            var signals = detection.signals
+            if let keptPlacementTags {
+                signals = signals.filter { !PlannedLegResolver.placementTags.contains($0) } + keptPlacementTags
+            }
+            if row.signals != signals { row.signals = signals }
             // Refresh `lastSeenAt` only once meaningfully stale (see
             // `lastSeenRefreshSeconds`) — it was the one guaranteed-new
             // value that forced a save per scan.

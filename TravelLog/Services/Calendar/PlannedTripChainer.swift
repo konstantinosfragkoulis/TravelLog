@@ -308,8 +308,8 @@ nonisolated enum PlannedTripChainer {
     /// - While an outbound leg waits for its return, legs up to
     ///   `openJourneyGapSeconds` later still belong; a journey of stays only
     ///   breaks at a `chainGapSeconds` gap, unless the next stay is at the same
-    ///   place as a short stay event before it (a hotel's check-in and
-    ///   check-out events).
+    ///   place as a short stay event before it still waiting for its pair (a
+    ///   hotel's check-in and check-out events).
     /// - A return leg with no journey before it starts none: the trip it ends
     ///   began outside the calendar, or is already under way.
     static func journeys(from legs: [Leg], homeNames: HomeNames) -> [PlannedJourney] {
@@ -361,15 +361,18 @@ nonisolated enum PlannedTripChainer {
                 let overlaps = leg.startDate < currentEnd
                 let gap = leg.startDate.timeIntervalSince(currentEnd)
                 let leavesHome = move.isTransport && move.from == .home && move.to != .home
-                // A check-in event waiting for its check-out: a short stay
-                // event at this place. Two multi-day blocks at one place
-                // weeks apart are two trips, with home in between.
+                // A check-in event waiting for its check-out: short stay
+                // events at this place pair up (check-in, check-out), so one
+                // is still open when the journey holds an odd number of them.
+                // A pair already closed waits for nothing: the same hotel
+                // booked again two weeks later is another trip, as are two
+                // multi-day blocks at one place weeks apart.
                 let samePlaceStay = !move.isTransport && move.nameKey.map { key in
-                    current.contains {
+                    current.filter {
                         !$0.move.isTransport && $0.move.nameKey == key
                             && $0.leg.endDate.timeIntervalSince($0.leg.startDate)
                                 < multiDayEventSeconds
-                    }
+                    }.count % 2 == 1
                 } ?? false
                 let joins: Bool
                 if leavesHome {
@@ -481,7 +484,8 @@ nonisolated enum PlannedTripChainer {
 
     /// A leg's movement: its stored placement when the scan placed it, else
     /// what its title says against the names of home (rows written before
-    /// placement, and tests that build legs from titles).
+    /// placement or by a scan that could not place them yet, and tests that
+    /// build legs from titles).
     static func movement(of leg: Leg, homeKeys: Set<String>) -> Movement {
         let tags = Set(leg.signals)
         let iso = leg.resolvedISOCountryCode?.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
@@ -503,21 +507,38 @@ nonisolated enum PlannedTripChainer {
             return Movement(isTransport: false, to: to, from: .unknown, name: name, iso: iso)
         }
 
-        // Legacy reading: the title's route against the names of home. Any
-        // account of where the leg goes that is home makes it a return
-        // ("Flight: BA 456" at Heathrow resolving to a London home).
+        // Legacy reading, as `legacyJourneys` reads such a row: its sides
+        // from the title's route against the names of home. A row with a
+        // location stored that location's geocode, for a transport event
+        // where it leaves from, not the away end a placed row stores: that
+        // place and the location say nothing about where the leg goes
+        // ("Flight to Paris" at a London airport is not a return). With no
+        // location, the stored place is the title's own place. Any account
+        // of home still names nothing.
         let route = extractRoute(title: leg.title)
+        // "Flight to Paris" is a leg as much as "Flight: … from A to B".
+        let firstWord = leg.title.lowercased().split(whereSeparator: { !$0.isLetter }).first.map(String.init)
         let isTransport = isTransitLeg(title: leg.title)
-        let goesHome = [route.destination, leg.resolvedLocality, leg.locationText]
-            .compactMap { $0.map(normalized) }
-            .contains { !$0.isEmpty && homeKeys.contains($0) }
+            || (route.destination != nil && firstWord.map(transportTitleWords.contains) == true)
+        let storedPlaceIsTitles = (leg.locationText?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "").isEmpty
+        func isHome(_ texts: [String?]) -> Bool {
+            texts.compactMap { $0.map(normalized) }.contains { !$0.isEmpty && homeKeys.contains($0) }
+        }
+        let goesHome = isHome([route.destination, storedPlaceIsTitles ? leg.resolvedLocality : nil])
+        let hasStoredPlace = leg.resolvedLocality != nil || leg.resolvedISOCountryCode != nil
         let to: Side = goesHome ? .home
-            : (route.destination != nil || leg.resolvedLocality != nil || leg.resolvedISOCountryCode != nil) ? .away
+            : (route.destination != nil || (storedPlaceIsTitles && hasStoredPlace)) ? .away
             : .unknown
         let from: Side = route.origin.map { homeKeys.contains(normalized($0)) ? .home : .unknown } ?? .unknown
-        let name = goesHome ? nil : titlePlace(for: leg, destination: route.destination)
+        let name = isHome([route.destination, leg.resolvedLocality, leg.locationText]) ? nil
+            : titlePlace(for: leg, destination: route.destination)
         return Movement(isTransport: isTransport, to: to, from: from, name: name, iso: iso)
     }
+
+    /// `toDestinationRegex`'s first words that name a vehicle, not a stay.
+    private static let transportTitleWords: Set<String> = [
+        "flight", "drive", "ferry", "boat", "train", "bus", "sail", "sailing",
+    ]
 
     private static func journey(from chain: [Moved], homeKeys: (Leg) -> Set<String>) -> PlannedJourney {
         let legs = chain.map(\.leg)
