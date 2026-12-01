@@ -376,7 +376,7 @@ def test_trim_binding_rules_match_resolver_sql():
 
     drifted = dict(statements)
     drifted["stmtCityByName"] = statements["stmtCityByName"].replace(
-        "LIMIT 1", "AND ?4 IS NULL LIMIT 1")
+        "LIMIT 1", "AND ?5 IS NULL LIMIT 1")
     _expect_exit(lambda: st.check_signatures(drifted))
     _expect_exit(lambda: st.parameter_count("bare", "SELECT 1 WHERE a = ?"))
     _expect_exit(lambda: st.parameter_count("named", "SELECT 1 WHERE a = :name"))
@@ -404,7 +404,7 @@ def test_trim_city_by_name_shapes_run_the_real_query():
     shapes = dict(st.lookup_params(st.CITY_NAME, "US", "TX", "paris"))
     assert run(shapes[""]) == "FR", "no country: most populous homonym"
     assert run(shapes["[iso]"]) == "US", "scoped: the city's own country"
-    foreign = shapes["[iso]"][:2] + ("DE",)
+    foreign = shapes["[iso]"][:2] + ("DE", "[]")
     assert run(foreign) is None, "a foreign country must not fall back to another"
     folded = dict(st.lookup_params(st.CITY_NAME, "CH", "TI", "bellinzóna"))
     assert folded[""][:2] == ("bellinzóna", "bellinzona"), folded
@@ -470,7 +470,7 @@ def test_trim_failed_run_leaves_no_output():
         # SQL drift is refused before a candidate exists.
         swift = directory / "GeocodeResolver.swift"
         swift.write_text(st.RESOLVER.read_text(encoding="utf-8").replace(
-            "WHERE name_lc IN (?1, ?2)", "WHERE name_lc IN (?1, ?2, ?4)"))
+            "name_lc IN (?1, ?2)", "name_lc IN (?1, ?2, ?5)", 1))
         stale()
         created = []
         real_mkstemp = st.tempfile.mkstemp

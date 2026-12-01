@@ -129,8 +129,8 @@ STATEMENT_BINDINGS = {
     "stmtCity": (CITY_WIN, 3),
     "stmtNeighborhood": (NBHD_WIN, 3),
     "stmtAdmin1Name": (ADMIN_CODE, 2),
-    "stmtCityByName": (CITY_NAME, 3),
-    "stmtCityHomonyms": (CITY_HOMONYMS, 2),
+    "stmtCityByName": (CITY_NAME, 4),
+    "stmtCityHomonyms": (CITY_HOMONYMS, 3),
     "stmtAdmin1ByName": (ADMIN1_NAMES, 0),
 }
 
@@ -196,12 +196,14 @@ def lookup_params(mode: int, iso: str, code: str, name_lc: str) -> list[tuple[st
         return [("", (iso, code))]
     if mode == CITY_NAME:
         # resolveCityName leaves ?3 unbound (NULL) without a country and
-        # binds it to the ISO code with one. Both shapes must match.
+        # binds it to the ISO code with one; ?4 is the PlaceNames alias ids
+        # as a JSON array, empty when the name has none. Both shapes must match.
         probes = (name_lc, fold(name_lc))
-        return [("", probes + (None,)), ("[iso]", probes + (iso,))]
+        return [("", probes + (None, "[]")), ("[iso]", probes + (iso, "[]"))]
     if mode == CITY_HOMONYMS:
-        # cityHomonyms binds the plain and diacritic-folded name only.
-        return [("", (name_lc, fold(name_lc)))]
+        # cityHomonyms binds the plain and diacritic-folded name, then the
+        # PlaceNames alias ids (?3, a JSON array, empty when there are none).
+        return [("", (name_lc, fold(name_lc), "[]"))]
     if mode == ADMIN1_NAMES:
         # isAdmin1Name reads every admin-1 name once, unbound, and folds them itself.
         return [("", ())]
