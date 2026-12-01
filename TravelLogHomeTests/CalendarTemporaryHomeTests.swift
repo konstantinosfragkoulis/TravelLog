@@ -29,10 +29,12 @@ struct CalendarTemporaryHomeTests {
     private var after: Date { end.addingTimeInterval(30 * 86_400) }
 
     /// A booking title is a detection on its own text, so the scan reports
-    /// its measured distance whatever that distance is.
+    /// its measured distance whatever that distance is. A stay, not a
+    /// flight: a flight to the base inside its dates is a flight home, which
+    /// stores no place (`PlannedLegResolver`).
     private func flight(at date: Date) -> CalendarEventSnapshot {
-        CalendarEventSnapshot(externalIdentifier: "flight", localIdentifier: "flight", title: "Flight to Brussels",
-            notes: nil, locationText: "Brussels, Belgium", startDate: date, endDate: date.addingTimeInterval(3 * 3_600),
+        CalendarEventSnapshot(externalIdentifier: "flight", localIdentifier: "flight", title: "Hotel reservation",
+            notes: nil, locationText: "Brussels, Belgium", startDate: date, endDate: date.addingTimeInterval(48 * 3_600),
             isAllDay: false, hasRecurrenceRules: false, isDetached: false, calendarTitle: "Test", calendarKind: .icloud)
     }
 

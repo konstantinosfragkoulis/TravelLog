@@ -97,16 +97,20 @@ extension CalendarEnricher {
         }
         let resolutionLimit = max(0, resolutionBudget ?? Self.resolutionBudgetPerScan)
         let judgmentLimit = allowFMTieBreaker ? max(0, judgmentBudget ?? PlannedTripTieBreaker.maxJudgmentsPerScan) : 0
-        var budget = resolutionLimit
         var fmBudget = judgmentLimit
         var judgmentCacheDirty = false
         // Read once, and only when a grounded model verdict needs the veto;
         // the inner nil is a failed read.
         var homeRings: [TripClassifier.HomeRing]?? = nil
         let detectedKeys = Set(detections.map { PlannedTripDetector.identityKey(for: $0.snapshot) })
+        // Near-misses: multi-day blocks, and legs the reader finds a route
+        // in that text signals alone miss ("QR 2501 Amsterdam – Chicago",
+        // "Rückflug", "Rome → Milan").
         let nearMisses = allSnapshots.filter {
-            !detectedKeys.contains(PlannedTripDetector.identityKey(for: $0))
-                && $0.endDate.timeIntervalSince($0.startDate) > PlannedTripDetector.multiDayThresholdSeconds
+            guard !detectedKeys.contains(PlannedTripDetector.identityKey(for: $0)) else { return false }
+            if $0.endDate.timeIntervalSince($0.startDate) > PlannedTripDetector.multiDayThresholdSeconds { return true }
+            let reading = CalendarLegReader.read($0, isAirportCode: Self.isBookableAirportCode)
+            return reading.isTransport && !reading.isNotUsersTravel
         }
         let candidates = detections.map { (snapshot: $0.snapshot, detection: Optional($0)) }
             + nearMisses.map { (snapshot: $0, detection: Optional<PlannedTripDetection>.none) }
@@ -117,94 +121,74 @@ extension CalendarEnricher {
         var deferred: [String: CalendarEventSnapshot] = [:]
         let abandoned = ScanAnalysis(detections: [], rejectedGeocodes: [], deferredGroundingSnapshots: [])
 
+        let lookups = LegLookups(limit: resolutionLimit) { text, offlineOnly in
+            switch await cacheLookup(text) {
+            case .resolved(let place): return .resolved(place)
+            case .unresolved: return .rejected
+            case .miss: return nil
+            }
+        } resolve: { text, offlineOnly in
+            switch await resolve(text, allowNetworkResolution && !offlineOnly, true) {
+            case .resolved(let place): return .resolved(place)
+            case .rejected: return .rejected
+            case .unavailable: return .unavailable
+            }
+        }
+        let services = Self.legServices(homes: homes, lookups: lookups)
+
         let startIndex = candidates.isEmpty ? 0 : scanWorkCursor % candidates.count
         for offset in candidates.indices {
             guard !Task.isCancelled, expectedEpoch == calendarDataEpoch else { return abandoned }
             let index = (startIndex + offset) % candidates.count
             let (snapshot, detection) = candidates[index]
             let key = PlannedTripDetector.identityKey(for: snapshot)
+            // Read the event, then place it: its ends resolved (budget,
+            // cache and network as the scan allows), the one away from home
+            // kept as its place, the sides of home stored as tags.
+            let reading = CalendarLegReader.read(snapshot, isAirportCode: Self.isBookableAirportCode)
+            lookups.hitLimit = false
+            let placement = await PlannedLegResolver.place(reading, startDate: snapshot.startDate, services: services)
+            guard !Task.isCancelled, expectedEpoch == calendarDataEpoch else { return abandoned }
+            if lookups.hitLimit, resolutionLimit > 0, nextStartIndex == nil { nextStartIndex = index }
+            let routed = placement.tags.contains(PlannedLegResolver.tagTransport) && !reading.isNotUsersTravel
+                && (reading.destination != nil || reading.origin != nil || reading.goesHome)
+            let resolved = placement.anchor.map {
+                ResolvedPlannedPlace(place: $0.place, distanceFromHomeKm: $0.distanceFromHomeKm)
+            }
+            // A decided placement with nothing away (a stay at home, a leg
+            // between two home-side places) withdraws a stored place, as a
+            // rejection does; an undecided one keeps it for a later scan.
+            let disposition: PlannedTripGeocodeDisposition
+            if resolved != nil {
+                disposition = .accepted
+            } else if placement.wasRejected || (placement.isDecided && !placement.tags.isEmpty) {
+                disposition = .rejected
+            } else {
+                disposition = .notAttempted
+            }
+            let distance = placement.scoringDistanceKm
+
             if let detection {
-                guard let text = resolutionText(for: snapshot) else {
-                    result[index] = detection
-                    continue
-                }
-                let cached = await cacheLookup(text)
-                guard !Task.isCancelled, expectedEpoch == calendarDataEpoch else { return abandoned }
-                let outcome: ForwardGeocoder.ResolutionOutcome
-                switch cached {
-                case .resolved(let place): outcome = .resolved(place)
-                case .unresolved: outcome = .rejected
-                case .miss:
-                    guard budget > 0 else {
-                        if resolutionLimit > 0, nextStartIndex == nil { nextStartIndex = index }
-                        result[index] = detection
-                        continue
-                    }
-                    budget -= 1
-                    outcome = await resolve(text, allowNetworkResolution, true)
-                    guard !Task.isCancelled, expectedEpoch == calendarDataEpoch else { return abandoned }
-                }
-                switch outcome {
-                case .resolved(let place):
-                    let distance = Self.distanceFromActiveHome(homes, at: snapshot.startDate,
-                                                              latitude: place.latitude, longitude: place.longitude)
-                    let scored = PlannedTripDetector.evaluate(snapshot, distanceFromHomeKm: distance) ?? detection
-                    result[index] = PlannedTripDetection(snapshot: snapshot, confidence: scored.confidence,
-                        signals: scored.signals, resolved: ResolvedPlannedPlace(place: place, distanceFromHomeKm: distance))
-                case .rejected:
-                    rejectedGeocodes[key] = snapshot
-                    result[index] = PlannedTripDetection(snapshot: snapshot, confidence: detection.confidence,
-                        signals: detection.signals, geocodeDisposition: .rejected)
-                case .unavailable:
-                    result[index] = detection
-                }
+                let scored = PlannedTripDetector.evaluate(snapshot, distanceFromHomeKm: distance,
+                                                          transportRoute: routed) ?? detection
+                if disposition == .rejected { rejectedGeocodes[key] = snapshot }
+                result[index] = PlannedTripDetection(snapshot: snapshot, confidence: scored.confidence,
+                    signals: scored.signals + placement.tags, resolved: resolved, geocodeDisposition: disposition)
                 continue
             }
 
-            // Do not stop at exhausted quotas: both caches may answer for later events.
-            var resolved: ResolvedPlannedPlace?
-            var disposition: PlannedTripGeocodeDisposition = .notAttempted
-            if let text = resolutionText(for: snapshot) {
-                let cached = await cacheLookup(text)
-                guard !Task.isCancelled, expectedEpoch == calendarDataEpoch else { return abandoned }
-                let outcome: ForwardGeocoder.ResolutionOutcome
-                switch cached {
-                case .resolved(let place): outcome = .resolved(place)
-                case .unresolved: outcome = .rejected
-                case .miss:
-                    if budget > 0 {
-                        budget -= 1
-                        outcome = await resolve(text, allowNetworkResolution, true)
-                        guard !Task.isCancelled, expectedEpoch == calendarDataEpoch else { return abandoned }
-                    } else {
-                        if resolutionLimit > 0, nextStartIndex == nil { nextStartIndex = index }
-                        outcome = .unavailable
-                    }
-                }
-                switch outcome {
-                case .resolved(let place):
-                    let distance = Self.distanceFromActiveHome(homes, at: snapshot.startDate,
-                                                              latitude: place.latitude, longitude: place.longitude)
-                    resolved = ResolvedPlannedPlace(place: place, distanceFromHomeKm: distance)
-                    disposition = .accepted
-                case .rejected:
-                    disposition = .rejected
-                    rejectedGeocodes[key] = snapshot
-                case .unavailable: break
-                }
-            }
-
-            let distance = resolved?.distanceFromHomeKm
-            if let detection = PlannedTripDetector.evaluate(snapshot, distanceFromHomeKm: distance) {
+            if let detection = PlannedTripDetector.evaluate(snapshot, distanceFromHomeKm: distance,
+                                                            transportRoute: routed) {
+                if disposition == .rejected { rejectedGeocodes[key] = snapshot }
                 result[index] = PlannedTripDetection(snapshot: snapshot, confidence: detection.confidence,
-                    signals: detection.signals, resolved: resolved, geocodeDisposition: disposition)
+                    signals: detection.signals + placement.tags, resolved: resolved, geocodeDisposition: disposition)
                 continue
             }
             // An accepted place that no longer makes this event a detection
             // (a corrected geocode, a moved Home) withdraws an existing
             // row's stored geography and far-from-home evidence, as a
             // rejection does. A grounded tie-breaker below takes it back.
-            if disposition == .accepted { rejectedGeocodes[key] = snapshot }
+            if disposition != .notAttempted { rejectedGeocodes[key] = snapshot }
             guard let raw = PlannedTripDetector.rawScore(snapshot, distanceFromHomeKm: distance),
                   PlannedTripDetector.qualifiesForTieBreaker(score: raw.score, title: snapshot.title) else { continue }
 
@@ -273,8 +257,7 @@ extension CalendarEnricher {
             let grounding: ForwardGeocoder.ResolutionOutcome
             if case .resolved(let place) = cachedPlace {
                 grounding = .resolved(place)
-            } else if budget > 0 {
-                budget -= 1
+            } else if lookups.spend() {
                 grounding = await resolve(groundingQuery, allowNetworkResolution, false)
                 guard !Task.isCancelled, expectedEpoch == calendarDataEpoch else { return abandoned }
             } else {
@@ -311,8 +294,12 @@ extension CalendarEnricher {
                 rejectedGeocodes[key] = nil
                 let distance = Self.distanceFromActiveHome(homes, at: snapshot.startDate,
                                                           latitude: away.latitude, longitude: away.longitude)
+                // A grounded place passed the home veto: the event is a stay
+                // away, unless the reader already placed it as a leg.
+                let tags = placement.tags.contains(PlannedLegResolver.tagTransport)
+                    ? placement.tags : [PlannedLegResolver.tagStayAway]
                 result[index] = PlannedTripDetection(snapshot: snapshot, confidence: .medium,
-                    signals: raw.signals + [PlannedTripDetector.signalFMTieBreaker],
+                    signals: raw.signals + [PlannedTripDetector.signalFMTieBreaker] + tags,
                     resolved: ResolvedPlannedPlace(place: away, distanceFromHomeKm: distance))
             case .rejected:
                 rejectedGeocodes[key] = snapshot
@@ -467,14 +454,82 @@ extension CalendarEnricher {
     }
     #endif
 
-    /// What to forward-geocode for an event: its location text when present,
-    /// else the destination its title names ("Trip to Cephalonia" → "Cephalonia").
-    private func resolutionText(for snapshot: CalendarEventSnapshot) -> String? {
-        if let location = snapshot.locationText,
-           !location.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            return location
+    // MARK: - Leg placement services
+
+    /// Whether a three-capital token is an airport a booking would name: a
+    /// bundled airport with scheduled service that is not a small field, or
+    /// an IATA city code. "THE" (Teresina) passes; the reader's own rules
+    /// keep it from making a flight of "DRINKS FOR THE TEAM".
+    nonisolated static func isBookableAirportCode(_ code: String) -> Bool {
+        if CalendarLegReader.cityCodes[code] != nil { return true }
+        guard let record = AirportDetector.shared.airport(code: code) else { return false }
+        return record.svc != false && record.size != "S"
+    }
+
+    /// One scan's forward-geocode budget, spent by every lookup a
+    /// placement makes. Lookups run one at a time on the scan's task.
+    nonisolated final class LegLookups: @unchecked Sendable {
+        private let lock = NSLock()
+        private var remaining: Int
+        private var limitHit = false
+        private let cached: @Sendable (String, Bool) async -> PlannedLegResolver.Lookup?
+        private let fresh: @Sendable (String, Bool) async -> PlannedLegResolver.Lookup
+
+        init(limit: Int,
+             cached: @escaping @Sendable (String, Bool) async -> PlannedLegResolver.Lookup?,
+             resolve: @escaping @Sendable (String, Bool) async -> PlannedLegResolver.Lookup) {
+            remaining = limit
+            self.cached = cached
+            fresh = resolve
         }
-        return PlannedTripChainer.extractRoute(title: snapshot.title).destination
+
+        /// Whether a lookup since the last reset found the budget spent.
+        var hitLimit: Bool {
+            get { lock.withLock { limitHit } }
+            set { lock.withLock { limitHit = newValue } }
+        }
+
+        /// Takes one lookup from the budget; false (and `hitLimit`) when spent.
+        func spend() -> Bool {
+            lock.withLock {
+                guard remaining > 0 else { limitHit = true; return false }
+                remaining -= 1
+                return true
+            }
+        }
+
+        /// Cache first (free), then a budgeted resolve; a spent budget is
+        /// `.unavailable`, so the event is retried by a later scan.
+        func lookup(_ text: String, offlineOnly: Bool) async -> PlannedLegResolver.Lookup {
+            if let hit = await cached(text, offlineOnly) { return hit }
+            guard spend(), !Task.isCancelled else { return .unavailable }
+            return await fresh(text, offlineOnly)
+        }
+    }
+
+    /// The resolver's services for a scan: bundled airports, budgeted
+    /// lookups (IATA city codes resolve through them by name), the title name real trips there get, and
+    /// distance from the Home active at the event.
+    nonisolated static func legServices(homes: [HomeSnapshot], lookups: LegLookups) -> PlannedLegResolver.Services {
+        PlannedLegResolver.Services(
+            airport: { code in
+                guard let record = AirportDetector.shared.airport(code: code) else { return nil }
+                return ForwardGeocodedPlace(latitude: record.lat, longitude: record.lon, locality: nil,
+                                            country: record.iso.flatMap(ForwardGeocoder.countryName(for:)),
+                                            isoCountryCode: record.iso)
+            },
+            lookup: { text, offlineOnly in await lookups.lookup(text, offlineOnly: offlineOnly) },
+            titleName: { latitude, longitude in
+                guard let place = await GeocodeResolver.shared.resolve(latitude: latitude, longitude: longitude) else {
+                    return nil
+                }
+                return TripTitlePolicy.titlePlaceName(
+                    metro: place.metroName, island: place.islandName, locality: place.localityName,
+                    country: place.country, iso: place.isoCountryCode)
+            },
+            homeDistanceKm: { latitude, longitude, date in
+                distanceFromActiveHome(homes, at: date, latitude: latitude, longitude: longitude)
+            })
     }
 
     struct HomeSnapshot: Sendable {

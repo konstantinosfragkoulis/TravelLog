@@ -31,6 +31,8 @@ nonisolated final class PlaceNameTable: @unchecked Sendable {
     private let lock = NSLock()
     private var db: OpaquePointer?
     private var statement: OpaquePointer?
+    /// `cityIDs(named:)`'s query, prepared on its first use.
+    private var idStatement: OpaquePointer?
     private var didOpen = false
 
     init(url: URL?) {
@@ -39,6 +41,7 @@ nonisolated final class PlaceNameTable: @unchecked Sendable {
 
     deinit {
         sqlite3_finalize(statement)
+        sqlite3_finalize(idStatement)
         sqlite3_close_v2(db)
     }
 
@@ -100,6 +103,40 @@ nonisolated final class PlaceNameTable: @unchecked Sendable {
     func names(for name: String, isoCountryCode: String?, layer: Layer = .city) -> [String: String] {
         guard let iso = TripTitleStore.homeCountryCode(isoCountryCode) else { return [:] }
         return lookup(key: TripTitleStore.normalizedPlaceName(name), iso: iso, layer: layer)
+    }
+
+    /// The GeoNames cities a written name can mean through this table: its
+    /// key (the stored name or an English alias: "Rhodes", "Munich",
+    /// "Montreal") or a stored name in any language ("Λονδίνο"). The city
+    /// table spells cities natively ("Ródos", "München"), so a forward lookup
+    /// by name alone finds only same-named villages for these. Empty when the
+    /// table is unavailable or knows no such name.
+    func cityIDs(named rawName: String) -> [Int64] {
+        let name = rawName.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty, name.count <= 80 else { return [] }
+        lock.lock()
+        defer { lock.unlock() }
+        guard openIfNeeded() else { return [] }
+        if idStatement == nil {
+            guard sqlite3_prepare_v2(db, """
+                SELECT geoname_id FROM place WHERE name_key = ?1 AND layer = 'city'
+                UNION SELECT geoname_id FROM name WHERE name = ?2
+                LIMIT 32
+                """, -1, &idStatement, nil) == SQLITE_OK else {
+                sqlite3_finalize(idStatement)
+                idStatement = nil
+                return []
+            }
+        }
+        guard let idStatement else { return [] }
+        sqlite3_reset(idStatement)
+        sqlite3_clear_bindings(idStatement)
+        sqlite3_bind_text(idStatement, 1, TripTitleStore.normalizedPlaceName(name), -1, SQLITE_TRANSIENT)
+        sqlite3_bind_text(idStatement, 2, name, -1, SQLITE_TRANSIENT)
+        var ids: [Int64] = []
+        while sqlite3_step(idStatement) == SQLITE_ROW { ids.append(sqlite3_column_int64(idStatement, 0)) }
+        sqlite3_reset(idStatement)
+        return ids
     }
 
     /// The table's languages an app language reads, most specific first.

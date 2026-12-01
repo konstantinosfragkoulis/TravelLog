@@ -72,12 +72,12 @@ struct ForwardGeocoderQualifierTests {
         let place = try #require(await offlinePlace("London, Canada"))
         #expect(place.isoCountryCode == "CA")
         #expect(defaults.data(forKey: "forwardGeocodeCache_v3") == nil)
-        #expect(defaults.data(forKey: "forwardGeocodeCache_v5") != nil)
+        #expect(defaults.data(forKey: "forwardGeocodeCache_v6") != nil)
 
         defaults.set(Data(poisoned.utf8), forKey: "forwardGeocodeCache_v3")
         await geocoder.clearCache()
         #expect(defaults.data(forKey: "forwardGeocodeCache_v3") == nil)
-        #expect(defaults.data(forKey: "forwardGeocodeCache_v5") == nil)
+        #expect(defaults.data(forKey: "forwardGeocodeCache_v6") == nil)
     }
 
     // MARK: - Pure policy

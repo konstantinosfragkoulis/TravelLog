@@ -70,10 +70,21 @@ actor ForwardGeocoder {
     /// country elsewhere in the text ("London, ON, Canada" as London, GB).
     /// V5 drops V4 positives where a city component ignored an explicit
     /// state or province ("Portland, Maine" as Portland, Oregon).
-    private static let cacheKey = "forwardGeocodeCache_v5"
+    /// V6 drops V5 positives from the offline tier's old name rules: an
+    /// English or foreign name ("Rhodes", "Λονδίνο") now finds its city, and
+    /// a bare name no longer settles on a small namesake ("Seville" as
+    /// Seville, Ohio).
+    private static let cacheKey = "forwardGeocodeCache_v6"
     private static let legacyCacheKeys = [
         "forwardGeocodeCache_v1", "forwardGeocodeCache_v2", "forwardGeocodeCache_v3", "forwardGeocodeCache_v4",
+        "forwardGeocodeCache_v5",
     ]
+    /// A bare name (no country, state or province beside it) answers from
+    /// the offline tier only for a city at least this populous: a smaller
+    /// exact namesake is more often the wrong place than the meant one
+    /// ("Seville" is Seville, Ohio in the table, whose English names miss
+    /// Sevilla), so the network tier, which knows both, decides.
+    static let minimumBarePopulation = 15_000
     private static let cacheCapacity = 800
     private static let negativeCacheTTL: TimeInterval = 7 * 24 * 60 * 60
     private static let networkThrottleSeconds: TimeInterval = 2
@@ -251,7 +262,8 @@ actor ForwardGeocoder {
             let admin1Names = admin1Parts.filter { $0 != folded }
             let hit: GeocodeResolver.ForwardCityHit?
             if others.isEmpty && admin1Names.isEmpty {
-                hit = await GeocodeResolver.shared.resolveCityName(candidate, isoCountryCode: ownCode)
+                let found = await GeocodeResolver.shared.resolveCityName(candidate, isoCountryCode: ownCode)
+                hit = found.flatMap { ownCode != nil || $0.population >= Self.minimumBarePopulation ? $0 : nil }
             } else {
                 let homonyms = await GeocodeResolver.shared.cityHomonyms(named: candidate)
                 hit = Self.firstHomonym(
@@ -602,7 +614,7 @@ actor ForwardGeocoder {
         countryCodesByName[foldedCountryName(candidate)]
     }
 
-    private nonisolated static func countryName(for iso: String) -> String? {
+    nonisolated static func countryName(for iso: String) -> String? {
         guard !iso.isEmpty else { return nil }
         return Locale(identifier: "en_US").localizedString(forRegionCode: iso)
     }

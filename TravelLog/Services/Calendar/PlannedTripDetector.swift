@@ -70,6 +70,8 @@ nonisolated enum PlannedTripDetector {
     static let signalHolidayCalendarPenalty = "holidayCalendar"
     static let signalHolidayEventPenalty = "holidayEvent"
     static let signalTaskTitlePenalty = "taskTitle"
+    static let signalTransportRoute = "transportRoute"
+    static let signalNotUsersTravelPenalty = "notUsersTravel"
 
     // MARK: - Tunables
 
@@ -93,6 +95,9 @@ nonisolated enum PlannedTripDetector {
         "flight", "fly", "flying", "board", "boarding", "gate", "airport",
         "airline", "terminal", "depart", "departs", "departing", "departure",
         "departures", "arrive", "arrives", "arriving", "arrival", "arrivals", "✈",
+        // The word Gmail and airline apps use in other languages
+        // ("Vol pour Londres (AF 1080)", "Vuelo a Madrid (IB 3101)").
+        "πτήση", "πτηση", "vuelo", "flug", "vol", "volo", "voo", "vlucht",
     ]
 
     /// Context that remains decisive even when nearby text contains a generic
@@ -101,6 +106,7 @@ nonisolated enum PlannedTripDetector {
     private static let strongFlightContextWords: Set<String> = [
         "flight", "fly", "flying", "board", "boarding", "gate", "airport",
         "airline", "terminal", "✈",
+        "πτήση", "πτηση", "vuelo", "flug", "vol", "volo", "voo", "vlucht",
     ]
 
     /// Tokens close to a code-like value that identify common non-flight IDs.
@@ -274,6 +280,7 @@ nonisolated enum PlannedTripDetector {
     private static let subscribedPenalty = -3
     private static let holidayPenalty = -4
     private static let taskTitlePenalty = -3
+    private static let notUsersTravelPenalty = -8
     private static let highCutoff = 6
     private static let mediumCutoff = 4
     private static let lowCutoff = 2
@@ -297,11 +304,15 @@ nonisolated enum PlannedTripDetector {
     /// NOT waive the recurrence penalty: a recurring far-away event is
     /// `RoutinePlace` territory (a weekly client site), exactly what the
     /// penalty exists to suppress.
+    /// `transportRoute`: the event reads as a transport leg with a route the
+    /// scan could place (`CalendarLegReader`: "Train to Milan", "ATH-LHR").
     static func evaluate(
         _ snapshot: CalendarEventSnapshot,
-        distanceFromHomeKm: Double? = nil
+        distanceFromHomeKm: Double? = nil,
+        transportRoute: Bool = false
     ) -> PlannedTripDetection? {
-        guard let (score, signals) = rawScore(snapshot, distanceFromHomeKm: distanceFromHomeKm) else {
+        guard let (score, signals) = rawScore(snapshot, distanceFromHomeKm: distanceFromHomeKm,
+                                              transportRoute: transportRoute) else {
             return nil
         }
         let confidence: PlannedTripConfidence
@@ -327,7 +338,8 @@ nonisolated enum PlannedTripDetector {
     /// "how close was this?" for tie-breaking.
     static func rawScore(
         _ snapshot: CalendarEventSnapshot,
-        distanceFromHomeKm: Double? = nil
+        distanceFromHomeKm: Double? = nil,
+        transportRoute: Bool = false
     ) -> (score: Int, signals: [String])? {
         // Birthdays calendar entries are never trips; hard exclusion.
         guard snapshot.calendarKind != .birthday else { return nil }
@@ -359,6 +371,13 @@ nonisolated enum PlannedTripDetector {
         if transitTitlePrefixes.contains(where: { lowercasedTitle.hasPrefix($0) }) {
             score += strongWeight
             signals.append(signalTransitTitle)
+        }
+
+        // 2c. A transport leg with a route (a train, ferry, bus or flight the
+        // reader placed), when no stronger transport signal already counted.
+        if transportRoute && !signals.contains(signalFlightCode) && !signals.contains(signalTransitTitle) {
+            score += strongWeight
+            signals.append(signalTransportRoute)
         }
 
         // 3. Booking keyword list (counted once, however many match).
@@ -396,6 +415,7 @@ nonisolated enum PlannedTripDetector {
         // spanning a week is a trip; an hour-long recurring "check-in" is not.
         let hasTextSignal = signals.contains(signalFlightCode)
             || signals.contains(signalBookingTitle)
+            || signals.contains(signalTransportRoute)
             || (signals.contains(signalBookingKeyword) && signals.contains(signalMultiDay))
         if snapshot.hasRecurrenceRules && !snapshot.isDetached && !hasTextSignal {
             score += recurrencePenalty
@@ -438,9 +458,18 @@ nonisolated enum PlannedTripDetector {
         let hasStrongSignal = signals.contains(signalFlightCode)
             || signals.contains(signalBookingTitle)
             || signals.contains(signalTransitTitle)
+            || signals.contains(signalTransportRoute)
         if !hasStrongSignal && isTaskShapedTitle(snapshot.title) {
             score += taskTitlePenalty
             signals.append(signalTaskTitlePenalty)
+        }
+
+        // 10. Someone else's travel or a cancelled one ("Pick up Maria, A3
+        // 603", "Dad's flight to Berlin", "Flight to Rome cancelled"): a
+        // flight number does not make it the user's trip.
+        if CalendarLegReader.isNotUsersTravel(title: snapshot.title) {
+            score += notUsersTravelPenalty
+            signals.append(signalNotUsersTravelPenalty)
         }
 
         return (score, signals)

@@ -478,12 +478,15 @@ actor GeocodeResolver {
             """)
 
         // Indexed `name_lc` uses Python str.lower with diacritics preserved.
-        // Probe plain-lowercased and diacritic-folded input; ASCII-only misses use the network tier.
-        // Most-populous homonym wins, optionally within one country.
+        // Probe plain-lowercased and diacritic-folded input, plus the cities
+        // `PlaceNameTable` knows the name as (an English alias such as
+        // "Rhodes" for Ródos, or a name in another language: `cityIDs`), as a
+        // JSON array. Most-populous candidate wins, optionally within one country.
         prepare(&stmtCityByName, sql: """
             SELECT name, iso_country, lat, lon, population
             FROM city
-            WHERE name_lc IN (?1, ?2) AND (?3 IS NULL OR iso_country = ?3)
+            WHERE (name_lc IN (?1, ?2) OR geoname_id IN (SELECT value FROM json_each(?4)))
+              AND (?3 IS NULL OR iso_country = ?3)
             ORDER BY population DESC, name, geoname_id
             LIMIT 1
             """)
@@ -492,11 +495,11 @@ actor GeocodeResolver {
         // so a caller can honor place qualifiers ("London, Canada",
         // "Atlanta, Georgia") in the same text.
         prepare(&stmtCityHomonyms, sql: """
-            SELECT city.name, city.iso_country, city.lat, city.lon, admin1_name.name
+            SELECT city.name, city.iso_country, city.lat, city.lon, admin1_name.name, city.population
             FROM city
             LEFT JOIN admin1_name ON admin1_name.iso_country = city.iso_country
               AND admin1_name.admin1_code = city.admin1_code
-            WHERE city.name_lc IN (?1, ?2)
+            WHERE city.name_lc IN (?1, ?2) OR city.geoname_id IN (SELECT value FROM json_each(?3))
             ORDER BY city.population DESC, city.name, city.geoname_id
             """)
 
@@ -548,6 +551,8 @@ actor GeocodeResolver {
         let isoCountryCode: String
         let latitude: Double
         let longitude: Double
+        /// GeoNames population (0 when unknown).
+        var population: Int = 0
     }
 
     /// Indexed offline city lookup; misses under both name forms fall through to the caller’s network tier.
@@ -566,6 +571,7 @@ actor GeocodeResolver {
         sqlite3_bind_text(stmt, 1, plain, -1, SQLITE_TRANSIENT)
         sqlite3_bind_text(stmt, 2, folded, -1, SQLITE_TRANSIENT)
         if let isoCountryCode { sqlite3_bind_text(stmt, 3, isoCountryCode, -1, SQLITE_TRANSIENT) }
+        sqlite3_bind_text(stmt, 4, Self.aliasIDs(trimmed), -1, SQLITE_TRANSIENT)
         guard sqlite3_step(stmt) == SQLITE_ROW else { return nil }
 
         guard let namePtr = sqlite3_column_text(stmt, 0),
@@ -574,7 +580,8 @@ actor GeocodeResolver {
             name: Self.primaryPlaceName(String(cString: namePtr)),
             isoCountryCode: String(cString: isoPtr),
             latitude: sqlite3_column_double(stmt, 2),
-            longitude: sqlite3_column_double(stmt, 3)
+            longitude: sqlite3_column_double(stmt, 3),
+            population: Int(sqlite3_column_int64(stmt, 4))
         )
     }
 
@@ -609,6 +616,15 @@ actor GeocodeResolver {
         name.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: nil)
     }
 
+    /// The cities `PlaceNameTable` knows `name` as, as the JSON array the
+    /// name lookups bind ("[]" for none).
+    /// A country's name keeps meaning the country ("Mexico" is not Mexico
+    /// City, though English calls the city that too): no aliases for it.
+    private nonisolated static func aliasIDs(_ name: String) -> String {
+        guard ForwardGeocoder.countryCode(named: name) == nil else { return "[]" }
+        return "[" + PlaceNameTable.shared.cityIDs(named: name).map(String.init).joined(separator: ",") + "]"
+    }
+
     /// Every city with this name (same name forms as `resolveCityName`),
     /// most populous first. Empty on a miss or when the database is unavailable.
     func cityHomonyms(named raw: String) -> [ForwardCityHomonym] {
@@ -626,6 +642,7 @@ actor GeocodeResolver {
         defer { sqlite3_reset(stmt) }
         sqlite3_bind_text(stmt, 1, plain, -1, SQLITE_TRANSIENT)
         sqlite3_bind_text(stmt, 2, folded, -1, SQLITE_TRANSIENT)
+        sqlite3_bind_text(stmt, 3, Self.aliasIDs(trimmed), -1, SQLITE_TRANSIENT)
         var homonyms: [ForwardCityHomonym] = []
         while sqlite3_step(stmt) == SQLITE_ROW {
             guard let namePtr = sqlite3_column_text(stmt, 0),
@@ -635,7 +652,8 @@ actor GeocodeResolver {
                     name: Self.primaryPlaceName(String(cString: namePtr)),
                     isoCountryCode: String(cString: isoPtr),
                     latitude: sqlite3_column_double(stmt, 2),
-                    longitude: sqlite3_column_double(stmt, 3)
+                    longitude: sqlite3_column_double(stmt, 3),
+                    population: Int(sqlite3_column_int64(stmt, 5))
                 ),
                 admin1Name: placeNameColumn(stmt, 4)
             ))
