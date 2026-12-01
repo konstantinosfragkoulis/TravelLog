@@ -284,10 +284,21 @@ struct StatsOverviewTests {
 
     @Test("new hexes per year count each visible cell once, in its earliest row's year")
     func newHexesByYear() {
-        let flyover = Stay(startTime: .now, endTime: .now, centroidLatitude: 0, centroidLongitude: 0,
-                           h3IndexRes6: cell(9), pingCount: 1, distanceFromHomeKm: 0, pingIDs: [])
-        flyover.category = .transit
-        flyover.transitFromPreviousRaw = TransitMode.flight.rawValue
+        // A flight over cell 9, as `FlightJudge` reads one: a cell-less
+        // origin, the fix in the air holding the flight, then the airport.
+        func transit(_ hex: String, _ start: Date, minutes: Double) -> Stay {
+            let stay = Stay(startTime: start, endTime: start.addingTimeInterval(minutes * 60),
+                            centroidLatitude: 0, centroidLongitude: 0, h3IndexRes6: hex, pingCount: 1,
+                            distanceFromHomeKm: 0, pingIDs: [])
+            stay.category = .transit
+            return stay
+        }
+        let takeOff = date(thisYear, 4, 1)
+        let inAir = transit(cell(9), takeOff, minutes: 5)
+        inAir.transitFromPreviousRaw = TransitMode.flight.rawValue
+        let landing = transit("", takeOff.addingTimeInterval(30 * 60), minutes: 120)
+        landing.isAirport = true
+        let flight = [transit("", takeOff.addingTimeInterval(-3 * 3_600), minutes: 170), inAir, landing]
         let hexVisits = [
             hexVisit(cell(0), date(thisYear - 3, 5, 1)),
             // The same cell again later: still first explored three years ago.
@@ -299,8 +310,8 @@ struct StatsOverviewTests {
             hexVisit(cell(9), date(thisYear, 4, 1)),
         ]
         let result = StatsAggregator.aggregate(
-            visitedStays: [], transitStays: [flyover], trips: [], hexVisits: hexVisits,
-            totalPings: 0, totalStays: 1, flightCount: 1, trackingSince: nil,
+            visitedStays: [], transitStays: flight, trips: [], hexVisits: hexVisits,
+            totalPings: 0, totalStays: 3, flightCount: 1, trackingSince: nil,
             now: date(thisYear, 6, 1), calendar: utc)
 
         let years = result.newHexesByYear ?? []
