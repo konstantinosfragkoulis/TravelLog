@@ -80,7 +80,9 @@ nonisolated enum TripTitleStore {
     /// the name of a town it is named like. 4: an island takes its name from
     /// the table's island rows. 5: a territory's places and a cross-border
     /// metro's other part take names under the country code their stays store.
-    static let currentGenerationVersion = 5
+    /// 6: cities are keyed by their common English names too, so a metro
+    /// stored in English ("Seville", "Hull") takes its city's names.
+    static let currentGenerationVersion = 6
     /// v3 hashes the id-free content set, so the first run after upgrade
     /// records a fresh baseline instead of comparing against an id-bearing hash.
     static let activeHomeTitleFingerprintKey =

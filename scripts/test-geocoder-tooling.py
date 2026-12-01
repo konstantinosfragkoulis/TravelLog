@@ -1054,6 +1054,143 @@ def test_place_names_refuse_an_uncorrected_geocoder():
     print("✓ build-place-names reads the geocoder's FUA naming policy")
 
 
+def _alias_row(alt_id, geoname_id, name, preferred="1", short="", colloquial="", historic="",
+               began="", ended=""):
+    return pn.english_alias_candidate(
+        [str(alt_id), str(geoname_id), "en", name, preferred, short, colloquial, historic, began, ended])
+
+
+def test_english_alias_selection():
+    """English lookup keys (--alias-only): invented cities of two invented countries."""
+    cities = {
+        1: ("Velmorra", "QX", 600_000),       # English "Velmore", preferred and short
+        2: ("Velmore", "QY", 2_000),           # a small namesake elsewhere
+        3: ("Ostrela", "QX", 400_000),         # English "Ostrel" is city 4's name
+        4: ("Ostrel", "QX", 30_000),
+        5: ("Dunvarra", "QX", 300_000),        # English "Dunvar" is already city 6's key
+        6: ("Dunvar Ridge", "QX", 20_000),
+        7: ("Kelmarsk", "QX", 200_000),        # ties with city 8 for "Kelmar"
+        8: ("Kelmarov", "QX", 200_000),
+        9: ("Tarnholt", "QX", 100_000),        # English "Tarnfeld" would take a bare name
+        10: ("Tarnfeld", "QY", 50_000),
+        11: ("Brisvale", "QX", 9_000),         # under the floor
+        12: ("Qexland City", "QX", 800_000),   # English "Qexland" is the country's name
+        13: ("Halvmar", "QX", 150_000),        # every refused kind of English row
+    }
+    rows = [
+        _alias_row(100, 1, "Velmore", short="1"),
+        _alias_row(101, 1, "Velmora Town", preferred=""),           # unpreferred: review only
+        _alias_row(102, 3, "Ostrel"),
+        _alias_row(103, 5, "Dunvar"),
+        _alias_row(105, 8, "Kelmar"),
+        _alias_row(104, 7, "Kelmar"),
+        _alias_row(106, 9, "Tarnfeld"),
+        _alias_row(107, 11, "Brisport"),
+        _alias_row(108, 12, "Qexland"),
+        _alias_row(109, 13, "Halvmar Old", historic="1"),
+        _alias_row(110, 13, "Halvmar Folk", colloquial="1"),
+        _alias_row(111, 13, "Halvmar Since", began="1990"),
+        _alias_row(112, 13, "Halvmar Until", ended="2001"),
+        _alias_row(113, 13, "Ft. Halvmar"),
+        _alias_row(114, 13, "Halvmar, Upper"),
+        _alias_row(115, 13, "Halvmar"),                              # its own name: nothing to add
+        _alias_row(116, 99, "Nowhere"),                              # not a city of the table
+    ]
+    assert pn.english_alias_candidate(["1", "2", "de", "Velmor", "1", "", "", "", "", ""]) is None
+    existing = {("dunvar", "QX"): 6, ("velmorra", "QX"): 1}
+    bare = {"tarnfeld": [(50_000, 10, "QY")], "velmore": [(2_000, 2, "QY")]}
+    for order in (rows, list(reversed(rows))):
+        accepted, refused, review = pn.select_english_aliases(
+            cities, order, existing, {"qexland"}, bare, 15_000)
+        assert accepted == {("velmore", "QX"): (1, "Velmore", 100), ("kelmar", "QX"): (7, "Kelmar", 104)}, accepted
+        reasons = {(row[1], row[0]) for row in refused}
+        assert reasons == {
+            ("ostrel", "another city's name in its country"),
+            ("dunvar", "key held by another city"),
+            ("kelmar", "another city of its country ranks first for it"),
+            ("tarnfeld", "would take a bare name from another country's city"),
+            ("qexland", "country name"),
+            ("halvmar old", "colloquial or historic"),
+            ("halvmar folk", "colloquial or historic"),
+            ("halvmar since", "time-bounded"),
+            ("halvmar until", "time-bounded"),
+            ("ft. halvmar", "abbreviation"),
+            ("halvmar, upper", "not a clean Latin name"),
+        }, reasons
+        assert [row[3] for row in review] == ["Velmora Town"], review
+    # A lower floor lets the small city in; a higher one keeps keys out.
+    accepted, _, _ = pn.select_english_aliases(cities, rows, existing, {"qexland"}, bare, 5_000)
+    assert ("brisport", "QX") in accepted
+    accepted, _, _ = pn.select_english_aliases(cities, rows, existing, {"qexland"}, bare, 500_000)
+    assert set(accepted) == {("velmore", "QX")}
+    print("✓ English lookup keys: preferred short names in; collisions, takeovers, countries, "
+          "dated and unpreferred names out; ranking ignores row order")
+
+
+def test_english_alias_build_changes_nothing_else():
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp = Path(tmp)
+        geocoder, baseline, output = tmp / "Geocoder.sqlite", tmp / "PlaceNames.sqlite", tmp / "out.sqlite"
+        _write_db(geocoder, """
+            CREATE TABLE city (geoname_id INTEGER PRIMARY KEY, name TEXT, name_lc TEXT,
+                iso_country TEXT, admin1_code TEXT, population INTEGER, lat REAL, lon REAL);
+            CREATE TABLE fua (efua_id INTEGER PRIMARY KEY, name TEXT, iso_country TEXT, stay_iso TEXT);
+            CREATE TABLE admin1_name (iso_country TEXT, admin1_code TEXT, name TEXT);
+            INSERT INTO city VALUES (1, 'Velmorra', 'velmorra', 'QX', '01', 600000, 1, 1),
+                (2, 'Nazmir', 'nazmir', 'QX', '01', 300000, 2, 2);
+            INSERT INTO fua VALUES (1, 'Velmore', 'QX', 'QX');
+        """)
+        _write_db(baseline, """
+            CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+            CREATE TABLE place (name_key TEXT NOT NULL, iso_country TEXT NOT NULL, layer TEXT NOT NULL,
+                geoname_id INTEGER NOT NULL, PRIMARY KEY (name_key, iso_country, layer)) WITHOUT ROWID;
+            CREATE TABLE name (geoname_id INTEGER NOT NULL, language TEXT NOT NULL, name TEXT NOT NULL,
+                PRIMARY KEY (geoname_id, language)) WITHOUT ROWID;
+            INSERT INTO meta VALUES ('licence', 'test');
+            INSERT INTO place VALUES ('velmorra', 'QX', 'city', 1), ('velmorra', 'QX', 'region', 9);
+            INSERT INTO name VALUES (1, 'de', 'Welmorra'), (9, 'de', 'Welmorra-Land');
+        """)
+        alternate = tmp / "alternateNamesV2.txt"
+        alternate.write_text(
+            "100\t1\ten\tVelmore\t1\t1\t\t\t\t\n"
+            "101\t2\ten\tAdmir\t1\t\t\t\t\t\n"           # a city without names
+            "102\t2\ten\tNazmir Old\t1\t\t\t1\t\t\n"
+            "103\t7\ten\tQexland\t1\t\t\t\t\t\n", encoding="utf-8")
+        geonames = tmp / "allCountries.txt"
+        geonames.write_text(
+            "7\tRepublic of Qexland\tRepublic of Qexland\t\t0\t0\tA\tPCLI\tQX\t\t\t\t\t\t0\n",
+            encoding="utf-8")
+        before = _sha(baseline)
+        args = ["--alias-only", baseline, "--geocoder", geocoder, "--alternate-names", alternate,
+                "--geonames", geonames, "--alias-report", tmp / "report"]
+        with _argv(*args, "--output", baseline):
+            _expect_exit(pn.main)
+        with _argv(*args, "--output", output, "--expect-baseline-sha256", "0" * 64):
+            _expect_exit(pn.main)
+        assert not output.exists()
+        with _argv(*args, "--output", output):
+            assert pn.main() == 0
+        assert _sha(baseline) == before, "the baseline is never written"
+        db = sqlite3.connect(output)
+        db.execute("ATTACH ? AS b", (str(baseline),))
+        for table in ("place", "name"):
+            removed = db.execute(f"SELECT * FROM b.{table} EXCEPT SELECT * FROM main.{table}").fetchall()
+            assert removed == [], (table, removed)
+        added = db.execute("SELECT * FROM main.place EXCEPT SELECT * FROM b.place ORDER BY 1").fetchall()
+        assert added == [("admir", "QX", "city", 2), ("velmore", "QX", "city", 1)], added
+        assert db.execute("SELECT * FROM main.name EXCEPT SELECT * FROM b.name").fetchall() == []
+        meta = dict(db.execute("SELECT key, value FROM main.meta"))
+        assert meta["licence"] == "test"
+        assert meta["english_aliases.baseline.sha256"] == before
+        assert meta["english_aliases.added_keys"] == "2"
+        assert db.execute("PRAGMA main.integrity_check").fetchone() == ("ok",)
+        db.close()
+        added_report = (tmp / "report" / "added-keys.tsv").read_text(encoding="utf-8").splitlines()
+        # The metro stored as "Velmore" now takes the city's names.
+        assert any(line.startswith("velmore\t") and line.split("\t")[8] == "1" for line in added_report)
+    print("✓ --alias-only adds keys to a copy and leaves every baseline row, name and meta value")
+
+
 # ---------------------------------------------------------------------------
 # Country layer (phase 1G, country-layer-overrides.json)
 
@@ -1289,6 +1426,8 @@ if __name__ == "__main__":
     test_fua_names_phase_needs_the_pinned_source_layer()
     test_shipped_fua_naming_matches_the_manifest()
     test_place_names_refuse_an_uncorrected_geocoder()
+    test_english_alias_selection()
+    test_english_alias_build_changes_nothing_else()
     test_country_topology_keeps_shared_borders_gap_free()
     test_country_tiles_cross_the_antimeridian()
     test_country_layer_phase_builds_and_checks()

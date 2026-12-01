@@ -30,6 +30,9 @@ canonical spelling. Standard-library Python only.
     python3 scripts/build-place-names.py
     python3 scripts/build-place-names.py --alternate-names /path/alternateNamesV2.zip \
         --geonames /path/allCountries.zip
+    python3 scripts/build-place-names.py --alias-only /path/PlaceNames-<sha8>.sqlite \
+        --expect-baseline-sha256 <sha256> --output /path/new.sqlite --alias-report /path/report \
+        --alternate-names /path/alternateNamesV2.zip --geonames /path/allCountries.zip
 
 # What it keeps
 
@@ -158,6 +161,29 @@ from GeoNames codes: nb from nb/no; pt-BR rows override pt for pt-BR, and
 pt-PT reads pt; zh-Hans from zh-Hans/zh-CN/zh; zh-Hant from
 zh-Hant/zh-TW/zh-HK. Where no Traditional name exists the app converts the
 Simplified one at runtime (ICU Hans-Hant).
+
+English lookup keys (`--alias-only BASELINE`): a built table, copied, with
+`city` keys added for GeoNames' preferred English names of its cities and
+nothing else changed (no translation, no existing key), so forward lookup
+finds a city by its common English name ("Seville" for Sevilla). A key
+needs a city of the geocoder's `city` table with at least
+`--alias-min-population` people (15,000, the bare-name floor of
+`ForwardGeocoder`); a preferred English name (short ones too: GeoNames
+marks "Seville" preferred and short), clean, Latin, no period, never
+colloquial, historic or time-bounded (either date); and a key that is not
+the city's own, not a country's name, not already a key of the country,
+not another city of the country's name ("Pujiang" is not Puyang), and
+that would not take a bare name a city of another country with at least
+15,000 people answers today ("Enfield"). Of a country's cities claiming
+one key, the most populous wins, then the lowest id. A city needs no
+translation for its key: its names stay empty, so titles keep its
+canonical spelling. Unpreferred English names are never added; the
+report lists them for review (`review-unpreferred.tsv`), with the
+refused preferred ones and their reasons and the added keys, flagging
+a key a metro or region of its country is stored as (titles of such stays
+gain the city's names: bump `TripTitleStore.currentGenerationVersion`).
+`meta` records the baseline's SHA-256 and the inputs under
+`english_aliases.`.
 
 The table's `meta` records each input's SHA-256, the date it was
 downloaded (its modification date) and, for a GeoNames zip, the dump's date;
@@ -953,6 +979,308 @@ def check_area_names(area_names: dict[int, dict[str, str]], admin: dict[str, tup
             raise SystemExit(f"region {code} [{language}]: chose {chosen!r}, expected {expected!r}")
 
 
+# English lookup keys (see English lookup keys). Bump when the selection
+# below changes what a build adds.
+ENGLISH_ALIAS_POLICY_VERSION = 1
+# The population a city needs for a preferred English name to become a key.
+# `ForwardGeocoder.minimumBarePopulation` is the same floor for bare names.
+DEFAULT_ALIAS_MIN_POPULATION = 15_000
+# GeoNames features that are countries or territories: their names are never
+# a city's key (`GeocodeResolver.aliasIDs` skips them too).
+COUNTRY_FEATURE_CODES = {"PCL", "PCLI", "PCLIX", "PCLD", "PCLF", "PCLS", "TERR"}
+# `ForwardGeocoder.countryCodesByName`'s abbreviations.
+COUNTRY_ABBREVIATIONS = {"uk", "u.k.", "usa", "u.s.a.", "us", "u.s."}
+# How many cities `PlaceNameTable.cityIDs(named:)` returns for one name.
+CITY_ID_LIMIT = 32
+
+
+def english_alias_candidate(fields: list[str]) -> tuple[int, int, str, bool, bool, str | None] | None:
+    """An English alternate-name row as (alternateNameId, geoname id, name,
+    preferred, short, why it is refused or None), or None for another
+    language. GeoNames columns: id, geoname id, language, name, preferred,
+    short, colloquial, historic, from, to."""
+    if len(fields) < 8 or fields[2] != ALIAS_SOURCE or not fields[1].isdigit():
+        return None
+    name, preferred, short, colloquial, historic = fields[3], *fields[4:8]
+    began = fields[8] if len(fields) > 8 else ""
+    ended = fields[9] if len(fields) > 9 else ""
+    if colloquial == "1" or historic == "1":
+        why = "colloquial or historic"
+    elif began or ended:
+        why = "time-bounded"
+    elif not is_latin(name) or not is_clean_name(name, ALIAS_SOURCE):
+        why = "not a clean Latin name"
+    elif "." in name:
+        why = "abbreviation"
+    else:
+        why = None
+    return int(fields[0]), int(fields[1]), name, preferred == "1", short == "1", why
+
+
+def select_english_aliases(
+    cities: dict[int, tuple[str, str, int]],
+    rows: list[tuple[int, int, str, bool, bool, str | None]],
+    existing: dict[tuple[str, str], int],
+    country_keys: set[str],
+    bare_owners: dict[str, list[tuple[int, int, str]]],
+    min_population: int,
+) -> tuple[dict[tuple[str, str], tuple[int, str, int]], list[tuple], list[tuple]]:
+    """English lookup keys to add to a built table (see English lookup keys).
+
+    `cities`: geoname id -> (canonical stored name, iso, population), the
+    geocoder's Latin cities. `rows`: `english_alias_candidate` results for
+    them. `existing`: the table's city keys, (key, iso) -> geoname id.
+    `country_keys`: folded country names. `bare_owners`: key -> the cities
+    (population, geoname id, iso) a bare name finds today, by the city
+    table's own name or an existing key in any country.
+
+    Returns the accepted keys, (key, iso) -> (geoname id, English name,
+    alternateNameId); the refused preferred names, as (reason, key, iso,
+    geoname id, name, alternateNameId); and the unpreferred names left for
+    review, as (key, iso, geoname id, name, alternateNameId, short, blocker)."""
+    named: dict[tuple[str, str], set[int]] = {}
+    for geoname_id, (canonical, iso, _) in cities.items():
+        named.setdefault((name_key(canonical), iso), set()).add(geoname_id)
+    claims: dict[tuple[str, str], list[tuple[int, int, int, str]]] = {}
+    refused: list[tuple] = []
+    review: list[tuple] = []
+    for alt_id, geoname_id, name, preferred, short, why in sorted(rows):
+        city = cities.get(geoname_id)
+        if city is None:
+            continue
+        canonical, iso, population = city
+        key = name_key(name)
+        holder = existing.get((key, iso))
+        if (not key or key == name_key(canonical) or holder == geoname_id
+                or population < min_population):
+            continue  # Nothing to add, or a city too small.
+        if why is None and key in country_keys:
+            why = "country name"
+        if why is None:
+            if holder is not None:
+                why = "key held by another city"
+            elif named.get((key, iso), set()) - {geoname_id}:
+                why = "another city's name in its country"
+        if not preferred:
+            if why is None or why in ("key held by another city",
+                                      "another city's name in its country", "country name"):
+                review.append((key, iso, geoname_id, name, alt_id, short, why or ""))
+            continue
+        if why is not None:
+            refused.append((why, key, iso, geoname_id, name, alt_id))
+            continue
+        claims.setdefault((key, iso), []).append((-population, geoname_id, alt_id, name))
+
+    accepted: dict[tuple[str, str], tuple[int, str, int]] = {}
+    for place, members in sorted(claims.items()):
+        members.sort()
+        _, geoname_id, alt_id, name = members[0]
+        for _, loser, loser_alt, loser_name in members[1:]:
+            if loser != geoname_id:
+                refused.append(("another city of its country ranks first for it", place[0], place[1],
+                                loser, loser_name, loser_alt))
+        population = cities[geoname_id][2]
+        # A bare name keeps the city it finds today when that city is one
+        # the bare lookup trusts (`ForwardGeocoder.minimumBarePopulation`)
+        # in another country: the new key would take it over unreviewed.
+        current = max(bare_owners.get(place[0], ()), default=None)
+        if (current is not None and current[2] != place[1]
+                and DEFAULT_ALIAS_MIN_POPULATION <= current[0] < population):
+            refused.append(("would take a bare name from another country's city",
+                            place[0], place[1], geoname_id, name, alt_id))
+            continue
+        accepted[place] = (geoname_id, name, alt_id)
+    return accepted, sorted(refused, key=lambda row: (row[0], row[2], row[1], row[3])), sorted(review)
+
+
+def country_name_keys(geonames: Path) -> tuple[set[int], set[str]]:
+    """GeoNames country and territory features (`COUNTRY_FEATURE_CODES`)
+    and the folded names and ASCII names they go by; the caller adds their
+    English alternate names while streaming those."""
+    ids: set[int] = set()
+    keys = set(COUNTRY_ABBREVIATIONS)
+    with open_geonames(geonames) as rows:
+        for line in rows:
+            fields = line.split("\t", 8)
+            if len(fields) < 8 or fields[6] != "A" or fields[7] not in COUNTRY_FEATURE_CODES:
+                continue
+            ids.add(int(fields[0]))
+            keys |= {name_key(value) for value in fields[1:3] if value}
+    return ids, keys
+
+
+def file_sha256(path: Path) -> str:
+    digest = hashlib.sha256()
+    with open(path, "rb") as handle:
+        for chunk in iter(lambda: handle.read(1 << 20), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def build_english_aliases(args: argparse.Namespace) -> int:
+    """`--alias-only`: the baseline table with English lookup keys added and
+    nothing else changed (see English lookup keys)."""
+    import shutil
+    baseline: Path = args.alias_only
+    output: Path = args.output
+    if output.resolve() == baseline.resolve():
+        raise SystemExit("--output must differ from the --alias-only baseline")
+    report_dir: Path | None = args.alias_report
+    baseline_sha = file_sha256(baseline)
+    if args.expect_baseline_sha256 and baseline_sha != args.expect_baseline_sha256.lower():
+        raise SystemExit(f"{baseline}: SHA-256 {baseline_sha}, expected {args.expect_baseline_sha256}")
+    geocoder_sha = file_sha256(args.geocoder)
+    print(f"  baseline {baseline.name} sha256 {baseline_sha}")
+    print(f"  geocoder {args.geocoder.name} sha256 {geocoder_sha}")
+
+    source = sqlite3.connect(f"file:{args.geocoder}?mode=ro", uri=True)
+    cities: dict[int, tuple[str, str, int]] = {}
+    bare: dict[str, list[tuple[int, int, str]]] = {}
+    all_cities: dict[int, tuple[int, str]] = {}
+    for geoname_id, name, name_lc, iso, population in source.execute(
+            "SELECT geoname_id, name, name_lc, iso_country, population FROM city"):
+        all_cities[geoname_id] = (population or 0, iso)
+        for key in {name_key(primary_place_name(name)), name_key(name_lc)}:
+            bare.setdefault(key, []).append((population or 0, geoname_id, iso))
+        primary = primary_place_name(name)
+        if is_latin(primary):
+            cities[geoname_id] = (strip_diacritics(primary), iso, population or 0)
+    stored_names: dict[str, set[str]] = {}
+    for name, iso in source.execute("SELECT name, stay_iso FROM fua"):
+        stored_names.setdefault(iso, set()).add(name_key(primary_place_name(name)))
+    for name, iso in source.execute("SELECT name, iso_country FROM admin1_name"):
+        stored_names.setdefault(iso, set()).add(name_key(strip_diacritics(name)))
+    source.close()
+
+    base = sqlite3.connect(f"file:{baseline}?mode=ro", uri=True)
+    if base.execute("SELECT 1 FROM meta WHERE key LIKE 'english\\_aliases.%' ESCAPE '\\'").fetchone():
+        raise SystemExit(f"{baseline} already has English keys: build from the table before them")
+    existing = {(key, iso): geoname_id for key, iso, geoname_id in base.execute(
+        "SELECT name_key, iso_country, geoname_id FROM place WHERE layer = 'city'")}
+    named_ids = {geoname_id for (geoname_id,) in base.execute("SELECT DISTINCT geoname_id FROM name")}
+    base_counts = dict(base.execute("SELECT layer, count(*) FROM place GROUP BY layer"))
+    base_names = base.execute("SELECT count(*) FROM name").fetchone()[0]
+    base.close()
+    for (key, _), geoname_id in existing.items():
+        if geoname_id in all_cities:
+            population, iso = all_cities[geoname_id]
+            bare.setdefault(key, []).append((population, geoname_id, iso))
+    print(f"{len(cities):,} cities with Latin names; baseline {base_counts}, {base_names:,} names")
+
+    country_ids, country_keys = country_name_keys(args.geonames)
+    rows: list[tuple[int, int, str, bool, bool, str | None]] = []
+    english_rows = 0
+    with open_alternate_names(args.alternate_names) as lines:
+        for line in lines:
+            fields = line.rstrip("\n").split("\t")
+            row = english_alias_candidate(fields)
+            if row is None:
+                continue
+            english_rows += 1
+            if row[1] in country_ids:
+                country_keys.add(name_key(row[2]))
+            elif row[1] in cities:
+                rows.append(row)
+    print(f"{english_rows:,} English rows, {len(rows):,} for cities; {len(country_keys):,} country names")
+
+    accepted, refused, review = select_english_aliases(
+        cities, rows, existing, country_keys, bare, args.alias_min_population)
+    # Keys whose stays may already store the name (a metro, region): titles
+    # of such stays gain the city's names.
+    titled = sorted(place for place, (geoname_id, _, _) in accepted.items()
+                    if place[0] in stored_names.get(place[1], ()) and geoname_id in named_ids)
+    per_key: dict[str, int] = {}
+    for key, _ in list(existing) + list(accepted):
+        per_key[key] = per_key.get(key, 0) + 1
+    crowded = sorted(key for key, _ in accepted if per_key[key] > CITY_ID_LIMIT)
+    if crowded:
+        raise SystemExit(f"keys past the {CITY_ID_LIMIT}-city lookup limit: {crowded[:10]}")
+
+    partial = output.with_name(output.name + ".partial")
+    partial.unlink(missing_ok=True)
+    shutil.copyfile(baseline, partial)
+    db = sqlite3.connect(partial)
+    db.executemany("INSERT INTO place VALUES (?, ?, 'city', ?)",
+                   sorted((key, iso, geoname_id) for (key, iso), (geoname_id, _, _) in accepted.items()))
+    alias_meta = {
+        "english_aliases.policy_version": str(ENGLISH_ALIAS_POLICY_VERSION),
+        "english_aliases.min_population": str(args.alias_min_population),
+        "english_aliases.added_keys": str(len(accepted)),
+        "english_aliases.refused_preferred": str(len(refused)),
+        "english_aliases.unpreferred_for_review": str(len(review)),
+        "english_aliases.baseline.file": baseline.name,
+        "english_aliases.baseline.sha256": baseline_sha,
+        "english_aliases.geocoder.sha256": geocoder_sha,
+    }
+    for kind, path in (("alternate-names", args.alternate_names), ("geonames", args.geonames)):
+        for key, value in source_metadata(kind, path).items():
+            alias_meta["english_aliases." + key] = value
+    db.executemany("INSERT INTO meta VALUES (?, ?)", sorted(alias_meta.items()))
+    db.commit()
+    db.execute("VACUUM")
+    integrity = db.execute("PRAGMA integrity_check").fetchall()
+    db.close()
+    if integrity != [("ok",)]:
+        partial.unlink()
+        raise SystemExit(f"integrity_check: {integrity}")
+    os.replace(partial, output)
+    print(f"{len(accepted):,} English keys added ({len(titled):,} a stored metro or region name);"
+          f" {len(refused):,} preferred names refused, {len(review):,} unpreferred left for review"
+          f" -> {output} ({output.stat().st_size:,} bytes, baseline {baseline.stat().st_size:,})")
+
+    if report_dir:
+        report_dir.mkdir(parents=True, exist_ok=True)
+
+        def city(geoname_id: int) -> list[str]:
+            canonical, iso, population = cities[geoname_id]
+            return [str(geoname_id), canonical, iso, str(population)]
+
+        def write(name: str, header: list[str], lines: list[list[str]]) -> None:
+            with open(report_dir / name, "w", encoding="utf-8") as handle:
+                handle.write("\t".join(header) + "\n")
+                for line in lines:
+                    handle.write("\t".join(line) + "\n")
+
+        def bare_before(key: str) -> str:
+            found = max(bare.get(key, ()), default=None)
+            return f"{found[1]} {found[2]} {found[0]}" if found else ""
+
+        write("added-keys.tsv",
+              ["name_key", "iso_country", "geoname_id", "city", "city_iso", "population", "english_name",
+               "alternate_name_id", "titles_change", "bare_name_finds_before"],
+              [[key, iso, *city(geoname_id), name, str(alt_id), str(int((key, iso) in titled)),
+                bare_before(key)]
+               for (key, iso), (geoname_id, name, alt_id) in sorted(
+                   accepted.items(), key=lambda item: (-cities[item[1][0]][2], item[0]))])
+        write("refused-preferred.tsv",
+              ["reason", "name_key", "iso_country", "geoname_id", "city", "city_iso", "population",
+               "english_name", "alternate_name_id", "holder"],
+              [[why, key, iso, *city(geoname_id), name, str(alt_id),
+                str(existing.get((key, iso), ""))]
+               for why, key, iso, geoname_id, name, alt_id in refused])
+        write("review-unpreferred.tsv",
+              ["name_key", "iso_country", "geoname_id", "city", "city_iso", "population", "english_name",
+               "alternate_name_id", "short", "blocker"],
+              [[key, iso, *city(geoname_id), name, str(alt_id), str(int(short)), blocker]
+               for key, iso, geoname_id, name, alt_id, short, blocker in sorted(
+                   review, key=lambda row: (-cities[row[2]][2], row[0], row[3]))])
+        reasons: dict[str, int] = {}
+        for row in refused:
+            reasons[row[0]] = reasons.get(row[0], 0) + 1
+        with open(report_dir / "summary.txt", "w", encoding="utf-8") as handle:
+            for key, value in sorted(alias_meta.items()):
+                handle.write(f"{key}\t{value}\n")
+            handle.write(f"output.sha256\t{file_sha256(output)}\n")
+            handle.write(f"output.bytes\t{output.stat().st_size}\n")
+            handle.write(f"baseline.bytes\t{baseline.stat().st_size}\n")
+            handle.write(f"baseline.place\t{base_counts}\nbaseline.names\t{base_names}\n")
+            handle.write(f"integrity_check\t{integrity[0][0]}\n")
+            handle.write(f"titles_change_keys\t{len(titled)}\t{titled}\n")
+            for why, count in sorted(reasons.items()):
+                handle.write(f"refused\t{why}\t{count}\n")
+    return 0
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("--geocoder", type=Path, default=GEOCODER_PATH)
@@ -964,7 +1292,22 @@ def main() -> int:
     parser.add_argument(
         "--expect-sha256", action="append", default=[], metavar="KIND=HEX",
         help="refuse an input (geocoder, alternate-names, geonames) with another SHA-256")
+    parser.add_argument(
+        "--alias-only", type=Path, default=None, metavar="BASELINE",
+        help="add English lookup keys to this built table, changing nothing else")
+    parser.add_argument("--expect-baseline-sha256", default=None, metavar="HEX",
+                        help="with --alias-only: refuse a baseline with another SHA-256")
+    parser.add_argument("--alias-min-population", type=int, default=DEFAULT_ALIAS_MIN_POPULATION,
+                        help="with --alias-only: the population a city needs for a new key")
+    parser.add_argument("--alias-report", type=Path, default=None, metavar="DIR",
+                        help="with --alias-only: write added, refused and review lists here")
     args = parser.parse_args()
+    if args.alias_only:
+        if args.output == OUTPUT_PATH:
+            parser.error("--alias-only needs an explicit --output")
+        args.geonames = args.geonames or download(ALL_COUNTRIES_URL, "about 400 MB")
+        args.alternate_names = args.alternate_names or download(ALTERNATE_NAMES_URL, "about 200 MB")
+        return build_english_aliases(args)
     expected: dict[str, str] = {}
     for item in args.expect_sha256:
         kind, _, value = item.partition("=")
