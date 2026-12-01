@@ -906,8 +906,12 @@ nonisolated enum PlannedTripChainer {
     /// - "Team standup" → (nil, nil)
     /// Free-text parsing is best-effort by nature: a vessel name in the
     /// "from" slot ("from VESSEL to home port") still yields the correct
-    /// destination. A wrong origin suppresses nothing (it will not match a later
-    /// destination).
+    /// destination, and comes back here as the origin. Callers here only
+    /// compare an origin with home's names and later destinations, which a
+    /// vessel name does not match. Placement must not trust it: a placed
+    /// return leg anchors at its origin, so a vessel name that geocodes
+    /// would become a place of the trip. `CalendarLegReader`, which places
+    /// legs, drops such an origin (`namesVehicle(_:beside:)`).
     static func extractRoute(title: String) -> (origin: String?, destination: String?) {
         let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
 

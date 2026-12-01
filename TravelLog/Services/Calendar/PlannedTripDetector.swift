@@ -233,15 +233,51 @@ nonisolated enum PlannedTripDetector {
         isAmbiguous(score: score) && !isTaskShapedTitle(title)
     }
 
-    /// Substrings of a CALENDAR's title that mark it as a holidays calendar.
-    /// Google's built-in holiday calendars ("Holidays in Greece", "US
-    /// Holidays") sync over CalDAV — NOT as `.subscription` — so the
-    /// subscribed-calendar penalty never fires for them; the calendar title
-    /// is the only reliable tell. Penalty, not exclusion: a genuine booking
-    /// that somehow lives on such a calendar can still win on strong signals.
+    /// Words in a CALENDAR's title that name holidays.
     private static let holidayCalendarMarkers: [String] = [
         "holiday", "αργίες",
     ]
+
+    /// How a published public-holidays calendar names itself after its
+    /// marker: Google's "Holidays in Greece", "Αργίες στην Ελλάδα".
+    private static let holidayCalendarPlacePrefixes: [String] = [
+        "holidays in ", "αργίες στ", "αργίες σε ",
+    ]
+
+    /// Whether a calendar is a public-holidays calendar, not one of the
+    /// user's own that happens to be called "Holidays" or "Holiday
+    /// bookings", where real bookings live. Apple's "Holidays" calendar is
+    /// a subscription; Google's sync over CalDAV, NOT as `.subscription`, so
+    /// they are told by the name Google gives them, holidays in a country
+    /// ("Holidays in Greece") or of one ("US Holidays", "United States
+    /// holidays"). Penalty, not exclusion: a genuine booking that somehow
+    /// lives on such a calendar can still win on strong signals.
+    static func isHolidayCalendar(title: String, kind: CalendarKind) -> Bool {
+        let name = title.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard holidayCalendarMarkers.contains(where: { name.contains($0) }) else { return false }
+        if kind == .subscribed { return true }
+        if holidayCalendarPlacePrefixes.contains(where: { name.hasPrefix($0) }) { return true }
+        // "<country> holidays": everything before the last word names a
+        // country, by its region code or English name.
+        guard let range = name.range(of: " holidays", options: .backwards), range.upperBound == name.endIndex
+        else { return false }
+        let country = String(name[..<range.lowerBound])
+        return countryNames.contains(country)
+    }
+
+    /// Region codes and English region names, lowercased ("us", "greece").
+    private static let countryNames: Set<String> = {
+        let english = Locale(identifier: "en_US")
+        var names = Set<String>()
+        for region in Locale.Region.isoRegions where region.identifier.count == 2 {
+            names.insert(region.identifier.lowercased())
+            if let name = english.localizedString(forRegionCode: region.identifier) {
+                names.insert(name.lowercased())
+            }
+        }
+        names.insert("uk")
+        return names
+    }()
 
     /// Event-text phrases that mark public-holiday/observance entries
     /// (Google stamps these into the notes of auto-shown holiday events —
@@ -435,9 +471,9 @@ nonisolated enum PlannedTripDetector {
         // public holidays such as "The Restoration of Democracy" from its
         // CalDAV "Holidays in Greece" calendar; the event's "Public holiday"
         // notes hit the `holiday` booking keyword and all-day → multiDay
-        // would push it to a medium-confidence card.
-        let lowercasedCalendar = snapshot.calendarTitle.lowercased()
-        if holidayCalendarMarkers.contains(where: { lowercasedCalendar.contains($0) }) {
+        // would push it to a medium-confidence card. The user's own calendar
+        // called "Holidays" holds bookings, and is not penalized.
+        if isHolidayCalendar(title: snapshot.calendarTitle, kind: snapshot.calendarKind) {
             score += holidayPenalty
             signals.append(signalHolidayCalendarPenalty)
         }

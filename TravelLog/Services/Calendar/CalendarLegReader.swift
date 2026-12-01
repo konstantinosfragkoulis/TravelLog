@@ -80,15 +80,26 @@ nonisolated enum CalendarLegReader {
         }
 
         var parsed = route(inTitle: title, isTransport: true, isAirportCode: isAirportCode)
+        // A title origin that is the vessel's name, or the destination
+        // written again ("from JFK to JFK"), says nothing about where the
+        // leg leaves from.
+        if namesVehicle(parsed.origin, beside: parsed.destination) || sameEnd(parsed.origin, parsed.destination) {
+            parsed.origin = nil
+        }
         // The location is the departure: it fills the origin the title left
         // out, and stands for nothing else. A location that repeats the
         // destination ("Flight to Nice" at "Nice") is where the leg goes.
+        // Where the title names its origin, the title wins: the location
+        // lends it an airport code only when the two share a name ("from
+        // Mirrow to Oslo" at "Mirrow MAD", "London Heathrow" at "Heathrow
+        // Airport (LHR)"), never at another city's airport.
         if let location, !location.isEmpty, !repeatsDestination(location, parsed.destination) {
             let fromLocation = endpoint(fromLocation: location, isAirportCode: isAirportCode)
             if parsed.origin == nil || parsed.origin?.isEmpty == true {
                 parsed.origin = fromLocation
             } else if parsed.origin?.airportCode == nil, let code = fromLocation.airportCode,
-                      parsed.destination?.airportCode != code {
+                      parsed.destination?.airportCode != code,
+                      let text = parsed.origin?.text, sharesName(text, location) {
                 parsed.origin = CalendarLegReading.Endpoint(text: parsed.origin?.text, airportCode: code)
             }
         }
@@ -106,6 +117,46 @@ nonisolated enum CalendarLegReader {
             placeText: nil, placeIsBareTitle: false, isNotUsersTravel: notUsers)
         reading.goesHome = parsed.destination == nil && saysReturnHome(title)
         return reading
+    }
+
+    /// Whether a route's origin is the vessel or train it travels on, not a
+    /// place: a ferry booking writes "Boat: <operator> from SEA STAR to Port
+    /// Elara", the ship's name in capitals where the port belongs. An origin
+    /// written wholly in capitals beside a destination in ordinary case is
+    /// such a name. Feeds that write both ends in capitals ("ATHENS -
+    /// LONDON", "PARIS CDG → NEW YORK JFK") keep both, and so does a bare
+    /// code ("JFK"), which carries no text. A return leg anchors at its
+    /// origin, so a vessel name that geocodes would otherwise name the trip.
+    static func namesVehicle(
+        _ origin: CalendarLegReading.Endpoint?, beside destination: CalendarLegReading.Endpoint?
+    ) -> Bool {
+        guard let origin = origin?.text, let destination = destination?.text else { return false }
+        let words = origin.split(whereSeparator: { !$0.isLetter }).filter { $0.count >= 2 }
+        let shouted = !words.isEmpty && words.allSatisfy { word in
+            word.contains(where: \.isCased) && !word.contains(where: \.isLowercase)
+        }
+        return shouted && destination.contains(where: \.isLowercase)
+    }
+
+    /// Whether two texts share a word of three letters or more, case,
+    /// accent and script folded.
+    static func sharesName(_ a: String, _ b: String) -> Bool {
+        func words(_ text: String) -> Set<String> {
+            Set(TripTitleStore.normalizedPlaceName(text)
+                .split(whereSeparator: { !$0.isLetter }).filter { $0.count >= 3 }.map(String.init))
+        }
+        return !words(a).isDisjoint(with: words(b))
+    }
+
+    /// Whether a route's two ends are written the same: one code, or one
+    /// name, at both.
+    static func sameEnd(_ origin: CalendarLegReading.Endpoint?, _ destination: CalendarLegReading.Endpoint?) -> Bool {
+        guard let origin, let destination, !origin.isEmpty else { return false }
+        if let code = origin.airportCode, code == destination.airportCode { return true }
+        guard origin.airportCode == nil, destination.airportCode == nil, let from = origin.text,
+              let to = destination.text else { return false }
+        let key = PlannedTripChainer.normalized(from)
+        return !key.isEmpty && key == PlannedTripChainer.normalized(to)
     }
 
     /// Whether a transport event's location names the place its title goes
