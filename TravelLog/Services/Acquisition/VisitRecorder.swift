@@ -143,8 +143,10 @@ actor VisitRecorder {
             return .ignored
         }
 
-        let lowerBound = arrival.addingTimeInterval(-1)
-        let upperBound = arrival.addingTimeInterval(1)
+        // One visit's callbacks re-estimate its arrival by a few seconds
+        // (`VisitIdentity`): a closing callback must find the open row.
+        let lowerBound = arrival.addingTimeInterval(-VisitIdentity.arrivalTolerance)
+        let upperBound = arrival.addingTimeInterval(VisitIdentity.arrivalTolerance)
         let predicate = #Predicate<Visit> {
             $0.arrivalDate >= lowerBound && $0.arrivalDate <= upperBound
         }
@@ -160,19 +162,16 @@ actor VisitRecorder {
             return .failed
         }
 
-        let incomingLocation = CLLocation(
-            latitude: observation.latitude,
-            longitude: observation.longitude)
-        let compatible = candidates.filter { visit in
-            guard Self.sameDateBits(visit.arrivalDate, arrival) else {
-                return false
-            }
-            let persistedLocation = CLLocation(
-                latitude: visit.latitude,
-                longitude: visit.longitude)
-            return incomingLocation.distance(from: persistedLocation) <= 3000
+        let compatible = candidates.filter {
+            VisitIdentity.isSameVisit(
+                $0, arrival: arrival,
+                latitude: observation.latitude, longitude: observation.longitude)
         }
+        // The nearest arrival first, so an exact redelivery meets its own row.
         let existing = compatible.min { lhs, rhs in
+            let lhsGap = abs(lhs.arrivalDate.timeIntervalSince(arrival))
+            let rhsGap = abs(rhs.arrivalDate.timeIntervalSince(arrival))
+            if lhsGap != rhsGap { return lhsGap < rhsGap }
             let lhsClosed = lhs.departureDate != nil
             let rhsClosed = rhs.departureDate != nil
             if lhsClosed != rhsClosed { return lhsClosed }
@@ -215,6 +214,8 @@ actor VisitRecorder {
             return .ignored
         }
 
+        // The row keeps the arrival it was first recorded with; a closing
+        // callback's re-estimate differs from it by seconds.
         if existing.departureDate == nil,
            let departure = observation.departureDate {
             existing.departureDate = departure

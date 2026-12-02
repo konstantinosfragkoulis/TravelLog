@@ -358,6 +358,14 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
                     }
                 }
 
+                // Re-point stored Visit links at the stays they lie in, under the
+                // gate so no clustering unit moves a stay meanwhile.
+                if !UserDefaults.standard.bool(forKey: Self.visitStayRelinkCompletedKey) {
+                    await PipelineGate.shared.run(touching: [.visit]) {
+                        await Self.runVisitStayRelinkIfNeeded()
+                    }
+                }
+
                 // Recompute destination-only country codes under the gate, only on foreground launch.
                 // This precedes geocoding; the later metro refresh performs the authoritative
                 // summary recompute after restored country data is available.
@@ -622,7 +630,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
             await PipelineGate.shared.run(touching: []) {
                 // Publish exactly what the batch's saves wrote, before the gate
                 // releases, so the next unit never reads an uninvalidated home index.
-                let changes = await recorder.processLocations(candidates)
+                let changes = await recorder.processLocations(candidates, jumpStateDefaults: .standard)
                 await StoreChangeTracker.shared.bump(changes)
                 // A Visit callback whose save failed is retried on the next
                 // trigger, a fix included: the platform need not redeliver it.

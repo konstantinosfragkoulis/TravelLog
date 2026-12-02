@@ -466,6 +466,8 @@ extension PingRecorder {
     func saveImportBatch() throws {
         applyAffectedTripReconciliation()
         do {
+            try StayLegs.releaseLegs(aroundMoved: Array(pendingMovedHosts.values), in: modelContext)
+            pendingMovedHosts.removeAll()
             #if DEBUG
             importBatchSaveCallCountForTesting += 1
             if failNextImportBatchSaveForTesting
@@ -494,6 +496,7 @@ extension PingRecorder {
         affectedTripIDs.removeAll()
         affectedTripTitleSnapshots.removeAll()
         pendingDetachedMembers.removeAll()
+        pendingMovedHosts.removeAll()
     }
 
     /// Logs the stays this context's committed save took out of completed
@@ -750,11 +753,16 @@ extension PingRecorder {
 
         // MUST match StayClusterer's running-average formula so live and import paths yield identical centroids.
         let n = Double(stay.pingCount)
+        let previousCentroid = (stay.centroidLatitude, stay.centroidLongitude)
         stay.centroidLatitude = stay.centroidLatitude + (ping.latitude - stay.centroidLatitude) / n
         // Use the clusterer's dateline-safe running mean to preserve identical centroids.
         stay.centroidLongitude = GeoMath.runningMeanLongitude(
             current: stay.centroidLongitude, adding: ping.longitude, newCount: n
         )
+        // Its leg and the next stay's were measured from the old centroid.
+        if previousCentroid != (stay.centroidLatitude, stay.centroidLongitude) {
+            pendingMovedHosts[ObjectIdentifier(stay)] = stay
+        }
 
         // Mirror StayClusterer's H3 update when centroid drift crosses a hex boundary.
         if let updatedH3 = H3Service.cellIndex(latitude: stay.centroidLatitude, longitude: stay.centroidLongitude) {

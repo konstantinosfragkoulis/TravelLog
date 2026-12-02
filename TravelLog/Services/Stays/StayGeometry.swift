@@ -142,12 +142,12 @@ nonisolated struct StayGeometry: Equatable, Sendable {
         }
         var groups: [[StayGeometryVisit]] = []
         for visit in valid {
-            let bits = visit.arrivalDate.timeIntervalSinceReferenceDate.bitPattern
-            let location = CLLocation(latitude: visit.latitude, longitude: visit.longitude)
+            // Rows of one visit (`VisitIdentity`), whatever its arrival re-estimates.
             if let index = groups.firstIndex(where: { group in
-                group[0].arrivalDate.timeIntervalSinceReferenceDate.bitPattern == bits
-                    && location.distance(from: CLLocation(latitude: group[0].latitude,
-                        longitude: group[0].longitude)) <= 3_000
+                VisitIdentity.isSameVisit(
+                    arrival: visit.arrivalDate, latitude: visit.latitude, longitude: visit.longitude,
+                    asArrival: group[0].arrivalDate, latitude: group[0].latitude,
+                    longitude: group[0].longitude)
             }) {
                 groups[index].append(visit)
             } else {

@@ -193,6 +193,8 @@ enum DataWipe {
         defaults.removeObject(forKey: TripGapAnswers.confirmedKey)
         // RootView's photo-import banner dismissal (its `@AppStorage` key).
         defaults.removeObject(forKey: "photoImportBannerDismissedSessionKey")
+        // The live jump filter's anchor is this device's last accepted fix.
+        defaults.removeObject(forKey: PingRecorder.jumpStateKey)
         // The Calendar thin-history probe copied an account name; Delete
         // Calendar Data clears the same state. The calendar selection stays.
         CalendarEnricher.clearThinHistoryProbeState(in: defaults)

@@ -202,7 +202,9 @@ final class LocationService: NSObject, Sendable {
         // rule (`HexVisibility`, a flight journey's waypoints) and TransitInferer's
         // geometry-only `.flight` detection (≥300 km + airport endpoint +
         // impossible ground speed) keep most of them off "visited" surfaces.
-        // Best-effort by design; not a guarantee.
+        // Best-effort by design; not a guarantee. A fix without altitude that
+        // no transport could reach from the previous accepted fix is dropped
+        // later, where that fix can be read (`PingRecorder.impliesImpossibleJump`).
         if location.altitude > 5000,
            location.verticalAccuracy >= 0,
            location.verticalAccuracy <= 200 {

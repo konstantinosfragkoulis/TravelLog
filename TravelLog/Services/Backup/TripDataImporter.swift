@@ -864,17 +864,23 @@ actor TripDataImporter {
         }
         // Never serve a home-place snapshot built from rolled-back rows.
         TripTitleStore.invalidateHomePlaceIndex()
+        #if DEBUG
+        let backfillDefaults = BackfillTestScope.defaultsSuiteName
+            .flatMap { UserDefaults(suiteName: $0) } ?? .standard
+        #else
+        let backfillDefaults = UserDefaults.standard
+        #endif
         if finalSaved, committedInsertedStays > 0 {
             // Imported stays can carry pre-cap landmass island names; the import
             // heal skips stays whose islandName is non-nil, so the whole-store
             // backfill runs again.
-            #if DEBUG
-            let backfillDefaults = BackfillTestScope.defaultsSuiteName
-                .flatMap { UserDefaults(suiteName: $0) } ?? .standard
-            #else
-            let backfillDefaults = UserDefaults.standard
-            #endif
             backfillDefaults.removeObject(forKey: AppDelegate.offlineGeocoderBackfillCompletedKey)
+        }
+        if finalSaved, committedInsertedStays > 0 || insertedVisits > 0 {
+            // A backup's Visit links come from the build that wrote it, and
+            // added stays can host stored Visits: the launch pass re-points
+            // every link again.
+            backfillDefaults.removeObject(forKey: AppDelegate.visitStayRelinkCompletedKey)
         }
         // Backup titles can come from an older build (a model title, or the
         // retired prompt spelling "Troms"), and the launch pass that derives

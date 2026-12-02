@@ -43,10 +43,11 @@ actor StayClusterer {
     }
 
     func clusterUnprocessedPingsReportingChanges(
+        defaults: UserDefaults = .standard,
         beforeSave: @escaping @Sendable () throws -> Void
     ) async -> (created: Int, needsPublication: Bool, pendingLocalities: PendingLocalities, failed: Bool, changes: StoreChange) {
         await SaveTestHook.$beforeSave.withValue(beforeSave) {
-            await clusterUnprocessedPingsReportingChanges()
+            await clusterUnprocessedPingsReportingChanges(defaults: defaults)
         }
     }
     #endif
@@ -72,6 +73,27 @@ actor StayClusterer {
     /// before the apply, or that a stopped or failed call did not finish, with the floor
     /// they were retained under. Memory only.
     private var retainedLocalities = PendingLocalities.empty
+
+    /// The span of every stay a run moved or made, and the stays it shrank:
+    /// their Visits are re-pointed (`VisitStayLinks`) in the run's Visit
+    /// save. Kept until that save commits, so a run whose ping batch
+    /// committed but whose Visit save failed leaves it owed to the next;
+    /// that failure also re-arms the launch repair, which outlives the
+    /// process.
+    private var relinkSpan: ClosedRange<Date>?
+    private var relinkStayIDs: Set<UUID> = []
+
+    /// Stored stays the walk moved the centroid of, and the stays it made.
+    /// Reset at the start of each run.
+    private var movedCentroids: [ObjectIdentifier: Stay] = [:]
+    private var createdStays: Set<ObjectIdentifier> = []
+
+    /// Notes a stay that spanned `start...end` before this run moved it.
+    private func noteMoved(_ stay: Stay, from start: Date, to end: Date) {
+        let lower = min(start, stay.startTime), upper = max(end, stay.endTime, lower)
+        relinkSpan = relinkSpan.map { min($0.lowerBound, lower)...max($0.upperBound, upper) } ?? lower...upper
+        if stay.startTime > start || stay.endTime < end { relinkStayIDs.insert(stay.id) }
+    }
 
     /// Candidate UUIDs one apply fetch matches in a single predicate: `Stay.id` has no index,
     /// so a fetch per answer would scan the table once per candidate inside the gate.
@@ -133,6 +155,8 @@ actor StayClusterer {
         }
         isRunning = true
         defer { isRunning = false }
+        movedCentroids = [:]
+        createdStays = []
         // Read before any row: callers hold the gate, so no wipe commits during the run.
         let wipeFloor = Self.wipeFloor(in: defaults)
 
@@ -310,7 +334,9 @@ actor StayClusterer {
                         }
                         // Floor at current endTime, not startTime: closing may only extend the stay.
                         let before = stay.durationMinutes
+                        let closedEnd = stay.endTime
                         stay.endTime = max(candidate, stay.endTime)
+                        noteMoved(stay, from: stay.startTime, to: closedEnd)
                         stay.durationMinutes = max(0, Int(stay.endTime.timeIntervalSince(stay.startTime) / 60))
                         StayClassificationInputs.releaseOutgrownShortStop(stay, fromMinutes: before)
                         // Weather aggregated for the old UTC day span no longer describes the closed stay.
@@ -334,6 +360,8 @@ actor StayClusterer {
                     insertedStays.append(newStay)
                     insertedSuccessorStarts.insert(next)
                 }
+                createdStays.insert(ObjectIdentifier(newStay))
+                noteMoved(newStay, from: newStay.startTime, to: newStay.endTime)
 
                 currentStay = newStay
                 currentStayPingCount = 1
@@ -360,9 +388,11 @@ actor StayClusterer {
                 stay.pingCount = currentStayPingCount
                 // Never move endTime backward or persist endTime < startTime, even for out-of-order pings.
                 let before = stay.durationMinutes
+                let extendedEnd = stay.endTime
                 stay.endTime = max(stay.endTime, ping.timestamp)
                 stay.durationMinutes = max(0, Int(stay.endTime.timeIntervalSince(stay.startTime) / 60))
                 StayClassificationInputs.releaseOutgrownShortStop(stay, fromMinutes: before)
+                noteMoved(stay, from: stay.startTime, to: extendedEnd)
 
                 let n = Double(currentStayPingCount)
                 currentCentroidLat = currentCentroidLat + (ping.latitude - currentCentroidLat) / n
@@ -370,6 +400,13 @@ actor StayClusterer {
                 currentCentroidLon = GeoMath.runningMeanLongitude(
                     current: currentCentroidLon, adding: ping.longitude, newCount: n
                 )
+                // A stored stay's inbound leg, and the next stay's, were
+                // measured from the old centroid (`StayLegs`); a stay this
+                // run made has none yet.
+                if stay.centroidLatitude != currentCentroidLat || stay.centroidLongitude != currentCentroidLon,
+                   !createdStays.contains(ObjectIdentifier(stay)) {
+                    movedCentroids[ObjectIdentifier(stay)] = stay
+                }
                 stay.centroidLatitude = currentCentroidLat
                 stay.centroidLongitude = currentCentroidLon
 
@@ -405,6 +442,7 @@ actor StayClusterer {
         if !unprocessedPings.isEmpty {
             do {
                 try invalidateLegsAfterInsertions(insertedStays, successorStarts: insertedSuccessorStarts)
+                try StayLegs.releaseLegs(aroundMoved: Array(movedCentroids.values), in: modelContext)
                 invalidateChangedTitles(titleSnapshots)
                 needsPublication = modelContext.hasChanges || needsPublication
                 changes.formUnion(StoreChange.pending(in: modelContext))
@@ -433,7 +471,14 @@ actor StayClusterer {
                 titleSnapshots: &visitSnapshots,
                 pendingStays: &pendingStays
             )
-            if result.mutated {
+            // Visits the moved stays hold, or now hold more of, name them.
+            var relinked = 0
+            if relinkSpan != nil || !relinkStayIDs.isEmpty {
+                relinked = try VisitStayLinks.relink(
+                    arrivingIn: relinkSpan ?? Date.distantPast...Date.distantPast,
+                    linkedTo: relinkStayIDs, in: modelContext)
+            }
+            if result.mutated || relinked > 0 {
                 invalidateChangedTitles(visitSnapshots)
                 needsPublication = modelContext.hasChanges || needsPublication
                 changes.formUnion(StoreChange.pending(in: modelContext))
@@ -442,6 +487,8 @@ actor StayClusterer {
                 #endif
                 try modelContext.save()
             }
+            relinkSpan = nil
+            relinkStayIDs = []
             newStaysCreated += result.created
         } catch {
             modelContext.rollback()
@@ -449,6 +496,9 @@ actor StayClusterer {
             pendingStays.removeSubrange(committedPendingCount...)
             // The committed ping batch keeps its count and candidates.
             visitsFailed = true
+            if relinkSpan != nil || !relinkStayIDs.isEmpty {
+                defaults.removeObject(forKey: AppDelegate.visitStayRelinkCompletedKey)
+            }
             logger.error("Failed to reconcile visits: \(error.localizedDescription)")
         }
 
@@ -813,20 +863,17 @@ actor StayClusterer {
             // A completed Visit group is a resumable boundary. Keep the
             // unvisited groups pending so background expiry stops promptly.
             guard !Task.isCancelled, ProcessInfo.processInfo.thermalState != .critical else { break }
-            let lowerBound = seed.arrivalDate.addingTimeInterval(-1)
-            let upperBound = seed.arrivalDate.addingTimeInterval(1)
+            // Rows of one visit (`VisitIdentity`): a closing callback whose
+            // arrival was re-estimated joins the open row's group and link.
+            let lowerBound = seed.arrivalDate.addingTimeInterval(-VisitIdentity.arrivalTolerance)
+            let upperBound = seed.arrivalDate.addingTimeInterval(VisitIdentity.arrivalTolerance)
             let siblingPredicate = #Predicate<Visit> {
                 $0.arrivalDate >= lowerBound && $0.arrivalDate <= upperBound
             }
-            let seedArrivalBits = seed.arrivalDate.timeIntervalSinceReferenceDate.bitPattern
-            let seedLocation = CLLocation(latitude: seed.latitude, longitude: seed.longitude)
             let siblings = try modelContext.fetch(FetchDescriptor<Visit>(
                 predicate: siblingPredicate)).filter {
-                $0.arrivalDate.timeIntervalSinceReferenceDate.bitPattern
-                    == seedArrivalBits
-                    && seedLocation.distance(from: CLLocation(
-                        latitude: $0.latitude, longitude: $0.longitude))
-                        <= Self.distanceThresholdMeters
+                VisitIdentity.isSameVisit(
+                    $0, arrival: seed.arrivalDate, latitude: seed.latitude, longitude: seed.longitude)
             }
 
             guard let canonical = siblings.min(by: { lhs, rhs in
@@ -919,12 +966,25 @@ actor StayClusterer {
                     return (candidate, distance, overlap)
                 }
 
+                // A stay the Visit overlaps is where the user was: a nearer one
+                // hours away cannot hold the Visit past the stays between them.
+                // Among those, the ranking the link keeps (`VisitStayLinks`),
+                // so the stay this Visit reshapes is the one it names. Without
+                // one, the nearest place, then the shortest gap.
+                let overlapping = scored.filter { $0.2 > 0 }
+                func gap(_ candidate: Stay) -> TimeInterval {
+                    max(arrival.timeIntervalSince(candidate.endTime),
+                        candidate.startTime.timeIntervalSince(effectiveEnd), 0)
+                }
                 let nearestDistance = scored.lazy.map { $0.1 }.min() ?? 0
-                let selected = scored.lazy.filter { $0.1 <= nearestDistance + 300 }
-                    .min {
-                        $0.2 != $1.2
-                            ? $0.2 > $1.2
-                            : $0.0.id.uuidString < $1.0.id.uuidString
+                let selected = overlapping.isEmpty
+                    ? scored.lazy.filter { $0.1 <= nearestDistance + 300 }
+                        .min {
+                            gap($0.0) != gap($1.0) ? gap($0.0) < gap($1.0)
+                                : $0.0.id.uuidString < $1.0.id.uuidString
+                        }?.0
+                    : overlapping.min {
+                        VisitStayLinks.prefers(($0.2, $0.1, $0.0.id), over: ($1.2, $1.1, $1.0.id))
                     }?.0
 
                 if let selected {
@@ -1016,11 +1076,13 @@ actor StayClusterer {
 
         var resumedStay: Stay?
         var mutatedPrevious: Stay?
+        var previousRow: Stay?
         var previousOriginalStart: Date?
         var previousOriginalEnd: Date?
         var previousWeatherKey: WeatherEnricher.WeatherValidityKey?
         if let previous = try StayClusterer.previousStay(in: modelContext, before: originalStart, excluding: stay.id),
            previous.endTime >= proposedStart {
+            previousRow = previous
             previousOriginalStart = previous.startTime
             previousOriginalEnd = previous.endTime
             previousWeatherKey = WeatherEnricher.WeatherValidityKey(previous)
@@ -1080,6 +1142,8 @@ actor StayClusterer {
         }
 
         if stay.pingCount == 0 {
+            let centroidMoves = stay.centroidLatitude != visit.latitude
+                || stay.centroidLongitude != visit.longitude
             stay.centroidLatitude = visit.latitude
             stay.centroidLongitude = visit.longitude
             if let h3Index = H3Service.cellIndex(
@@ -1089,6 +1153,8 @@ actor StayClusterer {
             stay.isAirport = AirportDetector.shared.isNearAirport(
                 CLLocationCoordinate2D(
                     latitude: visit.latitude, longitude: visit.longitude))
+            // Legs measured from the old centroid are measured again (`StayLegs`).
+            if centroidMoves { try StayLegs.releaseLegs(aroundMoved: [stay], in: modelContext) }
         }
         let originalMinutes = max(0, Int(originalEnd.timeIntervalSince(originalStart) / 60))
         stay.durationMinutes = max(0, Int(
@@ -1114,6 +1180,11 @@ actor StayClusterer {
         if let previous = mutatedPrevious, let previousWeatherKey {
             WeatherEnricher.clearWeatherIfKeyChanged(previous, from: previousWeatherKey)
         }
+        noteMoved(stay, from: originalStart, to: originalEnd)
+        if let previous = previousRow, let previousOriginalStart, let previousOriginalEnd {
+            noteMoved(previous, from: previousOriginalStart, to: previousOriginalEnd)
+        }
+        if let resumedStay { noteMoved(resumedStay, from: resumedStay.startTime, to: resumedStay.endTime) }
         return resumedStay
     }
 
@@ -1207,8 +1278,13 @@ actor StayClusterer {
 
         host.pingIDs = pingIDs.filter { !afterIDs.contains($0) }
         host.pingCount = before.count
+        let hostCentroidMoves = host.centroidLatitude != kept.latitude
+            || host.centroidLongitude != kept.longitude
         host.centroidLatitude = kept.latitude
         host.centroidLongitude = kept.longitude
+        // Its inbound leg was measured from the whole stay's centroid
+        // (`StayLegs`); the leg after it now starts the resumed stay.
+        if hostCentroidMoves { try StayLegs.releaseLegs(aroundMoved: [host], in: modelContext) }
         if let h3Index = H3Service.cellIndex(latitude: kept.latitude,
                                              longitude: kept.longitude) {
             host.h3IndexRes6 = h3Index

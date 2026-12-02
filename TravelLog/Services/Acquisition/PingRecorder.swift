@@ -131,6 +131,9 @@ actor PingRecorder {
         let source: DataSource
     }
     private var pendingLiveIndexEntries: [PendingLiveIndexEntry] = []
+    /// The impossible-jump state (`judgeJump`), loaded from and saved to
+    /// the caller's `jumpStateDefaults` around each live batch.
+    private var jumpState = JumpState()
 
     /// Parent Trips touched by import absorption; summary recomputation propagates `.merged`
     /// even during background import, when TripClassifier is deliberately skipped.
@@ -142,6 +145,9 @@ actor PingRecorder {
     /// unsaved work, by trip id: logged once the save commits, dropped with a
     /// rollback (`PhotoLineageStore.detachedMembers`).
     var pendingDetachedMembers: [UUID: Set<UUID>] = [:]
+    /// Host stays import absorption moved in this context's unsaved work:
+    /// their legs are released (`StayLegs`) in the batch's save.
+    var pendingMovedHosts: [ObjectIdentifier: Stay] = [:]
 
     #if DEBUG
     var geocodeSaveFailuresForTesting = 0
@@ -223,11 +229,25 @@ actor PingRecorder {
     /// dropped permanently, retries included. The batch saves or rolls back
     /// as one unit: a failed save discards its inserts and restores the live
     /// reentry cursor, leaving the bounded retry buffer as the only owner.
+    /// `jumpStateDefaults` persists the impossible-jump state (`JumpState`)
+    /// across launches; nil keeps it in this recorder only.
     @discardableResult
     func processLocations(
         _ candidates: [LiveLocationCandidate],
-        defaults: UserDefaults = .standard
+        defaults: UserDefaults = .standard,
+        jumpStateDefaults: UserDefaults? = nil
     ) async -> StoreChange {
+        if let jumpStateDefaults {
+            jumpState = jumpStateDefaults.data(forKey: Self.jumpStateKey)
+                .flatMap { try? JSONDecoder().decode(JumpState.self, from: $0) } ?? JumpState()
+        }
+        let jumpStateBefore = jumpState
+        defer {
+            if let jumpStateDefaults, jumpState != jumpStateBefore,
+               let data = try? JSONEncoder().encode(jumpState) {
+                jumpStateDefaults.set(data, forKey: Self.jumpStateKey)
+            }
+        }
         let acceptanceFloor = defaults.object(
             forKey: Self.liveAcceptanceFloorKey) as? Date
         let retried = PingRetryBufferPolicy.admitted(
@@ -297,6 +317,9 @@ actor PingRecorder {
             // unsaved inserts; drop it like rollbackImportBatch so the next
             // photo commit rebuilds from committed rows.
             importDedupIndex = nil
+            // The retry judges the batch again from the state before it: an
+            // anchor it advanced to would let an earlier ghost pass as older.
+            jumpState = jumpStateBefore
             failedLiveCandidates = PingRetryBufferPolicy.retainedAfterFailure(
                 candidatesToProcess)
             logger.error("Failed to save pings: \(error.localizedDescription)")
@@ -339,6 +362,11 @@ actor PingRecorder {
             horizontalAccuracy: candidate.horizontalAccuracy
         ) {
             logger.debug("Skipping duplicate ping at \(candidate.timestamp)")
+            return
+        }
+
+        if isImpossibleJump(candidate) {
+            logger.notice("Rejected a live fix without altitude that no transport could reach from the previous fix.")
             return
         }
 
@@ -448,6 +476,123 @@ actor PingRecorder {
             return newLocation.distance(from: existingLocation) < spatialThresholdMeters
                 && !Self.refines(horizontalAccuracy, stored: ping.horizontalAccuracy)
         }
+    }
+
+    // MARK: - Impossible jumps
+
+    /// Fastest sustained ground transport: high-speed rail runs at up to
+    /// 350 km/h, and the one commercial maglev peaks at 431 km/h for about a
+    /// minute while averaging far less over its line.
+    nonisolated static let maxGroundSpeedMetersPerSecond: Double = 400 / 3.6
+    /// An airliner's ground speed with the strongest jet stream behind it.
+    nonisolated static let maxAirSpeedMetersPerSecond: Double = 1_300 / 3.6
+    /// Time a ground-to-ground flight loses below that speed: the take-off
+    /// roll, climb, descent and landing take far longer than this.
+    nonisolated static let takeOffAndLandingSeconds: TimeInterval = 5 * 60
+    /// Beyond this a previous fix bounds nothing: the air allowance alone
+    /// covers half the Earth's circumference.
+    nonisolated static let jumpLookbackSeconds: TimeInterval = 16 * 60 * 60
+
+    /// Whether a fix without a valid altitude lies farther from the previous
+    /// accepted fix than anything could have travelled since, both fixes'
+    /// accuracies granted: farther than the fastest ground transport, and
+    /// farther than an airliner after taking off and landing. Such a fix is
+    /// a stale or mislocated Wi-Fi or cell position (a GNSS fix carries an
+    /// altitude), and one bad fix would make a stay, a map cell and a leg.
+    /// A real flight's first fix on landing is hours of flying away from the
+    /// last one before it, so it passes; a fix with a valid altitude is never
+    /// judged here. Only the previous fix is read: the next one arrives in a
+    /// later wake, after this one would already have been placed.
+    nonisolated static func impliesImpossibleJump(
+        fromTime previousTime: Date, latitude previousLatitude: Double, longitude previousLongitude: Double,
+        accuracy previousAccuracy: Double,
+        toTime time: Date, latitude: Double, longitude: Double, accuracy: Double, verticalAccuracy: Double
+    ) -> Bool {
+        guard verticalAccuracy < 0 else { return false }
+        let elapsed = time.timeIntervalSince(previousTime)
+        guard elapsed >= 0 else { return false }
+        let distance = CLLocation(latitude: previousLatitude, longitude: previousLongitude)
+            .distance(from: CLLocation(latitude: latitude, longitude: longitude))
+            - max(previousAccuracy, 0) - max(accuracy, 0)
+        let reach = max(maxGroundSpeedMetersPerSecond * elapsed,
+                        maxAirSpeedMetersPerSecond * max(0, elapsed - takeOffAndLandingSeconds))
+        return distance > reach
+    }
+
+    /// One live fix as the jump rule reads it.
+    nonisolated struct JumpFix: Codable, Equatable, Sendable {
+        var timestamp: Date
+        var latitude: Double
+        var longitude: Double
+        var accuracy: Double
+    }
+
+    /// What the jump rule remembers between fixes: the last fix this device
+    /// accepted, and the last it rejected since. Device-local (never a
+    /// store row, so another device's fixes never judge this one's) and
+    /// persisted, so a background relaunch keeps judging.
+    nonisolated struct JumpState: Codable, Equatable, Sendable {
+        var anchor: JumpFix?
+        var rejected: JumpFix?
+    }
+
+    nonisolated static let jumpStateKey = "liveFixJumpState"
+
+    /// Two rejected fixes at least this far apart that agree with each
+    /// other outvote the anchor: a wrong fix that once passed (a
+    /// mislocated Wi-Fi fix after hours without one) must not lock out
+    /// right ones until the allowance grows past it. A stale position
+    /// repeated within the minute does not count twice.
+    nonisolated static let jumpRecoverySeconds: TimeInterval = 60
+
+    /// Judges one live fix and returns the state after it. A fix with a
+    /// valid altitude, the first fix, one older than the anchor or one
+    /// arriving `jumpLookbackSeconds` after it is accepted unjudged; one
+    /// stamped with the anchor's own time is judged (no time to travel).
+    /// The first rejected fix after the anchor is kept as the witness; a
+    /// later rejected fix that agrees with it (each reachable from the
+    /// other) keeps it, so fixes arriving faster than `jumpRecoverySeconds`
+    /// still recover, and one that disagrees replaces it. A rejected fix
+    /// that agrees with a witness `jumpRecoverySeconds` or more older is
+    /// accepted and becomes the anchor. Every accepted fix at or after the
+    /// anchor's time becomes it.
+    nonisolated static func judgeJump(
+        _ fix: JumpFix, verticalAccuracy: Double, state: JumpState
+    ) -> (accepted: Bool, state: JumpState) {
+        func accept() -> (Bool, JumpState) {
+            let newer = state.anchor.map { fix.timestamp >= $0.timestamp } ?? true
+            return (true, JumpState(anchor: newer ? fix : state.anchor, rejected: nil))
+        }
+        guard verticalAccuracy < 0, let anchor = state.anchor,
+              fix.timestamp >= anchor.timestamp,
+              fix.timestamp.timeIntervalSince(anchor.timestamp) < jumpLookbackSeconds
+        else { return accept() }
+        func impossible(from start: JumpFix) -> Bool {
+            impliesImpossibleJump(
+                fromTime: start.timestamp, latitude: start.latitude, longitude: start.longitude,
+                accuracy: start.accuracy, toTime: fix.timestamp, latitude: fix.latitude,
+                longitude: fix.longitude, accuracy: fix.accuracy, verticalAccuracy: verticalAccuracy)
+        }
+        guard impossible(from: anchor) else { return accept() }
+        if let witness = state.rejected, witness.timestamp >= anchor.timestamp,
+           !impossible(from: witness) {
+            if fix.timestamp.timeIntervalSince(witness.timestamp) >= jumpRecoverySeconds {
+                return accept()
+            }
+            return (false, state)
+        }
+        return (false, JumpState(anchor: anchor, rejected: fix))
+    }
+
+    /// Judges `candidate` against this device's jump state and records the
+    /// outcome. No store read: another device's synced fixes never judge it.
+    private func isImpossibleJump(_ candidate: LiveLocationCandidate) -> Bool {
+        let judged = Self.judgeJump(
+            JumpFix(timestamp: candidate.timestamp, latitude: candidate.latitude,
+                    longitude: candidate.longitude, accuracy: candidate.horizontalAccuracy),
+            verticalAccuracy: candidate.verticalAccuracy, state: jumpState)
+        jumpState = judged.state
+        return !judged.accepted
     }
 
     /// Whether a fix of `accuracy` metres refines a stored one: at least twice

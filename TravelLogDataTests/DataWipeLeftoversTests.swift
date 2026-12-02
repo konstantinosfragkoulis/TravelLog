@@ -57,6 +57,7 @@ struct DataWipeLeftoversTests {
         TemporaryHomeSuggestion.dismiss(UUID(), defaults: defaults)
         TemporaryHomeCards.dismissEndHint(id: UUID(), backHomeSince: .now, defaults: defaults)
         defaults.set("session|1", forKey: "photoImportBannerDismissedSessionKey")
+        defaults.set(Data("{}".utf8), forKey: PingRecorder.jumpStateKey)
         defaults.set(Date.now, forKey: HomeAreaHealing.coverageStampedAtKey)
         defaults.set(true, forKey: CalendarEnricher.thinHistoryProbeCompletedKey)
         defaults.set("Work Exchange", forKey: CalendarEnricher.thinHistoryAccountKey)
@@ -79,7 +80,7 @@ struct DataWipeLeftoversTests {
         "homeAreaCoverageSnapshotAt_v1", "calendarThinHistoryProbe_v1",
         "calendarThinHistoryAccount", "calendarThinHistoryTipDismissed",
         "tripGapConfirmedOneTrip_v1", "flightTimeOverrides_v1", "flightStops_v1",
-        "flightRoutes_v1",
+        "flightRoutes_v1", "liveFixJumpState",
     ]
 
     private func wipe(

@@ -590,6 +590,7 @@ extension AppDelegate {
     nonisolated static var datasetRepairCompletionKeys: [String] {
         [
             airportBackfillDatasetKey,
+            visitStayRelinkCompletedKey,
             tripCountryCodesRecomputeCompletedKey,
             offlineGeocoderBackfillCompletedKey,
             restoreWipedStayCountryCompletedKey,

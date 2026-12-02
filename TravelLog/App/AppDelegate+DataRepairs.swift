@@ -113,6 +113,53 @@ extension AppDelegate {
         return (flagged, true)
     }
 
+    // MARK: - Visit stay links (Dec-2026 repair)
+
+    /// Completion key for re-pointing stored Visit links.
+    nonisolated static let visitStayRelinkCompletedKey = "visitStayRelinkCompleted_v1"
+
+    /// Re-points every linked Visit at the stay at its place that overlaps it
+    /// most (`VisitStayLinks`). Links written once, before clustering
+    /// re-pointed them as stays moved, and those of a closing callback whose
+    /// re-estimated arrival missed its open row, can name a stay the Visit
+    /// does not lie in, which then reads as ended by a departure. Idempotent:
+    /// a link moves only to a stay that overlaps the Visit strictly more, and
+    /// no row is created, deleted or moved, so replicas converge on the same
+    /// links. Re-armed when a clustering run's Visit save fails with links
+    /// owed, and by a backup import that adds stays or Visits. Open rows a
+    /// missed closing callback left beside their closed twin stay as they
+    /// are: no reader counts an open Visit as a departure.
+    nonisolated static func runVisitStayRelinkIfNeeded() async {
+        let defaults = UserDefaults.standard
+        guard !defaults.bool(forKey: visitStayRelinkCompletedKey) else { return }
+        let logger = Logger(subsystem: "com.travellog.app", category: "VisitStayRelink")
+        let passStartedAt = Date.now
+        guard let moved = relinkVisitStays(modelContainer: modelContainer) else {
+            logger.error("Visit relink read or save failed; gate NOT set, will retry next launch.")
+            return
+        }
+        guard mayLatchOneShotBackfill(
+            processedRows: backfillRowCount(Visit.self), passStartedAt: passStartedAt) else {
+            logger.info("Visit relink moved \(moved) link(s), but the store may still be hydrating; gate NOT set.")
+            return
+        }
+        defaults.set(true, forKey: visitStayRelinkCompletedKey)
+        logger.info("Visit relink complete: moved \(moved) link(s).")
+    }
+
+    /// The pass's worker, on its own context; nil when a read or the save failed.
+    nonisolated static func relinkVisitStays(modelContainer: ModelContainer) -> Int? {
+        let context = ModelContext(modelContainer)
+        do {
+            let moved = try VisitStayLinks.relink(arrivingIn: nil, in: context)
+            if context.hasChanges { try context.save() }
+            return moved
+        } catch {
+            context.rollback()
+            return nil
+        }
+    }
+
     // MARK: - Trip countryCodes recompute (transit-stripped)
 
     /// Completion key for destination-only trip country-code recomputation.

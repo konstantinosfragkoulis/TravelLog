@@ -254,7 +254,35 @@ struct VisitRecorderTests {
         #expect(otherDefaults.object(forKey: VisitRecorder.acceptanceFloorKey) as? Date == Self.base)
     }
 
-    @Test func nearbyArrivalBitsStayDistinct() async throws {
+    /// Core Location re-estimates the arrival when it closes a visit: the
+    /// closing callback, seconds off and a few metres away, closes the open
+    /// row, which keeps its first arrival.
+    @Test(arguments: [1.0, 2.3, 3.6, -2.0, 10.0])
+    func reestimatedArrivalClosesOpenRow(offset: TimeInterval) async throws {
+        let suiteName = "VisitRecorderTests-\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suiteName))
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+        let container = try TestSupport.makeInMemoryContainer()
+        let recorder = VisitRecorder(modelContainer: container)
+        let departure = Self.base.addingTimeInterval(3_600)
+
+        await recorder.record(observation(), defaults: UserDefaults(suiteName: suiteName)!)
+        let outcome = await recorder.record(observation(
+            arrival: Self.base.addingTimeInterval(offset), departure: departure,
+            receivedAt: Self.base.addingTimeInterval(3_700),
+            latitude: 37.9839, longitude: 23.7276, accuracy: 60), defaults: UserDefaults(suiteName: suiteName)!)
+
+        let rows = try visits(in: container)
+        #expect(outcome == .recorded)
+        #expect(rows.count == 1)
+        #expect(rows.first?.arrivalDate == Self.base)
+        #expect(rows.first?.departureDate == departure)
+        #expect(rows.first?.isProcessed == false)
+    }
+
+    /// Distinct visits at one place arrive minutes apart: beyond the window
+    /// each callback keeps its own row, open or closed.
+    @Test func arrivalsBeyondTheWindowStayDistinct() async throws {
         let suiteName = "VisitRecorderTests-\(UUID().uuidString)"
         let defaults = try #require(UserDefaults(suiteName: suiteName))
         defer { defaults.removePersistentDomain(forName: suiteName) }
@@ -263,9 +291,44 @@ struct VisitRecorderTests {
 
         await recorder.record(observation(arrival: Self.base), defaults: UserDefaults(suiteName: suiteName)!)
         await recorder.record(observation(
-            arrival: Self.base.addingTimeInterval(0.5)), defaults: UserDefaults(suiteName: suiteName)!)
+            arrival: Self.base.addingTimeInterval(10.5),
+            departure: Self.base.addingTimeInterval(600),
+            receivedAt: Self.base.addingTimeInterval(700)), defaults: UserDefaults(suiteName: suiteName)!)
+        await recorder.record(observation(
+            arrival: Self.base.addingTimeInterval(90)), defaults: UserDefaults(suiteName: suiteName)!)
 
-        #expect(try visits(in: container).count == 2)
+        let rows = try visits(in: container).sorted { $0.arrivalDate < $1.arrivalDate }
+        #expect(rows.count == 3)
+        #expect(rows.first?.departureDate == nil)
+    }
+
+    /// A row's own redelivery wins over a neighbour inside the window: the
+    /// nearest arrival is the row a callback belongs to.
+    @Test func nearestArrivalIsTheRow() async throws {
+        let suiteName = "VisitRecorderTests-\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suiteName))
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+        let container = try TestSupport.makeInMemoryContainer()
+        let context = ModelContext(container)
+        let closed = Visit(
+            arrivalDate: Self.base.addingTimeInterval(-3), departureDate: Self.base.addingTimeInterval(600),
+            latitude: 37.9838, longitude: 23.7275, horizontalAccuracy: 25, receivedAt: Self.base)
+        let open = Visit(
+            arrivalDate: Self.base, latitude: 37.9838, longitude: 23.7275,
+            horizontalAccuracy: 25, receivedAt: Self.base)
+        context.insert(closed)
+        context.insert(open)
+        try context.save()
+        let recorder = VisitRecorder(modelContainer: container)
+        let departure = Self.base.addingTimeInterval(1_200)
+
+        await recorder.record(observation(
+            departure: departure, receivedAt: Self.base.addingTimeInterval(1_300)), defaults: UserDefaults(suiteName: suiteName)!)
+
+        let rows = try visits(in: container)
+        #expect(rows.count == 2)
+        #expect(rows.first { $0.id == open.id }?.departureDate == departure)
+        #expect(rows.first { $0.id == closed.id }?.departureDate == Self.base.addingTimeInterval(600))
     }
 
     @Test func distantCoordinatesStayDistinct() async throws {

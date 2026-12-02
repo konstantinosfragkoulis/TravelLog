@@ -570,6 +570,9 @@ extension PhotoImportService {
         // Untouched stays of any source must remain unchanged.
         // Ids of the stay rows deleted below, UUID twins included.
         var deletedStayIDs: Set<UUID> = []
+        // Hosts whose centroid the repair moves: their legs are released
+        // (`StayLegs`) once every deletion is staged.
+        var movedHosts: [Stay] = []
         for repair in hostRepairs {
             try Task.checkCancellation()
             let stay = repair.stay
@@ -586,6 +589,10 @@ extension PhotoImportService {
             }
 
             let weatherKey = WeatherEnricher.WeatherValidityKey(stay)
+            if stay.centroidLatitude != geometry.centroidLatitude
+                || stay.centroidLongitude != geometry.centroidLongitude {
+                movedHosts.append(stay)
+            }
             stay.pingIDs = repair.remainingIDs
             stay.pingCount = repair.remainingIDs.count
             stay.startTime = geometry.startTime
@@ -788,6 +795,7 @@ extension PhotoImportService {
         #if DEBUG
         if Self.cancelBeforeDiscardSaveForTesting { withUnsafeCurrentTask { $0?.cancel() } }
         #endif
+        try StayLegs.releaseLegs(aroundMoved: movedHosts, in: modelContext)
         try Task.checkCancellation()
         try saveOrThrow()
         return (deletedStayIDs, phantomCells)

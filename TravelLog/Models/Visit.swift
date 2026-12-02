@@ -8,9 +8,13 @@ import SwiftData
 
 /// One evolving Core Location visit observation.
 ///
-/// Logical identity is `arrivalDate`'s exact
-/// `timeIntervalSinceReferenceDate.bitPattern`. The recorder coalesces
-/// exact-arrival callbacks only when their coordinates are within 3,000 m.
+/// Callbacks are one visit when their arrivals lie within a few seconds and
+/// their coordinates within 3,000 m (`VisitIdentity`): Core Location
+/// re-estimates the arrival when it closes a visit. The recorder coalesces
+/// them into one row, which keeps its first arrival.
+///
+/// `stayID` names the stay at the visit's place that overlaps it most
+/// (`VisitStayLinks`); clustering re-points it when stays move.
 ///
 /// `receivedAt` is the receipt time of the latest callback that created or
 /// updated this row. An exact redelivery is a no-op and does not touch it.

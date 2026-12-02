@@ -345,6 +345,26 @@ struct TripDataImporterTests {
         #expect(!defaults.bool(forKey: key))
     }
 
+    @Test("an import that adds stays re-arms the Visit link repair")
+    func importRearmsVisitStayRelink() async throws {
+        let key = AppDelegate.visitStayRelinkCompletedKey
+        let suiteName = "TripDataImporterTests.relink.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suiteName))
+        defaults.set(true, forKey: key)
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+        let payload = try BackupFixture.parse(try Self.baseRoot())
+        let importer = TripDataImporter(
+            modelContainer: try TestSupport.makeInMemoryContainer())
+
+        let outcome = await TripDataImporter.BackfillTestScope.$defaultsSuiteName.withValue(suiteName) {
+            await importer.importTrips(from: payload)
+        }
+
+        #expect(!outcome.saveFailed)
+        #expect(outcome.insertedStays > 0)
+        #expect(!defaults.bool(forKey: key))
+    }
+
     @Test("a place-name geocode heal invalidates generated title derivatives", arguments: [false, true])
     func geocodeHealInvalidatesTitles(homePlaceReadFails: Bool) async throws {
         let container = try TestSupport.makeInMemoryContainer()
