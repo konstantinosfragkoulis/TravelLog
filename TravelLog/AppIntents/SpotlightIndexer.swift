@@ -25,6 +25,11 @@
 //  - Delete All Data, which revokes every donation immediately (no debounce)
 //    and invalidates any pass that captured a pre-wipe snapshot.
 //
+//  Nothing is read or donated before the launch coordinator activates the
+//  store (the one-time update): a pass then keeps the index and its token as
+//  they are and asks for no retry. The first pass after activation finds no
+//  `_v2` token, so it deletes every donation and donates once.
+//
 //  The donation token is a STABLE SHA256 over the entity content and is
 //  PERSISTED across launches, so an unchanged trip set donates nothing on
 //  launch (a plain `Hasher` is per-process seeded and could not persist).
@@ -76,6 +81,8 @@ actor SpotlightIndexer {
         var fetchEntities: @Sendable () throws -> [TripEntity]
         var deleteAllEntities: @Sendable () async throws -> Void
         var indexEntities: @Sendable ([TripEntity]) async throws -> Void
+        /// False until the store is active: no read, no donation.
+        var isStoreActive: @Sendable () -> Bool = { true }
 
         static let live = Operations(
             fetchEntities: {
@@ -86,7 +93,8 @@ actor SpotlightIndexer {
             },
             indexEntities: { entities in
                 try await CSSearchableIndex.default().indexAppEntities(entities)
-            })
+            },
+            isStoreActive: { AppDelegate.containerMode.isPersistent })
     }
 
     static let shared = SpotlightIndexer()
@@ -308,6 +316,14 @@ actor SpotlightIndexer {
                 abandonPass()
                 return
             }
+        }
+
+        // Before activation the store is detached (the one-time update):
+        // read nothing and keep what is donated. Activation's launch work
+        // requests the refresh that donates.
+        guard operations.isStoreActive() else {
+            logger.debug("Spotlight refresh skipped: the store is not active yet.")
+            return
         }
 
         // A failed read is not an empty library: keep the last donation and

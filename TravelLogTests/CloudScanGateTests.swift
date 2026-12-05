@@ -23,10 +23,29 @@ struct CloudScanGateTests {
         #expect(CloudScanGate.holds(iCloudSyncEnabled: true, importedBefore: false, remote: .unknown))
     }
 
-    @Test("The probe reads the sync engine's zone, not the old mirror zone")
-    func syncZone() {
+    @Test("The probe reads the sync engine's zone and the old app's mirror zone")
+    func probedZones() {
         #expect(CloudScanGate.syncZone == CloudSyncEngine.zoneID)
         #expect(CloudScanGate.syncZone.zoneName == SyncRecordNaming.zoneName)
-        #expect(CloudScanGate.syncZone != LegacyMirrorZoneCleanup.mirrorZoneID)
+        #expect(CloudScanGate.legacyZone == LegacyCloudZone.zoneID)
+        #expect(CloudScanGate.legacyZone.zoneName == "com.apple.coredata.cloudkit.zone")
+        #expect(CloudScanGate.syncZone != CloudScanGate.legacyZone)
+        #expect(CloudScanGate.probedZones == [CloudScanGate.syncZone, CloudScanGate.legacyZone])
+    }
+
+    @Test("History in either zone is history; an unreadable zone leaves it unknown")
+    func combinedZones() {
+        #expect(CloudScanGate.combined([.none, .none]) == .none)
+        #expect(CloudScanGate.combined([.none, .present]) == .present)
+        #expect(CloudScanGate.combined([.present, .unknown]) == .present)
+        #expect(CloudScanGate.combined([.unknown, .none]) == .unknown)
+        #expect(CloudScanGate.combined([.none, .unknown]) == .unknown)
+    }
+
+    @Test("While the update has not activated the store a scan always waits")
+    func holdsWhileUpdating() {
+        #expect(CloudScanGate.holdsForMigration(.pending))
+        #expect(!CloudScanGate.holdsForMigration(.active))
+        #expect(!CloudScanGate.holdsForMigration(.unreported))
     }
 }

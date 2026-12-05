@@ -44,6 +44,11 @@ nonisolated struct BackupPingSection: Sendable {
     let data: Data
     let range: Range<Int>?
 
+    /// Read under `ImportPolicy.migration`: every entry as stored, no size
+    /// bound or admission, and the first one that does not decode throws
+    /// `StrictImportError.strictViolation`.
+    var strict = false
+
     static let empty = BackupPingSection(data: Data(), range: nil)
 
     /// Rows per chunk: the most decoded pings either pass holds.
@@ -54,21 +59,38 @@ nonisolated struct BackupPingSection: Sendable {
     /// Each chunk's admitted pings (`ExportPingSnapshot.admitted`) and the
     /// count of damaged entries in it, an entry past `maxPingBytes` among
     /// them. A chunk that is not valid JSON throws: the file is damaged.
+    /// A strict section hands over every ping as stored and counts none.
     func forEachChunk(
         size: Int = BackupPingSection.chunkSize,
         _ body: ([ExportPingSnapshot], Int) throws -> Void
     ) throws {
         guard let range else { return }
         let decoder = BackupCoding.makeDecoder()
+        var consumed = 0
         do {
             try BackupJSONScanner.forEachChunk(
-                ofArrayAt: range, in: data, chunkSize: size, maxElementBytes: BackupLimits.maxPingBytes
+                ofArrayAt: range, in: data, chunkSize: size,
+                maxElementBytes: strict ? .max : BackupLimits.maxPingBytes
             ) { chunk, count in
                 let entries: [BackupLossy<ExportPingSnapshot>]
                 do {
                     entries = try decoder.decode([BackupLossy<ExportPingSnapshot>].self, from: chunk)
                 } catch {
                     throw TripDataImportError.notJSON
+                }
+                if strict {
+                    var pings: [ExportPingSnapshot] = []
+                    pings.reserveCapacity(entries.count)
+                    for entry in entries {
+                        guard let ping = entry.value else {
+                            throw StrictImportError.strictViolation(
+                                section: "pings", index: consumed + pings.count, reason: .undecodable)
+                        }
+                        pings.append(ping)
+                    }
+                    consumed += pings.count
+                    try body(pings, 0)
+                    return
                 }
                 let admitted = entries.compactMap { $0.value?.admitted }
                 try body(admitted, count - admitted.count)
@@ -116,6 +138,9 @@ nonisolated struct ImportPayload: Sendable {
     /// Damaged entries among the records above (pings are counted when the
     /// preview reads them).
     var malformedRecords: Int = 0
+    /// The policy the document was parsed under (`TripDataImporter.parse(_:policy:)`):
+    /// only a `.migration` payload holds every entry as stored.
+    var policy: ImportPolicy = .userRestore
 
     var totalStays: Int {
         trips.reduce(0) { $0 + $1.stays.count } + unassignedStays.count + homeStays.count

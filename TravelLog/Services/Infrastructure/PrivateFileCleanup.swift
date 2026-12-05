@@ -37,10 +37,11 @@ nonisolated enum PrivateFileCleanup {
     }
 
     /// Removes every one of them, each attempted even after another failed.
-    /// False while any could remain.
-    static func removeDeleteAllDataFiles(at locations: Locations = .application) -> Bool {
+    /// False while any could remain. `inboxFiles`: only the Inbox copies
+    /// with those file numbers (`OpenedFile.removeInboxCopies`).
+    static func removeDeleteAllDataFiles(at locations: Locations = .application, inboxFiles: Set<Int>? = nil) -> Bool {
         var cleared = TripDataExporter.removeStagedExportsChecked(in: locations.temporary)
-        cleared = OpenedFile.removeInboxCopies(in: locations.inbox) && cleared
+        cleared = OpenedFile.removeInboxCopies(in: locations.inbox, only: inboxFiles) && cleared
         do {
             try SharedTripLedger.clear(in: locations.applicationSupport)
         } catch {

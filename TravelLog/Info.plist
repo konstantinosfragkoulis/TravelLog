@@ -7,6 +7,7 @@
 		<string>com.travellog.dailyPipeline</string>
 		<string>com.kfragkoulis.TravelLog.photoImport</string>
 		<string>com.kfragkoulis.TravelLog.geocodeBackfill</string>
+		<string>com.kfragkoulis.TravelLog.legacyMigration</string>
 	</array>
 	<key>CFBundleDocumentTypes</key>
 	<array>

@@ -1,0 +1,53 @@
+{
+ "rawZTableCounts": {
+  "HexVisit": 8,
+  "HiddenPhoto": 2,
+  "Home": 2,
+  "HomeAreaOverride": 2,
+  "LocationPing": 34,
+  "PhotoImportState": 1,
+  "PinnedPhoto": 2,
+  "PlannedTrip": 2,
+  "RoutinePlace": 2,
+  "Stay": 12,
+  "TemporaryHome": 3,
+  "Trip": 6,
+  "TripTitleVariant": 3,
+  "Visit": 2,
+  "YearWrapped": 3
+ },
+ "seederCountsAfterSave": {
+  "HexVisit": 8,
+  "HiddenPhoto": 2,
+  "Home": 2,
+  "HomeAreaOverride": 2,
+  "LocationPing": 34,
+  "PhotoImportState": 1,
+  "PinnedPhoto": 2,
+  "PlannedTrip": 2,
+  "RoutinePlace": 2,
+  "Stay": 12,
+  "TemporaryHome": 3,
+  "Trip": 6,
+  "TripTitleVariant": 3,
+  "Visit": 2,
+  "YearWrapped": 3
+ },
+ "seederInsertedByLastRun": {
+  "HexVisit": 8,
+  "HiddenPhoto": 2,
+  "Home": 2,
+  "HomeAreaOverride": 2,
+  "LocationPing": 34,
+  "PhotoImportState": 1,
+  "PinnedPhoto": 2,
+  "PlannedTrip": 2,
+  "RoutinePlace": 2,
+  "Stay": 12,
+  "TemporaryHome": 3,
+  "Trip": 6,
+  "TripTitleVariant": 3,
+  "Visit": 2,
+  "YearWrapped": 3
+ }
+}

@@ -45,13 +45,23 @@ import os.log
 /// (`pendingGeocodes()`); the caller runs `healPendingGeocodes(_:)` AFTER
 /// its unit ends (never inside one — the gate is non-reentrant), which
 /// resolves ungated and applies in short per-chunk gate units.
+///
+/// Policies (`TripDataImporter+Policy`): all of the above is the
+/// `.userRestore` policy. The legacy-store migration makes its importer with
+/// `.migration` and calls `importForMigration(from:)`, which writes every row
+/// as stored into an empty staging store or throws.
 actor TripDataImporter: ModelActor {
     nonisolated let modelContainer: ModelContainer
     let modelContext: ModelContext
+    nonisolated let policy: ImportPolicy
 
-    init(modelContainer: ModelContainer) {
+    init(modelContainer: ModelContainer, policy: ImportPolicy = .userRestore) {
         self.modelContainer = modelContainer
+        self.policy = policy
         modelContext = ModelContext(modelContainer)
+        if policy == .migration {
+            modelContext.changeOrigin = StoreChangeRecord.migrated
+        }
     }
     let logger = Logger(subsystem: "com.travellog.app", category: "TripDataImporter")
     private struct DeferredTitleArtifacts {
@@ -146,8 +156,25 @@ actor TripDataImporter: ModelActor {
     /// The caller drains the queue after the unit ends
     /// (`stagedTemporaryHomeReconciliations`); the classifier is never
     /// called from here.
+    ///
+    /// Under `.migration` this runs `importForMigration(from:)` and reports a
+    /// strict failure as a failed save; the migration calls that method
+    /// itself to learn why.
     @discardableResult
     func importTrips(from payload: ImportPayload) async -> ImportOutcome {
+        guard policy == .userRestore else {
+            do {
+                let strict = try await importForMigration(from: payload)
+                return ImportOutcome(
+                    insertedTrips: strict[.trip].imported, insertedStays: strict[.stay].imported,
+                    skippedExistingTrips: 0, skippedInvalidStays: 0)
+            } catch {
+                logger.error("Migration import failed: \(String(describing: error), privacy: .public)")
+                return ImportOutcome(
+                    insertedTrips: 0, insertedStays: 0,
+                    skippedExistingTrips: 0, skippedInvalidStays: 0, saveFailed: true)
+            }
+        }
         pendingGeocodeSnapshots = []
         unsavedGeocodeCandidates = []
         // A row no save committed is never healed.
@@ -227,28 +254,6 @@ actor TripDataImporter: ModelActor {
         for imported in payload.temporaryHomes + payload.removedTemporaryHomes {
             fileKeptTripIDs[imported.id, default: []].formUnion(imported.keptTripIDs)
         }
-        // A new row with the file entry's content and `keptTripIDs`; the
-        // caller inserts it.
-        func newTemporaryHome(
-            _ imported: ImportedTemporaryHome, keptTripIDs: Set<UUID>
-        ) -> TemporaryHome {
-            let temporaryHome = TemporaryHome(
-                label: imported.label,
-                latitude: imported.latitude, longitude: imported.longitude,
-                startedAt: imported.startedAt, endedAt: imported.endedAt)
-            temporaryHome.id = imported.id
-            temporaryHome.radiusKm = imported.radiusKm
-            temporaryHome.locality = imported.locality
-            temporaryHome.administrativeArea = imported.administrativeArea
-            temporaryHome.country = imported.country
-            temporaryHome.isoCountryCode = imported.isoCountryCode
-            temporaryHome.timeZoneIdentifier = imported.timeZoneIdentifier
-            temporaryHome.createdAt = imported.createdAt
-            temporaryHome.modifiedAt = imported.modifiedAt
-            temporaryHome.coverageRevision = imported.coverageRevision
-            for tripID in keptTripIDs { temporaryHome.addKeptTrip(tripID) }
-            return temporaryHome
-        }
         // v13 (applied below): a declaration the store keeps takes the file's
         // kept trips it lacks on every row, and nothing else: kept trips only
         // grow, and its content, revision and `modifiedAt` stay as they are.
@@ -276,7 +281,7 @@ actor TripDataImporter: ModelActor {
                 ledger.merged(.temporaryHome)
                 continue
             }
-            let temporaryHome = newTemporaryHome(
+            let temporaryHome = Self.makeTemporaryHome(
                 imported, keptTripIDs: fileKeptTripIDs[imported.id] ?? [])
             modelContext.insert(temporaryHome)
             knownTemporaryHomeIDs.insert(imported.id)
@@ -330,7 +335,7 @@ actor TripDataImporter: ModelActor {
                     for row in rows { row.removedAt = removedAt }
                     ledger.merged(.temporaryHome)
                 } else {
-                    let temporaryHome = newTemporaryHome(
+                    let temporaryHome = Self.makeTemporaryHome(
                         imported, keptTripIDs: fileKeptTripIDs[imported.id] ?? [])
                     temporaryHome.removedAt = removedAt
                     modelContext.insert(temporaryHome)
@@ -392,18 +397,9 @@ actor TripDataImporter: ModelActor {
                 continue
             }
 
-            let trip = Trip(startDate: importedTrip.startDate)
-            trip.id = importedTrip.id
-            trip.sourceRaw = importedTrip.sourceRaw
-            trip.endDate = importedTrip.endDate
-            trip.isComplete = importedTrip.isComplete
-            trip.classifiedByAI = importedTrip.classifiedByAI
-            trip.userEdited = importedTrip.userEdited
+            let trip = Self.makeTrip(importedTrip)
             // The flag only qualifies an edit flag, so it never lands alone.
             trip.keptByTemporaryHome = trip.userEdited && importedTrip.keptByTemporaryHome
-            trip.customName = importedTrip.customName
-            trip.destinationSummary = importedTrip.destinationSummary
-            trip.countryCodes = importedTrip.countryCodes
             modelContext.insert(trip)
             existingTripIDs.insert(importedTrip.id)
 
@@ -500,14 +496,16 @@ actor TripDataImporter: ModelActor {
                 }
                 if let summary = importedTrip.aiGeneratedSummary, !summary.isEmpty {
                     trip.aiGeneratedSummary = summary
-                    trip.summaryGeneratedAt = importedTrip.summaryGeneratedAt
-                    trip.summaryGenerationVersion = importedTrip.summaryGenerationVersion
-                    // Restore only known provenance values; never guess for
-                    // a hand-edited payload.
-                    if let raw = importedTrip.summarySourceRaw,
-                       SummarySource(rawValue: raw) != nil {
-                        trip.summarySourceRaw = raw
-                    }
+                }
+                // The summary's provenance is restored whether or not the
+                // summary itself is: a trip can carry one without the other.
+                trip.summaryGeneratedAt = importedTrip.summaryGeneratedAt
+                trip.summaryGenerationVersion = importedTrip.summaryGenerationVersion
+                // Restore only known provenance values; never guess for
+                // a hand-edited payload.
+                if let raw = importedTrip.summarySourceRaw,
+                   SummarySource(rawValue: raw) != nil {
+                    trip.summarySourceRaw = raw
                 }
             }
 
@@ -602,17 +600,7 @@ actor TripDataImporter: ModelActor {
                     ledger.skipped(.home, fetchedHomeIDs.contains(imported.id) ? .alreadyStored : .duplicateInFile)
                     continue
                 }
-                let home = Home(
-                    label: imported.label,
-                    latitude: imported.latitude, longitude: imported.longitude,
-                    radiusKm: imported.radiusKm, startedAt: imported.startedAt)
-                home.id = imported.id
-                home.endedAt = imported.endedAt
-                home.locality = imported.locality
-                home.administrativeArea = imported.administrativeArea
-                home.country = imported.country
-                home.isoCountryCode = imported.isoCountryCode
-                modelContext.insert(home)
+                modelContext.insert(Self.makeHome(imported))
                 existingHomeIDs.insert(imported.id)
                 insertedHomes += 1
                 ledger.imported(.home)
@@ -644,15 +632,7 @@ actor TripDataImporter: ModelActor {
                                    fetchedPlaceIDs.contains(imported.id) ? .alreadyStored : .duplicateInFile)
                     continue
                 }
-                let place = RoutinePlace(
-                    label: imported.label,
-                    latitude: imported.latitude, longitude: imported.longitude,
-                    radiusMeters: imported.radiusMeters,
-                    startedAt: imported.startedAt)
-                place.id = imported.id
-                place.isActive = imported.isActive
-                place.endedAt = imported.endedAt
-                modelContext.insert(place)
+                modelContext.insert(Self.makeRoutinePlace(imported))
                 existingPlaceIDs.insert(imported.id)
                 insertedRoutinePlaces += 1
                 ledger.imported(.routinePlace)
@@ -687,20 +667,11 @@ actor TripDataImporter: ModelActor {
                 // Only KNOWN kinds land (the summarySourceRaw rule) — a
                 // hand-edited file can't smuggle a value the membership
                 // would misread.
-                guard let kind = HomeAreaOverride.Kind(rawValue: imported.kindRaw) else {
+                guard HomeAreaOverride.Kind(rawValue: imported.kindRaw) != nil else {
                     ledger.skipped(.homeAreaOverride, .unknownKind)
                     continue
                 }
-                let row = HomeAreaOverride(
-                    kind: kind,
-                    centerLatitude: imported.centerLatitude,
-                    centerLongitude: imported.centerLongitude,
-                    radiusKm: imported.radiusKm,
-                    homeID: imported.homeID,
-                    sourceTripName: imported.sourceTripName)
-                row.id = imported.id
-                row.createdAt = imported.createdAt
-                modelContext.insert(row)
+                modelContext.insert(Self.makeOverride(imported))
                 existingOverrideIDs.insert(imported.id)
                 insertedOverrides += 1
                 ledger.imported(.homeAreaOverride)
@@ -735,18 +706,7 @@ actor TripDataImporter: ModelActor {
                     ledger.skipped(.visit, fetchedVisitIDs.contains(imported.id) ? .alreadyStored : .duplicateInFile)
                     continue
                 }
-                modelContext.insert(Visit(
-                    id: imported.id,
-                    arrivalDate: imported.arrivalDate,
-                    departureDate: imported.departureDate,
-                    latitude: imported.latitude,
-                    longitude: imported.longitude,
-                    horizontalAccuracy: imported.horizontalAccuracy,
-                    receivedAt: imported.receivedAt,
-                    stayID: imported.stayID,
-                    // A pending Visit stays pending, so the next clustering
-                    // pass turns it into the stay or interval it owes.
-                    isProcessed: imported.isProcessed))
+                modelContext.insert(Self.makeVisit(imported))
                 existingVisitIDs.insert(imported.id)
                 insertedVisits += 1
                 ledger.imported(.visit)
@@ -783,21 +743,13 @@ actor TripDataImporter: ModelActor {
                 payload.hiddenPhotos, held: held.hidden, tripIDs: tripIDsAfterImport)
             hidden.tally(into: &ledger, as: .hiddenPhoto)
             for choice in hidden.restore {
-                let row = HiddenPhoto(localIdentifier: choice.localIdentifier, tripID: choice.tripID)
-                row.id = choice.id
-                row.cloudIdentifier = choice.cloudIdentifier
-                row.hiddenAt = choice.chosenAt
-                modelContext.insert(row)
+                modelContext.insert(Self.makeHiddenPhoto(choice))
             }
             let pinned = Self.photoChoiceRestorePlan(
                 payload.pinnedPhotos, held: held.pinned, tripIDs: tripIDsAfterImport)
             pinned.tally(into: &ledger, as: .pinnedPhoto)
             for choice in pinned.restore {
-                let row = PinnedPhoto(localIdentifier: choice.localIdentifier, tripID: choice.tripID)
-                row.id = choice.id
-                row.cloudIdentifier = choice.cloudIdentifier
-                row.pinnedAt = choice.chosenAt
-                modelContext.insert(row)
+                modelContext.insert(Self.makePinnedPhoto(choice))
             }
             insertedPhotoChoices = hidden.restore.count + pinned.restore.count
             skippedPhotoChoices = hidden.missingTrip + pinned.missingTrip

@@ -8,6 +8,8 @@
 
 /* Begin PBXBuildFile section */
 		846E09572F74B21100E0705C /* SwiftH3 in Frameworks */ = {isa = PBXBuildFile; productRef = 846E09562F74B21100E0705C /* SwiftH3 */; };
+		03C76B751D5C568C3E816263 /* LegacyStoreKit in Frameworks */ = {isa = PBXBuildFile; productRef = DC56C18A1D9C198241C2C1F3 /* LegacyStoreKit */; };
+		E7A9CAE7908FC21055815F9E /* LegacyStoreKit in Embed Frameworks */ = {isa = PBXBuildFile; productRef = DC56C18A1D9C198241C2C1F3 /* LegacyStoreKit */; settings = {ATTRIBUTES = (CodeSignOnCopy, ); }; };
 		84F9E2532FAB53020006408A /* WidgetKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 84F9E2342FAB4D560006408A /* WidgetKit.framework */; };
 		84F9E2542FAB53020006408A /* SwiftUI.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 84F9E2362FAB4D560006408A /* SwiftUI.framework */; };
 		84F9E25F2FAB53030006408A /* TravelLogWidgetsExtension.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 84F9E2522FAB53020006408A /* TravelLogWidgetsExtension.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
@@ -54,6 +56,15 @@
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXCopyFilesBuildPhase section */
+		05E3F66B80509CE2873A57D5 /* Embed Frameworks */ = {
+			isa = PBXCopyFilesBuildPhase;
+			dstPath = "";
+			dstSubfolder = Frameworks;
+			files = (
+				E7A9CAE7908FC21055815F9E /* LegacyStoreKit in Embed Frameworks */,
+			);
+			name = "Embed Frameworks";
+		};
 		84F9E2642FAB53030006408A /* Embed Foundation Extensions */ = {
 			isa = PBXCopyFilesBuildPhase;
 			dstPath = "";
@@ -161,6 +172,7 @@
 			isa = PBXFrameworksBuildPhase;
 			files = (
 				846E09572F74B21100E0705C /* SwiftH3 in Frameworks */,
+				03C76B751D5C568C3E816263 /* LegacyStoreKit in Frameworks */,
 			);
 		};
 		84A0D4012FD762A3009D3F0F /* Frameworks */ = {
@@ -244,6 +256,7 @@
 				846E09242F74ADF400E0705C /* Frameworks */,
 				846E09252F74ADF400E0705C /* Resources */,
 				84F9E2642FAB53030006408A /* Embed Foundation Extensions */,
+				05E3F66B80509CE2873A57D5 /* Embed Frameworks */,
 			);
 			buildRules = (
 			);
@@ -256,6 +269,7 @@
 			name = TravelLog;
 			packageProductDependencies = (
 				846E09562F74B21100E0705C /* SwiftH3 */,
+				DC56C18A1D9C198241C2C1F3 /* LegacyStoreKit */,
 			);
 			productName = TravelLog;
 			productReference = 846E09272F74ADF400E0705C /* TravelLog.app */;
@@ -412,6 +426,7 @@
 			minimizedProjectReferenceProxies = 1;
 			packageReferences = (
 				846E09552F74B21100E0705C /* XCRemoteSwiftPackageReference "SwiftH3" */,
+				73CF7A65BC224D20CE415A05 /* XCLocalSwiftPackageReference "Packages/LegacyStoreKit" */,
 			);
 			preferredProjectObjectVersion = 110;
 			productRefGroup = 846E09282F74ADF400E0705C /* Products */;
@@ -1053,6 +1068,13 @@
 		};
 /* End XCConfigurationList section */
 
+/* Begin XCLocalSwiftPackageReference section */
+		73CF7A65BC224D20CE415A05 /* XCLocalSwiftPackageReference "Packages/LegacyStoreKit" */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = Packages/LegacyStoreKit;
+		};
+/* End XCLocalSwiftPackageReference section */
+
 /* Begin XCRemoteSwiftPackageReference section */
 		846E09552F74B21100E0705C /* XCRemoteSwiftPackageReference "SwiftH3" */ = {
 			isa = XCRemoteSwiftPackageReference;
@@ -1069,6 +1091,10 @@
 			isa = XCSwiftPackageProductDependency;
 			package = 846E09552F74B21100E0705C /* XCRemoteSwiftPackageReference "SwiftH3" */;
 			productName = SwiftH3;
+		};
+		DC56C18A1D9C198241C2C1F3 /* LegacyStoreKit */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = LegacyStoreKit;
 		};
 /* End XCSwiftPackageProductDependency section */
 	};

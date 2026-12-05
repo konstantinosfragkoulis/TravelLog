@@ -45,9 +45,18 @@
 import Foundation
 import os
 
-nonisolated struct StoreError: Error, CustomStringConvertible, Sendable {
+nonisolated struct StoreError: Error, CustomStringConvertible, Sendable, Equatable {
     let message: String
+    /// The operation can succeed later (retry it); never a reason to treat
+    /// the store as empty or corrupt.
+    var isRetryable = false
     var description: String { message }
+
+    /// The container's database is detached (a migration hasn't activated
+    /// the store yet): retry once it is attached.
+    static let notActive = StoreError(message: "the store is not active yet", isRetryable: true)
+    /// A must-exist open found no file; nothing was created.
+    static let storeMissing = StoreError(message: "the store file does not exist")
 }
 
 /// A save refused because a relationship read in this context failed
@@ -65,8 +74,10 @@ nonisolated final class ModelContext {
     let inbox = ContextInbox()
     /// Main context: save pending changes shortly after they're made.
     var autosaveEnabled: Bool
-    /// Origin stamped on change_log rows (`StoreChangeRecord.local` or `.remote`).
-    var changeOrigin = StoreChangeRecord.local
+    /// Origin stamped on change_log rows (`StoreChangeRecord.local`,
+    /// `.remote` or `.migrated`); starts as the container's
+    /// `defaultChangeOrigin`.
+    var changeOrigin: Int
     /// The last autosave failure; nil once a save succeeds.
     private(set) var lastAutosaveError: Error?
     /// Set when a relationship getter's read failed; saves throw until
@@ -118,6 +129,8 @@ nonisolated final class ModelContext {
     private var autosaveScheduled = false
     private var autosaveDelay: Duration = .zero
     private var isApplyingRemote = false
+    /// `store_meta` writes for the next save: key -> value (`.null` removes).
+    private var stagedMeta: [String: SQLValue] = [:]
 
     struct UUIDKey: Hashable {
         let entity: String
@@ -141,6 +154,7 @@ nonisolated final class ModelContext {
         self.container = container
         self.isMainContext = false
         self.autosaveEnabled = false
+        self.changeOrigin = container.defaultChangeOrigin
         container.register(inbox)
     }
 
@@ -148,12 +162,15 @@ nonisolated final class ModelContext {
         self.container = container
         self.isMainContext = isMainContext
         self.autosaveEnabled = isMainContext
+        self.changeOrigin = container.defaultChangeOrigin
         container.register(inbox)
     }
 
     // MARK: - State
 
-    var hasChanges: Bool { !inserted.isEmpty || !updated.isEmpty || !deleted.isEmpty || !unsavedDeletedParents.isEmpty }
+    var hasChanges: Bool {
+        !inserted.isEmpty || !updated.isEmpty || !deleted.isEmpty || !unsavedDeletedParents.isEmpty || !stagedMeta.isEmpty
+    }
 
     func hasChanges(_ model: some PersistentModel) -> Bool {
         let key = ObjectIdentifier(model)
@@ -233,6 +250,20 @@ nonisolated final class ModelContext {
     private func isPending(_ object: any PersistentModel) -> Bool {
         let key = ObjectIdentifier(object)
         return inserted[key] != nil || updated[key] != nil || deleted[key] != nil || followedRefs[key] != nil
+    }
+
+    // MARK: - store_meta
+
+    /// Keys the store maintains itself; `stageMetaWrite` can't change them.
+    static let reservedMetaKeys: Set<String> = ["store_id", "pruned_through"]
+
+    /// Writes `value` to `store_meta[key]` inside the next save's
+    /// transaction (`.null` removes the key), so it commits or rolls back
+    /// together with the row changes; a later write to the same key wins.
+    /// It never schedules an autosave by itself (it rides with the caller's
+    /// save). `rollback()` discards it. A save throws for a reserved key.
+    func stageMetaWrite(key: String, value: SQLValue) {
+        stagedMeta[key] = value
     }
 
     // MARK: - Insert and delete
@@ -881,6 +912,10 @@ nonisolated final class ModelContext {
         try applyRemoteChanges()
         try applyDeleteRules()
         guard hasChanges || !parentRekeys.isEmpty else { return }
+        if let reserved = stagedMeta.keys.first(where: { Self.reservedMetaKeys.contains($0) }) {
+            throw StoreError(message: "store_meta key \(reserved) is maintained by the store")
+        }
+        let metaWrites = stagedMeta.sorted { $0.key < $1.key }
         var changes = StoreChangeSet()
         let now = Date().timeIntervalSinceReferenceDate
         let origin = Int64(changeOrigin)
@@ -889,6 +924,12 @@ nonisolated final class ModelContext {
         let updates = updated.values.filter { !$0.isDeleted }
         var vanished: [any PersistentModel] = []
         let rekeys = parentRekeys
+        // Objects inserted while the store was detached carry row numbers no
+        // stored row may take.
+        if insertions.contains(where: { $0.persistentBackingData.rowID >= RowIDAllocator.detachedBase }) {
+            guard container.database.isAttached else { throw StoreError.notActive }
+            throw StoreError(message: "objects inserted before the store was attached can't be saved; roll back")
+        }
 
         var newestLocalSeq: Int64?
         var keptAlive: [any PersistentModel] = []
@@ -1018,6 +1059,17 @@ nonisolated final class ModelContext {
                         }
                     }
                 }
+                for (key, value) in metaWrites {
+                    if value == .null {
+                        _ = try db.run("DELETE FROM \"store_meta\" WHERE \"key\" = ?", [.text(key)])
+                    } else {
+                        _ = try db.run(
+                            """
+                            INSERT INTO "store_meta" ("key", "value") VALUES (?, ?)
+                            ON CONFLICT ("key") DO UPDATE SET "value" = excluded."value"
+                            """, [.text(key), value])
+                    }
+                }
                 if origin == Int64(StoreChangeRecord.local), !changes.isEmpty {
                     newestLocalSeq = try container.database.newestSeq(db)
                 }
@@ -1044,6 +1096,7 @@ nonisolated final class ModelContext {
         followedRefs.removeAll()
         boundParents = [:]
         ruleEffects = [:]
+        stagedMeta = [:]
         relationGeneration &+= 1
         lastAutosaveError = nil
         autosaveDelay = .zero
@@ -1279,6 +1332,7 @@ nonisolated final class ModelContext {
         followedRefs.removeAll()
         boundParents = [:]
         ruleEffects = [:]
+        stagedMeta = [:]
         relationGeneration &+= 1
         if isMainContext { bumpGenerations(Set(StoreModelTypes.all.map { $0.entityName })) }
         requeueOwedRefreshes()

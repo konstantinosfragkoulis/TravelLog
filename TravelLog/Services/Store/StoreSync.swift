@@ -289,6 +289,21 @@ nonisolated final class StoreSyncAdapter: SyncStore {
         }
     }
 
+    func rows(of entity: String, naturalKeys: [SyncValue]) throws -> [SyncRow] {
+        guard let table = StoreSyncCatalog.tables[entity], let key = table.naturalKey, !naturalKeys.isEmpty
+        else { return [] }
+        let unique = Array(Set(naturalKeys))
+        return try database.read { db in
+            var result: [SyncRow] = []
+            for start in stride(from: 0, to: unique.count, by: Self.chunkSize) {
+                let chunk = unique[start..<min(start + Self.chunkSize, unique.count)]
+                let sql = "SELECT \(table.selectList) FROM \"\(table.tableName)\" WHERE \"\(key)\" IN (\(Self.placeholders(chunk.count)))"
+                result += try db.query(sql, chunk.map(\.storeValue)).compactMap { table.row($0) }
+            }
+            return result
+        }
+    }
+
     // MARK: Tombstones
 
     func tombstones(_ keys: [SyncRowKey]) throws -> [SyncRowKey: Int64] {
@@ -350,6 +365,9 @@ nonisolated final class StoreSyncAdapter: SyncStore {
         try database.write { db in
             try db.transaction {
                 guard try !isStale(batch, db) else { throw SyncStoreError.staleBatch }
+                if let expected = batch.basedOnWipeID, try Self.committedWipeID(db) != expected {
+                    throw SyncStoreError.staleBatch
+                }
                 let writer = RemoteWriter(db: db, rowIDs: database.rowIDs, at: Date().timeIntervalSinceReferenceDate)
                 for upsert in batch.upserts { try writer.upsert(upsert) }
                 for tombstone in batch.deletes { try writer.delete(tombstone) }
@@ -439,6 +457,18 @@ nonisolated final class StoreSyncAdapter: SyncStore {
         }
     }
 
+    func saveRecordMetadata(
+        _ scope: SyncScope, upserting: [SyncRecordMetadata], deleting recordNames: [String], basedOnWipeID: UUID?
+    ) throws {
+        guard !upserting.isEmpty || !recordNames.isEmpty else { return }
+        try database.write { db in
+            try db.transaction {
+                guard try Self.committedWipeID(db) == basedOnWipeID else { throw SyncStoreError.wipeUnhandled }
+                try Self.saveMetadata(scope, upserting: upserting, deleting: recordNames, db)
+            }
+        }
+    }
+
     private static let metadataColumns = """
         "record_name", "entity", "row_id", "system_fields", "unknown_payload", "server_generation", \
         "blocked_payload", "blocked_local_dirty"
@@ -504,6 +534,8 @@ nonisolated final class StoreSyncAdapter: SyncStore {
     /// Saves the scope's state and makes it the active scope (the one whose
     /// outbox cursor bounds change_log pruning).
     private static func saveState(_ scope: SyncScope, _ state: SyncPersistedState, _ db: SQLiteConnection) throws {
+        // Bookkeeping from before a wipe must not replace what it forgot.
+        if let wipeID = try committedWipeID(db), state.handledWipeID != wipeID { throw SyncStoreError.wipeUnhandled }
         _ = try db.run(
             "UPDATE \"sync_state\" SET \"active\" = 0 WHERE NOT (\"user_record_name\" = ? AND \"zone_name\" = ?)",
             [.text(scope.userRecordName), .text(scope.zoneName)])
@@ -517,7 +549,7 @@ nonisolated final class StoreSyncAdapter: SyncStore {
              .integer(state.outboxCursor), state.bookkeeping.map { .blob($0) } ?? .null])
     }
 
-    func resetSyncBookkeeping(_ scope: SyncScope) throws {
+    func resetSyncBookkeeping(_ scope: SyncScope, keeping state: SyncPersistedState) throws {
         try database.write { db in
             try db.transaction {
                 for table in ["sync_record_metadata", "sync_state"] {
@@ -525,8 +557,87 @@ nonisolated final class StoreSyncAdapter: SyncStore {
                         "DELETE FROM \"\(table)\" WHERE \"user_record_name\" = ? AND \"zone_name\" = ?",
                         [.text(scope.userRecordName), .text(scope.zoneName)])
                 }
+                try Self.saveState(scope, state, db)
             }
         }
+    }
+
+    func committedWipeID() throws -> UUID? {
+        try database.read { db in try Self.committedWipeID(db) }
+    }
+
+    func forgetWipedData(
+        entities: Set<String>, rewritingBookkeeping transform: (_ wipeID: UUID, _ bookkeeping: Data?) throws -> Data?
+    ) throws -> Int {
+        try database.write { db in
+            try db.transaction {
+                guard let wipeID = try Self.committedWipeID(db) else { return 0 }
+                let scopes = try db.query("SELECT \"user_record_name\", \"zone_name\", \"bookkeeping\" FROM \"sync_state\"")
+                var rewritten = 0
+                for scope in scopes {
+                    let bookkeeping: Data? = if case .blob(let data) = scope[2] { data } else { nil }
+                    guard let replacement = try transform(wipeID, bookkeeping) else { continue }
+                    _ = try db.run(
+                        "UPDATE \"sync_state\" SET \"bookkeeping\" = ? WHERE \"user_record_name\" = ? AND \"zone_name\" = ?",
+                        [.blob(replacement), scope[0], scope[1]])
+                    try Self.forgetWipedMetadata(entities: entities, user: scope[0], zone: scope[1], db)
+                    rewritten += 1
+                }
+                return rewritten
+            }
+        }
+    }
+
+    /// The values one scope's metadata keeps for rows of `entities` that no
+    /// longer exist. The metadata itself (change tag, generation) stays, so
+    /// the wipe's deletes still upload on the server's version.
+    private static func forgetWipedMetadata(
+        entities: Set<String>, user: SQLValue, zone: SQLValue, _ db: SQLiteConnection
+    ) throws {
+        for entity in entities.sorted() {
+            guard let table = StoreSyncCatalog.tables[entity] else { continue }
+            let rows = try db.query(
+                """
+                SELECT "record_name", "row_id", "blocked_payload" FROM "sync_record_metadata"
+                WHERE "user_record_name" = ? AND "zone_name" = ? AND "entity" = ?
+                    AND ("unknown_payload" IS NOT NULL OR "blocked_payload" IS NOT NULL)
+                """,
+                [user, zone, .text(entity)])
+            guard !rows.isEmpty else { continue }
+            // A singleton's record names a fixed id its local copy does not hold.
+            let singleton = SyncRecordNaming.descriptor(for: entity)?.identity == .singleton
+            for row in rows {
+                let live = singleton
+                    ? try db.query("SELECT 1 FROM \"\(table.tableName)\" LIMIT 1")
+                    : try db.query("SELECT 1 FROM \"\(table.tableName)\" WHERE \"id\" = ?", [row[1]])
+                guard live.isEmpty else { continue }
+                let blocked: Data? = if case .blob(let data) = row[2] { data } else { nil }
+                if let blocked, SyncPayloadCodec.isTombstone(blocked) {
+                    _ = try db.run(
+                        """
+                        UPDATE "sync_record_metadata" SET "unknown_payload" = NULL
+                        WHERE "user_record_name" = ? AND "zone_name" = ? AND "record_name" = ?
+                        """,
+                        [user, zone, row[0]])
+                } else {
+                    _ = try db.run(
+                        """
+                        UPDATE "sync_record_metadata"
+                        SET "unknown_payload" = NULL, "blocked_payload" = NULL, "blocked_local_dirty" = '[]'
+                        WHERE "user_record_name" = ? AND "zone_name" = ? AND "record_name" = ?
+                        """,
+                        [user, zone, row[0]])
+                }
+            }
+        }
+    }
+
+    /// The wipe receipt Delete All Data commits with its deletions
+    /// (`store_meta.wipe_receipt`).
+    private static func committedWipeID(_ db: SQLiteConnection) throws -> UUID? {
+        let value = try db.query(
+            "SELECT \"value\" FROM \"store_meta\" WHERE \"key\" = ?", [.text(WipeReceipt.metaKey)]).first?.first
+        return value.flatMap { WipeReceipt(sqlValue: $0) }?.id
     }
 
     private static func placeholders(_ count: Int) -> String {

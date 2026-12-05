@@ -664,12 +664,10 @@ extension SettingsModel {
         // Revoke in-flight search index builds and drop cached search documents.
         TripSearchIndexStore.shared.invalidateAll()
 
-        // Clear persistent geocoder caches through their actors, including in-memory copies that could rewrite old data.
-        await MapKitLocalityCache.shared.clearCache()
-        await ForwardGeocoder.shared.clearCache()
-
-        // Clear Calendar verdict text through its actor so in-flight work cannot restore deleted private event data.
-        await AppDelegate.calendarEnricher.clearFMJudgmentCache()
+        // Clear persistent geocoder caches through their actors, including in-memory copies that could rewrite old data,
+        // and Calendar verdict text, so in-flight work cannot restore deleted private event data. Recorded against the
+        // committed wipe receipt, so a launch finishes it if the app ends first.
+        await DataWipe.clearPersistentCaches(container: AppDelegate.modelContainer)
 
         // Revoke Spotlight donations last and outside the gate, unconditionally:
         // its wait is open-ended, so every local revocation above runs first. A

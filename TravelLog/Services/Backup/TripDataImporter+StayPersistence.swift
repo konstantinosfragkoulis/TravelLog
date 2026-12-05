@@ -163,30 +163,19 @@ extension TripDataImporter {
             : importedStay.isAirport
     }
 
-    /// Builds and inserts one restored stay as it was stored, without trip
+    /// Builds and inserts one restored stay (user restore), without trip
     /// linking: shared by the per-trip loop and the tripless loop so the two
-    /// paths cannot drift. `isAirport` is stamped from the bundled airports,
-    /// and a stay with no offline place layers is queued for the heal.
+    /// paths cannot drift. The row starts as stored (`makeStay`); then an
+    /// unknown category reads as unclassified, provenance stays only on a
+    /// home stay, `isAirport` is stamped from the bundled airports, and a
+    /// stay with no offline place layers is queued for the heal. The
+    /// `.migration` policy keeps each of these as stored.
     func insertImportedStay(
         _ importedStay: ImportedStay, h3Index: String, retainedRevisions: [UUID: Int]
     ) -> Stay {
-        let stay = Stay(
-            startTime: importedStay.startTime,
-            endTime: importedStay.endTime,
-            centroidLatitude: importedStay.centroidLatitude,
-            centroidLongitude: importedStay.centroidLongitude,
-            h3IndexRes6: h3Index,
-            pingCount: importedStay.pingCount,
-            distanceFromHomeKm: importedStay.distanceFromHomeKm,
-            pingIDs: [],
-            source: .liveSLC,
-            timeZoneIdentifier: importedStay.timeZoneIdentifier)
-        stay.id = importedStay.id
-        stay.sourceRaw = importedStay.sourceRaw
-        stay.durationMinutes = importedStay.durationMinutes
-        stay.pingIDsString = importedStay.pingIDsString
-        if StayCategory(rawValue: importedStay.categoryRaw) != nil {
-            stay.categoryRaw = importedStay.categoryRaw
+        let stay = Self.makeStay(importedStay, h3Index: h3Index)
+        if StayCategory(rawValue: importedStay.categoryRaw) == nil {
+            stay.categoryRaw = StayCategory.unclassified.rawValue
         }
         // Provenance describes a home stamp; any other stay takes none. Its
         // revision rides with it, clamped to the declaration this import
@@ -196,26 +185,10 @@ extension TripDataImporter {
                 retainedRevisions[id].map { min(revision, $0) } ?? revision
             }
             stay.setTemporaryHomeProvenance(id, revision: revision)
+        } else {
+            stay.setTemporaryHomeProvenance(nil, revision: nil)
         }
-        stay.userOverridden = importedStay.userOverridden
-        stay.continuesPreviousTrip = importedStay.continuesPreviousTrip
-        stay.orderInTrip = importedStay.orderInTrip
         stay.isAirport = restoredIsAirport(importedStay)
-        stay.locality = importedStay.locality
-        stay.country = importedStay.country
-        stay.isoCountryCode = importedStay.isoCountryCode
-        stay.administrativeArea = importedStay.administrativeArea
-        stay.subLocality = importedStay.subLocality
-        stay.metroName = importedStay.metroName
-        stay.islandName = importedStay.islandName
-        stay.transitFromPreviousRaw = importedStay.transitFromPreviousRaw
-        stay.distanceFromPreviousKm = importedStay.distanceFromPreviousKm
-        stay.stepsWalked = importedStay.stepsWalked
-        stay.weatherConditionRaw = importedStay.weatherConditionRaw
-        stay.avgTemperatureC = importedStay.avgTemperatureC
-        stay.precipitationMm = importedStay.precipitationMm
-        stay.weatherData = importedStay.weatherData
-        stay.dayKey = importedStay.dayKey
         // The one-shot geocoder backfills are LATCHED on any previously used
         // device, so a stay without place layers would keep them nil forever.
         // The heal itself runs AFTER the import's gate unit ends (per-stay
@@ -261,16 +234,7 @@ extension TripDataImporter {
             row.isoCountryCode = merged.isoCountryCode
         }
         for cell in plan.newRows {
-            let row = HexVisit(
-                h3Index: cell.h3Index, firstVisited: cell.firstVisited,
-                centerLatitude: cell.centerLatitude, centerLongitude: cell.centerLongitude)
-            row.id = cell.id
-            row.lastVisited = cell.lastVisited
-            row.visitCount = cell.visitCount
-            row.locality = cell.locality
-            row.country = cell.country
-            row.isoCountryCode = cell.isoCountryCode
-            modelContext.insert(row)
+            modelContext.insert(Self.makeHexVisit(cell))
         }
         ledger.entries(.hexVisit, cells.count)
         ledger.imported(.hexVisit, plan.imported)
@@ -427,10 +391,7 @@ extension TripDataImporter {
                 Self.applyWrappedContent(record, to: row)
             }
             for record in plan.newRows {
-                let row = YearWrapped(year: record.year)
-                row.id = record.id
-                Self.applyWrappedContent(record, to: row)
-                modelContext.insert(row)
+                modelContext.insert(Self.makeYearWrapped(record))
             }
             inserted += plan.rowsWritten
             ledger.entries(.yearWrapped, payload.yearWrapped.count)
@@ -446,27 +407,7 @@ extension TripDataImporter {
                     ledger.skipped(.plannedTrip, storedIDs.contains(record.id) ? .alreadyStored : .duplicateInFile)
                     continue
                 }
-                let row = PlannedTrip(
-                    eventExternalIdentifier: record.eventExternalIdentifier,
-                    eventLocalIdentifier: record.eventLocalIdentifier,
-                    title: record.title,
-                    startDate: record.startDate, endDate: record.endDate,
-                    isAllDay: record.isAllDay, locationText: record.locationText)
-                row.id = record.id
-                row.resolvedLatitude = record.resolvedLatitude
-                row.resolvedLongitude = record.resolvedLongitude
-                row.resolvedLocality = record.resolvedLocality
-                row.resolvedCountry = record.resolvedCountry
-                row.resolvedISOCountryCode = record.resolvedISOCountryCode
-                row.distanceFromHomeKm = record.distanceFromHomeKm
-                row.confidenceRaw = record.confidenceRaw
-                row.signalsRaw = record.signalsRaw
-                row.statusRaw = record.statusRaw
-                row.matchedTripID = record.matchedTripID
-                row.forecastWeatherData = record.forecastWeatherData
-                row.createdAt = record.createdAt
-                row.lastSeenAt = record.lastSeenAt
-                modelContext.insert(row)
+                modelContext.insert(Self.makePlannedTrip(record))
                 inserted += 1
                 ledger.imported(.plannedTrip)
             }
@@ -481,20 +422,7 @@ extension TripDataImporter {
                         ledger.skipped(.photoImportState, .duplicateInFile)
                         continue
                     }
-                    let row = PhotoImportState(originDeviceID: record.originDeviceID)
-                    row.id = record.id
-                    row.startedAt = record.startedAt
-                    row.completedAt = record.completedAt
-                    row.statusRaw = record.statusRaw
-                    row.totalAssetCount = record.totalAssetCount
-                    row.processedAssetCount = record.processedAssetCount
-                    row.acceptedPingCount = record.acceptedPingCount
-                    row.watermarkCreationDate = record.watermarkCreationDate
-                    row.watermarkLocalIdentifier = record.watermarkLocalIdentifier
-                    row.lastError = record.lastError
-                    row.lastUpdated = record.lastUpdated
-                    row.cancelRequested = record.cancelRequested
-                    modelContext.insert(row)
+                    modelContext.insert(Self.makePhotoImportState(record))
                     inserted += 1
                     ledger.imported(.photoImportState)
                 }
@@ -506,7 +434,7 @@ extension TripDataImporter {
     }
 
     /// The generation-time content set, the view stamp and the year.
-    private static func applyWrappedContent(_ record: ExportYearWrappedSnapshot, to row: YearWrapped) {
+    static func applyWrappedContent(_ record: ExportYearWrappedSnapshot, to row: YearWrapped) {
         row.year = record.year
         row.generatedAt = record.generatedAt
         row.viewedAt = record.viewedAt
@@ -553,23 +481,7 @@ extension TripDataImporter {
                             chunkSkips[reason, default: 0] += 1
                             continue
                         }
-                        let row = LocationPing(
-                            timestamp: ping.timestamp,
-                            latitude: ping.latitude, longitude: ping.longitude,
-                            horizontalAccuracy: ping.horizontalAccuracy,
-                            h3IndexRes6: ping.h3IndexRes6,
-                            altitude: ping.altitude,
-                            verticalAccuracy: ping.verticalAccuracy)
-                        row.id = ping.id
-                        row.locality = ping.locality
-                        row.subLocality = ping.subLocality
-                        row.administrativeArea = ping.administrativeArea
-                        row.country = ping.country
-                        row.isoCountryCode = ping.isoCountryCode
-                        row.isGeocoded = ping.isGeocoded
-                        row.isProcessed = ping.isProcessed
-                        row.sourceRaw = ping.sourceRaw
-                        context.insert(row)
+                        context.insert(Self.makePing(ping))
                         chunkInserted += 1
                     }
                     for (reason, count) in chunkSkips { tally.skipped(.locationPing, reason, count) }
@@ -593,5 +505,251 @@ extension TripDataImporter {
         }
         ledger[.locationPing] = tally[.locationPing]
         return (inserted, false)
+    }
+
+    // MARK: Row builders
+
+    // Each builds one row with every stored field of its backup record as
+    // the record holds it, and inserts nothing. Both policies build rows
+    // here, so a field can't land under one and be lost under the other; a
+    // user restore applies its normalizers to the result.
+
+    /// A stay row, under `h3Index`. Made at placeholder times so the model's
+    /// own duration arithmetic never reads the record's; the stored times and
+    /// duration are the record's.
+    static func makeStay(_ imported: ImportedStay, h3Index: String) -> Stay {
+        let stay = Stay(
+            startTime: .distantPast,
+            endTime: .distantPast,
+            centroidLatitude: imported.centroidLatitude,
+            centroidLongitude: imported.centroidLongitude,
+            h3IndexRes6: h3Index,
+            pingCount: imported.pingCount,
+            distanceFromHomeKm: imported.distanceFromHomeKm,
+            pingIDs: [],
+            source: .liveSLC,
+            timeZoneIdentifier: imported.timeZoneIdentifier)
+        stay.id = imported.id
+        stay.startTime = imported.startTime
+        stay.endTime = imported.endTime
+        stay.sourceRaw = imported.sourceRaw
+        stay.durationMinutes = imported.durationMinutes
+        stay.pingIDsString = imported.pingIDsString
+        stay.categoryRaw = imported.categoryRaw
+        stay.temporaryHomeID = imported.temporaryHomeID
+        stay.temporaryHomeRevision = imported.temporaryHomeRevision
+        stay.userOverridden = imported.userOverridden
+        stay.continuesPreviousTrip = imported.continuesPreviousTrip
+        stay.orderInTrip = imported.orderInTrip
+        stay.isAirport = imported.isAirport
+        stay.locality = imported.locality
+        stay.country = imported.country
+        stay.isoCountryCode = imported.isoCountryCode
+        stay.administrativeArea = imported.administrativeArea
+        stay.subLocality = imported.subLocality
+        stay.metroName = imported.metroName
+        stay.islandName = imported.islandName
+        stay.transitFromPreviousRaw = imported.transitFromPreviousRaw
+        stay.distanceFromPreviousKm = imported.distanceFromPreviousKm
+        stay.stepsWalked = imported.stepsWalked
+        stay.weatherConditionRaw = imported.weatherConditionRaw
+        stay.avgTemperatureC = imported.avgTemperatureC
+        stay.precipitationMm = imported.precipitationMm
+        stay.weatherData = imported.weatherData
+        stay.dayKey = imported.dayKey
+        return stay
+    }
+
+    /// A trip row with its own fields, `keptByTemporaryHome` as stored. The
+    /// title, summary and their provenance are left to the caller: a user
+    /// restore restores them only for a trip it brings back whole.
+    static func makeTrip(_ imported: ImportedTrip) -> Trip {
+        let trip = Trip(startDate: imported.startDate)
+        trip.id = imported.id
+        trip.sourceRaw = imported.sourceRaw
+        trip.endDate = imported.endDate
+        trip.isComplete = imported.isComplete
+        trip.classifiedByAI = imported.classifiedByAI
+        trip.userEdited = imported.userEdited
+        trip.keptByTemporaryHome = imported.keptByTemporaryHome
+        trip.customName = imported.customName
+        trip.destinationSummary = imported.destinationSummary
+        trip.countryCodes = imported.countryCodes
+        return trip
+    }
+
+    /// A temporary-home row holding `keptTripIDs` (its removal is the caller's).
+    static func makeTemporaryHome(
+        _ imported: ImportedTemporaryHome, keptTripIDs: Set<UUID>
+    ) -> TemporaryHome {
+        let temporaryHome = TemporaryHome(
+            label: imported.label,
+            latitude: imported.latitude, longitude: imported.longitude,
+            startedAt: imported.startedAt, endedAt: imported.endedAt)
+        temporaryHome.id = imported.id
+        temporaryHome.radiusKm = imported.radiusKm
+        temporaryHome.locality = imported.locality
+        temporaryHome.administrativeArea = imported.administrativeArea
+        temporaryHome.country = imported.country
+        temporaryHome.isoCountryCode = imported.isoCountryCode
+        temporaryHome.timeZoneIdentifier = imported.timeZoneIdentifier
+        temporaryHome.createdAt = imported.createdAt
+        temporaryHome.modifiedAt = imported.modifiedAt
+        temporaryHome.coverageRevision = imported.coverageRevision
+        for tripID in keptTripIDs { temporaryHome.addKeptTrip(tripID) }
+        return temporaryHome
+    }
+
+    static func makeHome(_ imported: ImportedHome) -> Home {
+        let home = Home(
+            label: imported.label,
+            latitude: imported.latitude, longitude: imported.longitude,
+            radiusKm: imported.radiusKm, startedAt: imported.startedAt)
+        home.id = imported.id
+        home.endedAt = imported.endedAt
+        home.locality = imported.locality
+        home.administrativeArea = imported.administrativeArea
+        home.country = imported.country
+        home.isoCountryCode = imported.isoCountryCode
+        return home
+    }
+
+    static func makeRoutinePlace(_ imported: ImportedRoutinePlace) -> RoutinePlace {
+        let place = RoutinePlace(
+            label: imported.label,
+            latitude: imported.latitude, longitude: imported.longitude,
+            radiusMeters: imported.radiusMeters,
+            startedAt: imported.startedAt)
+        place.id = imported.id
+        place.isActive = imported.isActive
+        place.endedAt = imported.endedAt
+        return place
+    }
+
+    /// An override row with the record's kind as stored, known or not.
+    static func makeOverride(_ imported: ImportedOverride) -> HomeAreaOverride {
+        let row = HomeAreaOverride(
+            kind: .include,
+            centerLatitude: imported.centerLatitude,
+            centerLongitude: imported.centerLongitude,
+            radiusKm: imported.radiusKm,
+            homeID: imported.homeID,
+            sourceTripName: imported.sourceTripName)
+        row.kindRaw = imported.kindRaw
+        row.id = imported.id
+        row.createdAt = imported.createdAt
+        return row
+    }
+
+    static func makeVisit(_ imported: ImportedVisit) -> Visit {
+        Visit(
+            id: imported.id,
+            arrivalDate: imported.arrivalDate,
+            departureDate: imported.departureDate,
+            latitude: imported.latitude,
+            longitude: imported.longitude,
+            horizontalAccuracy: imported.horizontalAccuracy,
+            receivedAt: imported.receivedAt,
+            stayID: imported.stayID,
+            // A pending Visit stays pending, so the next clustering
+            // pass turns it into the stay or interval it owes.
+            isProcessed: imported.isProcessed)
+    }
+
+    static func makeHiddenPhoto(_ choice: ImportedPhotoChoice) -> HiddenPhoto {
+        let row = HiddenPhoto(localIdentifier: choice.localIdentifier, tripID: choice.tripID)
+        row.id = choice.id
+        row.cloudIdentifier = choice.cloudIdentifier
+        row.hiddenAt = choice.chosenAt
+        return row
+    }
+
+    static func makePinnedPhoto(_ choice: ImportedPhotoChoice) -> PinnedPhoto {
+        let row = PinnedPhoto(localIdentifier: choice.localIdentifier, tripID: choice.tripID)
+        row.id = choice.id
+        row.cloudIdentifier = choice.cloudIdentifier
+        row.pinnedAt = choice.chosenAt
+        return row
+    }
+
+    static func makeYearWrapped(_ record: ExportYearWrappedSnapshot) -> YearWrapped {
+        let row = YearWrapped(year: record.year)
+        row.id = record.id
+        applyWrappedContent(record, to: row)
+        return row
+    }
+
+    static func makePlannedTrip(_ record: ExportPlannedTripSnapshot) -> PlannedTrip {
+        let row = PlannedTrip(
+            eventExternalIdentifier: record.eventExternalIdentifier,
+            eventLocalIdentifier: record.eventLocalIdentifier,
+            title: record.title,
+            startDate: record.startDate, endDate: record.endDate,
+            isAllDay: record.isAllDay, locationText: record.locationText)
+        row.id = record.id
+        row.resolvedLatitude = record.resolvedLatitude
+        row.resolvedLongitude = record.resolvedLongitude
+        row.resolvedLocality = record.resolvedLocality
+        row.resolvedCountry = record.resolvedCountry
+        row.resolvedISOCountryCode = record.resolvedISOCountryCode
+        row.distanceFromHomeKm = record.distanceFromHomeKm
+        row.confidenceRaw = record.confidenceRaw
+        row.signalsRaw = record.signalsRaw
+        row.statusRaw = record.statusRaw
+        row.matchedTripID = record.matchedTripID
+        row.forecastWeatherData = record.forecastWeatherData
+        row.createdAt = record.createdAt
+        row.lastSeenAt = record.lastSeenAt
+        return row
+    }
+
+    static func makePhotoImportState(_ record: ExportPhotoImportStateSnapshot) -> PhotoImportState {
+        let row = PhotoImportState(originDeviceID: record.originDeviceID)
+        row.id = record.id
+        row.startedAt = record.startedAt
+        row.completedAt = record.completedAt
+        row.statusRaw = record.statusRaw
+        row.totalAssetCount = record.totalAssetCount
+        row.processedAssetCount = record.processedAssetCount
+        row.acceptedPingCount = record.acceptedPingCount
+        row.watermarkCreationDate = record.watermarkCreationDate
+        row.watermarkLocalIdentifier = record.watermarkLocalIdentifier
+        row.lastError = record.lastError
+        row.lastUpdated = record.lastUpdated
+        row.cancelRequested = record.cancelRequested
+        return row
+    }
+
+    static func makeHexVisit(_ cell: ExportHexVisitSnapshot) -> HexVisit {
+        let row = HexVisit(
+            h3Index: cell.h3Index, firstVisited: cell.firstVisited,
+            centerLatitude: cell.centerLatitude, centerLongitude: cell.centerLongitude)
+        row.id = cell.id
+        row.lastVisited = cell.lastVisited
+        row.visitCount = cell.visitCount
+        row.locality = cell.locality
+        row.country = cell.country
+        row.isoCountryCode = cell.isoCountryCode
+        return row
+    }
+
+    static func makePing(_ ping: ExportPingSnapshot) -> LocationPing {
+        let row = LocationPing(
+            timestamp: ping.timestamp,
+            latitude: ping.latitude, longitude: ping.longitude,
+            horizontalAccuracy: ping.horizontalAccuracy,
+            h3IndexRes6: ping.h3IndexRes6,
+            altitude: ping.altitude,
+            verticalAccuracy: ping.verticalAccuracy)
+        row.id = ping.id
+        row.locality = ping.locality
+        row.subLocality = ping.subLocality
+        row.administrativeArea = ping.administrativeArea
+        row.country = ping.country
+        row.isoCountryCode = ping.isoCountryCode
+        row.isGeocoded = ping.isGeocoded
+        row.isProcessed = ping.isProcessed
+        row.sourceRaw = ping.sourceRaw
+        return row
     }
 }

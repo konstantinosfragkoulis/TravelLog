@@ -127,9 +127,19 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
             WidgetCenter.shared.reloadAllTimelines()
         }
 
-        // Register the background refresh task. Must happen BEFORE returning
+        // Register the background tasks. Must happen BEFORE returning
         // from didFinishLaunchingWithOptions - iOS requirement.
         registerBackgroundTask()
+
+        // Resolve this launch before anything touches the store: the
+        // container stays detached until the coordinator activates it
+        // (the one-time move from the SwiftData store). Idempotent:
+        // `TravelLogApp.init` already called it.
+        let coordinator = LaunchCoordinator.shared
+        coordinator.bootstrap()
+        // Sync's view of the update (store origin, ownership, handoff):
+        // set before `configureCloudSync`; without it sync never starts.
+        Self.migrationSyncGate = coordinator
 
         // Defer offline-geocoder warmup beyond first paint; the actor still handles all resolves.
         // Country polygons load lazily through `GlobeView.task`, outside the launch path.
@@ -155,7 +165,61 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
             }
         }
 
-        // Register the photo-library observer synchronously before views render to avoid missing changes.
+        // Wire up the location service → ping recorder pipeline.
+        // This must happen on EVERY launch (normal or background relaunch).
+        //
+        // CRITICAL: connectLocationPipeline() must run SYNCHRONOUSLY before
+        // returning from didFinishLaunchingWithOptions. On background relaunch,
+        // the CLLocationManager delegate fires with the pending SLC event almost
+        // immediately. If the pipeline isn't connected yet, the location is
+        // silently dropped (onLocationUpdate is nil). restoreLastH3Index() is
+        // async but non-critical - worst case, the first hex visit after relaunch
+        // always increments the count (minor inaccuracy vs. losing a location).
+        //
+        // While the store is not active the intake holds every callback in a
+        // durable inbox, replayed once the store is active.
+        connectLocationPipeline()
+
+        // Set notification delegate so banners display even when the app is foregrounded.
+        UNUserNotificationCenter.current().delegate = self
+
+        // Initialize pinned-trip storage before external KVS changes arrive;
+        // a lazily registered observer can miss the session's first remote pin/unpin.
+        _ = PinnedTripsStorage.shared
+
+        // Every store consumer starts once the store is active: at once on an
+        // ordinary launch, after the move otherwise. The inbox drains first.
+        coordinator.onActivated {
+            _ = LocationIntake.shared.storeBecameActive()
+        }
+        coordinator.onActivated { [weak self] in
+            self?.startStoreConsumers(onboardingComplete: onboardingComplete)
+        }
+        if !coordinator.isActive {
+            coordinator.runIfPossible()
+        }
+
+        // Resume SLC and visit monitoring whatever the store's state: the
+        // inbox holds what arrives before activation.
+        if onboardingComplete {
+            LocationService.shared.startMonitoring()
+        }
+
+        return true
+    }
+
+    /// Today's launch work, started once the store is active: sync first
+    /// (before a push or background task can need it), then the store's
+    /// observers, maintenance, background refresh and Wrapped.
+    @MainActor
+    private func startStoreConsumers(onboardingComplete: Bool) {
+        // The controller starts the engine (and registers for its pushes)
+        // when the switch is on.
+        Self.configureCloudSync()
+        // The store is active: a start that waited for the update goes on.
+        CloudSyncController.shared.migrationDidActivate()
+
+        // Register the photo-library observer before views render to avoid missing changes.
         // Gate eager initialization on completed onboarding: touching PhotoKit before the photo
         // permission step can surface a system prompt before the user expects it.
         if onboardingComplete {
@@ -170,28 +234,6 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
             guard CalendarEnricher.hasReadAccess else { return }
             await Self.calendarEnricher.startObservingStoreChanges()
         }
-
-        // Wire up the location service → ping recorder pipeline.
-        // This must happen on EVERY launch (normal or background relaunch).
-        //
-        // CRITICAL: connectLocationPipeline() must run SYNCHRONOUSLY before
-        // returning from didFinishLaunchingWithOptions. On background relaunch,
-        // the CLLocationManager delegate fires with the pending SLC event almost
-        // immediately. If the pipeline isn't connected yet, the location is
-        // silently dropped (onLocationUpdate is nil). restoreLastH3Index() is
-        // async but non-critical - worst case, the first hex visit after relaunch
-        // always increments the count (minor inaccuracy vs. losing a location).
-        connectLocationPipeline()
-        // Before a push or background task can arrive. The controller starts
-        // the engine (and registers for its pushes) when the switch is on.
-        Self.configureCloudSync()
-
-        // Set notification delegate so banners display even when the app is foregrounded.
-        UNUserNotificationCenter.current().delegate = self
-
-        // Initialize pinned-trip storage before external KVS changes arrive;
-        // a lazily registered observer can miss the session's first remote pin/unpin.
-        _ = PinnedTripsStorage.shared
 
         Task { @MainActor in
             // Wire the durability sink before healing: persist each restoration record BEFORE
@@ -361,10 +403,9 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
                 await Self.refillLocalizedTitlesIfOwed()
             }
 
-            // If onboarding was completed, resume SLC monitoring
-            // and schedule periodic background pipeline processing.
+            // If onboarding was completed, schedule periodic background
+            // pipeline processing (monitoring already resumed at launch).
             if onboardingComplete {
-                LocationService.shared.startMonitoring()
                 Self.scheduleBackgroundRefresh()
 
                 // Schedule the NEXT upcoming December 1 and latch only its year;
@@ -415,8 +456,6 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
                 }
             }
         }
-
-        return true
     }
 
     // MARK: - CloudKit import events
@@ -471,6 +510,9 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
         _ application: UIApplication,
         didReceiveRemoteNotification userInfo: [AnyHashable: Any]
     ) async -> UIBackgroundFetchResult {
+        // Nothing syncs before the store is active (the engine has not
+        // started); the store is not touched.
+        guard LaunchCoordinator.shared.isActive else { return .noData }
         // A sync zone push: the engine fetches now, within this window. The
         // controller stamps the push first (a push newer than the last
         // completed import means another import is pending, so one-shot
@@ -554,49 +596,59 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
     private static var foregroundFastPathPending = false
     private static var lastForegroundFastPathCompletion: Date?
 
-    /// Connect LocationService's output to PingRecorder's input.
+    /// Connect LocationService's output to PingRecorder's input, through
+    /// `LocationIntake` (the inbox while the store is not active, these live
+    /// handlers afterwards).
     @MainActor
     private func connectLocationPipeline() {
-        LocationService.shared.onLocationUpdate = {
-            [recorder = Self.pingRecorder, visits = Self.visitRecorder] candidates in
-            guard !candidates.isEmpty else { return }
-            let activeAtDelivery = UIApplication.shared.applicationState == .active
-
-            // Gate live ingest to serialize cross-context writes and overlapping SLC duplicate checks.
-            // Heavy backfills defer on background relaunch; remaining gate holders are bounded chunks
-            // so the wake-ping save fits the SLC budget.
-            // Recorder and classifier submissions MUST remain separate top-level gate units:
-            // PipelineGate is non-reentrant, so the fast-path pass must never run inside this recorder unit.
-            // Background callbacks stay save-only; titles run in the Trips-tab pipeline.
-            await PipelineGate.shared.run(touching: []) {
-                // Publish exactly what the batch's saves wrote, before the gate
-                // releases, so the next unit never reads an uninvalidated home index.
-                let changes = await recorder.processLocations(candidates, jumpStateDefaults: .standard)
-                await StoreChangeTracker.shared.bump(changes)
-                // A Visit callback whose save failed is retried on the next
-                // trigger, a fix included: the platform need not redeliver it.
-                // A no-op while nothing is owed.
-                if await visits.retryFailedObservations() {
-                    await StoreChangeTracker.shared.bump(.visit)
-                }
-            }
-
-            guard activeAtDelivery else { return }
-            Self.requestForegroundFastPath()
-        }
-        LocationService.shared.onVisitObservation = {
-            [recorder = Self.visitRecorder] observation in
-
-            // Visit callbacks are a save-only gate unit: no geocoding, H3/hex,
-            // notification, clustering, classification, or fast-path request.
-            // Keeping this separate from cluster/classify units preserves the
-            // short Core Location callback durability path. The recorder keeps
-            // a callback whose read or save failed and replays it first.
-            await PipelineGate.shared.run(touching: [.visit]) {
-                await recorder.record(observation)
-            }
-        }
+        LocationIntake.shared.connect(to: LocationService.shared, live: .init(
+            onLocations: Self.recordLiveLocations,
+            onVisit: Self.recordLiveVisit))
         logger.debug("Location pipeline connected.")
+    }
+
+    @MainActor
+    private static func recordLiveLocations(_ candidates: [LiveLocationCandidate]) async {
+        let recorder = Self.pingRecorder
+        let visits = Self.visitRecorder
+        guard !candidates.isEmpty else { return }
+        let activeAtDelivery = UIApplication.shared.applicationState == .active
+
+        // Gate live ingest to serialize cross-context writes and overlapping SLC duplicate checks.
+        // Heavy backfills defer on background relaunch; remaining gate holders are bounded chunks
+        // so the wake-ping save fits the SLC budget.
+        // Recorder and classifier submissions MUST remain separate top-level gate units:
+        // PipelineGate is non-reentrant, so the fast-path pass must never run inside this recorder unit.
+        // Background callbacks stay save-only; titles run in the Trips-tab pipeline.
+        await PipelineGate.shared.run(touching: []) {
+            // Publish exactly what the batch's saves wrote, before the gate
+            // releases, so the next unit never reads an uninvalidated home index.
+            let changes = await recorder.processLocations(candidates, jumpStateDefaults: .standard)
+            await StoreChangeTracker.shared.bump(changes)
+            // A Visit callback whose save failed is retried on the next
+            // trigger, a fix included: the platform need not redeliver it.
+            // A no-op while nothing is owed.
+            if await visits.retryFailedObservations() {
+                await StoreChangeTracker.shared.bump(.visit)
+            }
+        }
+
+        guard activeAtDelivery else { return }
+        Self.requestForegroundFastPath()
+    }
+
+    @MainActor
+    private static func recordLiveVisit(_ observation: VisitObservation) async {
+        let recorder = Self.visitRecorder
+
+        // Visit callbacks are a save-only gate unit: no geocoding, H3/hex,
+        // notification, clustering, classification, or fast-path request.
+        // Keeping this separate from cluster/classify units preserves the
+        // short Core Location callback durability path. The recorder keeps
+        // a callback whose read or save failed and replays it first.
+        await PipelineGate.shared.run(touching: [.visit]) {
+            await recorder.record(observation)
+        }
     }
 
     private static func requestForegroundFastPath() {
@@ -684,6 +736,8 @@ extension AppDelegate: UNUserNotificationCenterDelegate {
         let info = request.content.userInfo
 
         guard response.actionIdentifier == UNNotificationDefaultActionIdentifier else { return }
+        // Wrapped generation writes the store: not before it is active.
+        guard LaunchCoordinator.shared.isActive else { return }
 
         if request.content.categoryIdentifier == YearWrappedGenerator.wrappedNotificationCategory,
            let year = info["year"] as? Int {

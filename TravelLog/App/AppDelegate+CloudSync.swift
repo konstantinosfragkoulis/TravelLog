@@ -49,8 +49,15 @@ extension AppDelegate {
                 importStarted: { cloudImportStarted(at: $0) },
                 importFinished: { cloudImportFinished(start: $0, end: $1, succeeded: $2, error: $3) },
                 exportFinished: { cloudExportFinished(at: $0, succeeded: $1, error: $2) },
-                remoteChangesApplied: { _ in cloudRemoteChangesApplied() }))
+                remoteChangesApplied: { _ in cloudRemoteChangesApplied() }),
+            // The update's launch coordinator (WP5) passes itself here; until
+            // it does, the engine never starts (fail closed).
+            migration: migrationSyncGate)
     }
+
+    /// The update's side of sync (`MigrationSyncGate`), set by the launch
+    /// coordinator before `configureCloudSync`. Nil: sync never starts.
+    static var migrationSyncGate: (any MigrationSyncGate)?
 
     /// Remote rows landed outside a fetch (a send's conflict merge, held
     /// versions applied at start): no completed import will follow, so run
@@ -500,7 +507,9 @@ extension AppDelegate {
         case .quotaExceeded: return .quotaExceeded
         case .waitingForFirstSync: return .waitingForFirstSync
         case .synced(let date): return .lastSynced(max(date, lastSyncedAt ?? date))
-        case .off, .zonePurged: return lastSyncedAt.map(ICloudSyncStatus.lastSynced) ?? .waitingForFirstSync
+        // Not started yet (the update, or the account check, holds it).
+        case .off, .zonePurged, .waitingForUpdate, .checkingAccount:
+            return lastSyncedAt.map(ICloudSyncStatus.lastSynced) ?? .waitingForFirstSync
         }
     }
 

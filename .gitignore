@@ -13,7 +13,8 @@ DerivedData/
 # Swift Package Manager
 .swiftpm/
 .build/
-Packages/
+Packages/*
+!Packages/LegacyStoreKit/
 Package.pins
 
 # Logs / temp

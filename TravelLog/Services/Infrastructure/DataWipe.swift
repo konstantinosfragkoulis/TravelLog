@@ -81,6 +81,14 @@ enum DataWipe {
     /// The Calendar thin-history probe state goes; the calendar selection
     /// (the user's consent scope) stays.
     ///
+    /// The wipe receipt (`store_meta.wipe_receipt`, a new id per wipe) is
+    /// written in the same transaction as the deletions. Only a committed
+    /// receipt retires the one-time update's files (the legacy store
+    /// families, the run folders with the pre-update backup, the update
+    /// receipt): a rollback or a crash before the commit leaves none, and a
+    /// crash after it leaves the retirement to the next launch
+    /// (`WipeRetirement`).
+    ///
     /// Returns `false` when any delete or the final save failed — the caller
     /// must surface that instead of reporting success. The dissolve queue is
     /// cleared only after the store commit: clearing it before a failed,
@@ -113,6 +121,7 @@ enum DataWipe {
         // the Stats snapshot can show deleted totals. A rollback revokes too;
         // the snapshot is only a cache.
         effects.beginSnapshotRevocation()
+        let receipt: WipeReceipt
         do {
             // Stage row-wise context deletions and commit once. The bulk
             // `delete(model:)` API bypasses rollback; registered row deletes
@@ -120,6 +129,16 @@ enum DataWipe {
             for type in wipedModelTypes {
                 try deleteAll(type, in: modelContext)
             }
+            // Stamped as late as possible: the launch raises the acceptance
+            // floors to it if the app ends before they are set below.
+            receipt = WipeReceipt(
+                // Unreadable: the defaults copy, kept at least the store's; it
+                // is lower only after defaults were lost, which can only hold
+                // a replay back.
+                uncheckedLaunches: (try? uncheckedLaunches(container: container, defaults: defaults))
+                    ?? defaults.integer(forKey: uncheckedLaunchesKey),
+                inboxFiles: effects.inboxFileNumbers())
+            modelContext.stageMetaWrite(key: WipeReceipt.metaKey, value: receipt.sqlValue)
             try beforeCommit()
             try modelContext.save()
         } catch {
@@ -131,12 +150,37 @@ enum DataWipe {
         // Only a commit revokes the map: a rolled-back wipe deleted nothing,
         // and a later cleanup failure does not undo the deletion.
         effects.revokeMapSnapshot()
+        effects.forgetWipedSyncData()
         afterCommit()
-        // One committed instant for both floors: late Visit callbacks and
-        // buffered or retried live fixes from before the wipe are rejected.
-        let committedAt = Date.now
-        defaults.set(committedAt, forKey: VisitRecorder.acceptanceFloorKey)
-        defaults.set(committedAt, forKey: PingRecorder.liveAcceptanceFloorKey)
+        return finishCommittedWipe(receipt, container: container, defaults: defaults, effects: effects, replaying: false)
+    }
+
+    /// The wipe's cleanup after its commit: device state outside the store
+    /// that names the erased history. `execute` runs it right after the
+    /// commit; a launch replays it (`finishInterruptedCleanup`) when the app
+    /// ended before it ran through. Every step is idempotent. It records the
+    /// receipt (`recordCleanupFinished`) once it ran through, failures included:
+    /// a replay is owed only for a cleanup that never finished running, never
+    /// to retry a failed step later, when it would erase state the user built
+    /// after the wipe.
+    @MainActor
+    static func finishCommittedWipe(
+        _ receipt: WipeReceipt,
+        container: ModelContainer,
+        defaults: UserDefaults,
+        effects: SideEffects,
+        replaying: Bool
+    ) -> Bool {
+        if replaying {
+            // The receipt's time: a later floor stays.
+            raiseAcceptanceFloors(to: receipt.committedAt, defaults: defaults)
+        } else {
+            // One committed instant for both floors: late Visit callbacks and
+            // buffered or retried live fixes from before the wipe are rejected.
+            let committedAt = Date.now
+            defaults.set(committedAt, forKey: VisitRecorder.acceptanceFloorKey)
+            defaults.set(committedAt, forKey: PingRecorder.liveAcceptanceFloorKey)
+        }
         defaults.removeObject(forKey: HomeAreaHealing.fingerprintKey)
         defaults.removeObject(forKey: HomeAreaHealing.coverageKey)
         defaults.removeObject(forKey: HomeAreaHealing.coverageStampedAtKey)
@@ -194,11 +238,33 @@ enum DataWipe {
         // Calendar Data clears the same state. The calendar selection stays.
         CalendarEnricher.clearThinHistoryProbeState(in: defaults)
         var postCommitCleanupSucceeded = true
+        // The update's files (legacy store, run folders, pre-update backup,
+        // update receipt) go with the history they hold. An unresolved iCloud
+        // divergence would keep them; this explicit wipe resolves it. A
+        // launch retires on its own (`WipeRetirement`), so a replay doesn't.
+        if !replaying {
+            let retirement = effects.retireUpdateFiles(receipt)
+            if case .retired(_, overrodeDivergence: true) = retirement {
+                effects.resolveDivergences()
+            }
+            if !retirement.isSettled {
+                logger.error("Delete All Data committed, but the update's files are not retired yet (\(String(describing: retirement), privacy: .public)).")
+                postCommitCleanupSucceeded = false
+            }
+        }
         // Staged backups, shares and diagnostics hold the erased history, so
         // may a received file the system copied into the Inbox, and the
         // shared-trip ledger names rows the wipe deleted. One left behind
         // fails the wipe; the cleanups below still run.
-        if !effects.removePrivateFiles() {
+        // A replay removes only the Inbox copies the wipe saw before its
+        // commit: the system may have launched the app to open a new one.
+        if replaying, receipt.inboxFiles == nil {
+            // The wipe could not list them: any copy still there stays (it may
+            // be new), and the cleanup is not reported clear.
+            logger.error("The replayed wipe cleanup has no list of the Inbox copies it may remove.")
+            postCommitCleanupSucceeded = false
+        }
+        if !effects.removePrivateFiles(replaying ? Set(receipt.inboxFiles ?? []) : nil) {
             logger.error("Delete All Data committed, but a staged copy, Inbox copy or the shared-trip ledger remains on disk.")
             postCommitCleanupSucceeded = false
         }
@@ -230,6 +296,7 @@ enum DataWipe {
                 postCommitCleanupSucceeded = false
             }
         }
+        recordCleanupFinished(receipt, container: container, defaults: defaults)
         return postCommitCleanupSucceeded
     }
 
@@ -241,15 +308,31 @@ enum DataWipe {
         var clearTemporaryHomeAcknowledgements: () throws -> Void
         var removeAllNotifications: () -> Void
         var postCoverageStatusChange: () -> Void
-        /// Staged exports and shares, Inbox copies, the shared-trip ledger
-        /// and the diagnostics recorders; false while any could remain.
-        var removePrivateFiles: () -> Bool
+        /// Staged exports and shares, Inbox copies (only those with the given
+        /// file numbers, when there are some), the shared-trip ledger and the
+        /// diagnostics recorders; false while any could remain.
+        var removePrivateFiles: (_ inboxFiles: Set<Int>?) -> Bool
+        /// The Inbox copies waiting before the commit, by file number, for the
+        /// receipt (nil when the Inbox can't be listed).
+        var inboxFileNumbers: () -> [Int]?
         /// The Stats snapshot's durable revocation: begun before the
         /// deletes, finished after the commit or the rollback.
         var beginSnapshotRevocation: () -> Void
         var finishSnapshotRevocation: () -> Void
         /// After the commit only: the exploration map drops what it shows.
         var revokeMapSnapshot: () -> Void
+        /// After the commit only: retires the update's files for the
+        /// committed receipt (`WipeRetirement`).
+        var retireUpdateFiles: (WipeReceipt) -> WipeRetirement.Outcome
+        /// The retirement overrode an unresolved iCloud divergence: it is
+        /// recorded resolved and sync counts it as resolved too, so it
+        /// neither holds the handoff back nor shows its notice for rows that
+        /// no longer exist.
+        var resolveDivergences: () -> Void
+        /// After the commit only: sync's bookkeeping forgets the values it
+        /// kept of the wiped rows (`CloudSyncController.forgetWipedData`),
+        /// with sync on or off.
+        var forgetWipedSyncData: () -> Void
 
         /// This device's sidecar files, notification center and broadcasts.
         static var application: SideEffects {
@@ -266,10 +349,21 @@ enum DataWipe {
                     center.removeAllDeliveredNotifications()
                 },
                 postCoverageStatusChange: { CoverageReconciliationQueue.postStatusDidChange() },
-                removePrivateFiles: { PrivateFileCleanup.removeDeleteAllDataFiles() },
+                removePrivateFiles: { PrivateFileCleanup.removeDeleteAllDataFiles(inboxFiles: $0) },
+                inboxFileNumbers: { OpenedFile.inboxFileNumbers() },
                 beginSnapshotRevocation: { StatsSnapshotStore.beginRevocation() },
                 finishSnapshotRevocation: { _ = StatsSnapshotStore.finishRevocation() },
-                revokeMapSnapshot: { MapSnapshotRevocation.shared.revoke() })
+                revokeMapSnapshot: { MapSnapshotRevocation.shared.revoke() },
+                retireUpdateFiles: { receipt in
+                    // The coordinator's state store: one writer of state.json.
+                    let retirement = WipeRetirement.application
+                    guard retirement.isEnabled else { return .disabled }
+                    return retirement.retire(
+                        receipt, stateStore: LaunchCoordinator.shared.environment.stateStore,
+                        container: LaunchCoordinator.shared.runner.container)
+                },
+                resolveDivergences: { LaunchCoordinator.shared.wipeResolvedDivergence() },
+                forgetWipedSyncData: { Task { await CloudSyncController.shared.forgetWipedData() } })
         }
 
         /// Touches nothing outside the container and defaults suite: what a
@@ -282,10 +376,14 @@ enum DataWipe {
                 clearTemporaryHomeAcknowledgements: {},
                 removeAllNotifications: {},
                 postCoverageStatusChange: {},
-                removePrivateFiles: { true },
+                removePrivateFiles: { _ in true },
+                inboxFileNumbers: { [] },
                 beginSnapshotRevocation: {},
                 finishSnapshotRevocation: {},
-                revokeMapSnapshot: {})
+                revokeMapSnapshot: {},
+                retireUpdateFiles: { _ in .disabled },
+                resolveDivergences: {},
+                forgetWipedSyncData: {})
         }
 
         /// `.application` for the application's own container only.

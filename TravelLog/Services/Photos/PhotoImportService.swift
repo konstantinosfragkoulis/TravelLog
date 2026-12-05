@@ -148,6 +148,11 @@ actor PhotoImportService: ModelActor {
     /// data (a first device). iCloud switched on in onboarding counts: the
     /// engine starts then, but its first fetch may land after this scan.
     private nonisolated static func throwIfCloudHistoryMayBeArriving() async throws {
+        // While the update probes iCloud for the old app's data or fills the
+        // store from it, the trips a scan would rebuild may be on their way.
+        if CloudScanGate.holdsForMigration(CloudSyncController.migrationStoreStatus.withLock { $0 }) {
+            throw PhotoImportError.awaitingCloudHistory
+        }
         let defaults = UserDefaults.standard
         let iCloudSyncEnabled = defaults.bool(forKey: AppDelegate.iCloudSyncEnabledKey)
         // Only an import of the current account's sync zone counts.
@@ -1061,7 +1066,8 @@ actor PhotoImportService: ModelActor {
 /// Whether a fresh photo scan must wait for another device's history to
 /// arrive through CloudKit. See `PhotoImportService.start`.
 nonisolated enum CloudScanGate {
-    /// What the private database holds of the app's synced store.
+    /// What the private database holds of the app's synced store, in the
+    /// sync zone or in the old app's mirror zone.
     enum RemoteHistory: Equatable, Sendable {
         case none
         case present
@@ -1073,6 +1079,21 @@ nonisolated enum CloudScanGate {
     /// The zone the sync engine keeps the store's records in.
     static let syncZone = CloudSyncEngine.zoneID
 
+    /// The old app's mirror zone: its trips reach this device through the
+    /// update (hydration) or through another device that migrates.
+    static let legacyZone = LegacyCloudZone.zoneID
+
+    /// Every zone the probe reads.
+    static let probedZones = [syncZone, legacyZone]
+
+    /// While the update has not activated the store (it is probing iCloud
+    /// for the old app's data, filling the store from it or migrating), a
+    /// scan always waits. Before the migration reports at all (tests, an
+    /// unwired build) only the iCloud rules apply.
+    static func holdsForMigration(_ status: MigrationStoreStatus) -> Bool {
+        status == .pending
+    }
+
     static func mayNeedRemoteCheck(iCloudSyncEnabled: Bool, importedBefore: Bool) -> Bool {
         iCloudSyncEnabled && !importedBefore
     }
@@ -1082,7 +1103,14 @@ nonisolated enum CloudScanGate {
             && remote != .none
     }
 
-    /// One record from the sync zone is enough; no fields are fetched.
+    /// History in any probed zone is history; a zone that could not be read
+    /// leaves it unknown unless another zone already proved it present.
+    static func combined(_ zones: [RemoteHistory]) -> RemoteHistory {
+        if zones.contains(.present) { return .present }
+        return zones.contains(.unknown) ? .unknown : .none
+    }
+
+    /// One record from each zone is enough; no fields are fetched.
     static func remoteHistory(timeout: Duration = .seconds(10)) async -> RemoteHistory {
         await withTaskGroup(of: RemoteHistory.self) { group in
             group.addTask { await probe() }
@@ -1109,8 +1137,22 @@ nonisolated enum CloudScanGate {
             default:
                 return .unknown
             }
-            let changes = try await container.privateCloudDatabase.recordZoneChanges(
-                inZoneWith: syncZone, since: nil, desiredKeys: [], resultsLimit: 1)
+        } catch {
+            return .unknown
+        }
+        var zones: [RemoteHistory] = []
+        for zone in probedZones {
+            let history = await probe(zone, in: container.privateCloudDatabase)
+            if history == .present { return .present }
+            zones.append(history)
+        }
+        return combined(zones)
+    }
+
+    private static func probe(_ zone: CKRecordZone.ID, in database: CKDatabase) async -> RemoteHistory {
+        do {
+            let changes = try await database.recordZoneChanges(
+                inZoneWith: zone, since: nil, desiredKeys: [], resultsLimit: 1)
             return changes.modificationResultsByID.isEmpty && !changes.moreComing ? .none : .present
         } catch let error as CKError where error.code == .zoneNotFound || error.code == .userDeletedZone {
             return .none

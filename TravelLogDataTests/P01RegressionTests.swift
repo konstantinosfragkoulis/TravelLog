@@ -338,7 +338,7 @@ struct P01RegressionTests {
         var revocations = 0
         var effects = DataWipe.SideEffects.isolated
         effects.revokeMapSnapshot = { revocations += 1 }
-        effects.removePrivateFiles = { cleanupSucceeds }
+        effects.removePrivateFiles = { _ in cleanupSucceeds }
 
         let wiped = DataWipe.execute(
             container: container, defaults: defaults, sideEffects: effects,
@@ -492,7 +492,7 @@ struct P01RegressionTests {
         try context.save()
         var queueCleared = false
         var effects = DataWipe.SideEffects.isolated
-        effects.removePrivateFiles = { false }
+        effects.removePrivateFiles = { _ in false }
         effects.clearDissolvedQueue = { queueCleared = true }
 
         #expect(!DataWipe.execute(container: container, defaults: defaults, sideEffects: effects))

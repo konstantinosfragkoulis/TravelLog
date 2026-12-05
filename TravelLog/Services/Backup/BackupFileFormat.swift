@@ -374,7 +374,12 @@ nonisolated enum BackupFile {
     /// `BackupLimits.maxDocumentBytes`, and a gzip stream that expands past
     /// `maxCompressionRatio` stops as soon as it does: a decompression bomb
     /// fails fast with `tooLarge`, never filling the disk.
-    static func stagedContents(of url: URL, password: String? = nil) throws -> Data {
+    ///
+    /// `admissionLimits: false` is for a document this app generated itself
+    /// (the migration's pre-update backup, plan: the strict path takes no
+    /// `BackupLimits`): no size or ratio bound, the same I/O and
+    /// malformed-stream errors.
+    static func stagedContents(of url: URL, password: String? = nil, admissionLimits: Bool = true) throws -> Data {
         let directory = FileManager.default.temporaryDirectory
         let staging = directory.appendingPathComponent(
             "\(TripDataExporter.restoreStagingPrefix)\(UUID().uuidString).json")
@@ -387,7 +392,7 @@ nonisolated enum BackupFile {
         else { throw TripDataImportError.notJSON }
         let output = try FileHandle(forWritingTo: staging)
         defer { try? output.close() }
-        let writer = BackupDocumentWriter(output: output)
+        let writer = BackupDocumentWriter(output: output, admissionLimits: admissionLimits)
 
         let prefix: Data
         do {
@@ -482,15 +487,18 @@ nonisolated enum BackupFile {
 nonisolated final class BackupDocumentWriter {
     private let output: FileHandle
     private(set) var written: Int64 = 0
+    /// `BackupLimits`' size and ratio bounds (off for a document the app wrote).
+    let admissionLimits: Bool
 
-    init(output: FileHandle) {
+    init(output: FileHandle, admissionLimits: Bool = true) {
         self.output = output
+        self.admissionLimits = admissionLimits
     }
 
     func write(_ bytes: UnsafeRawBufferPointer) throws {
         guard !bytes.isEmpty else { return }
         written += Int64(bytes.count)
-        guard written <= BackupLimits.maxDocumentBytes else { throw TripDataImportError.tooLarge }
+        guard !admissionLimits || written <= BackupLimits.maxDocumentBytes else { throw TripDataImportError.tooLarge }
         try output.write(contentsOf: bytes)
     }
 
@@ -550,7 +558,7 @@ nonisolated final class BackupInflater {
                     consumed += Int64(used)
                     let produced = Self.scratchSize - Int(stream.avail_out)
                     try writer.write(UnsafeRawBufferPointer(start: scratch, count: produced))
-                    if writer.written > BackupLimits.ratioFloorBytes,
+                    if writer.admissionLimits, writer.written > BackupLimits.ratioFloorBytes,
                        writer.written > consumed * BackupLimits.maxCompressionRatio {
                         throw TripDataImportError.tooLarge
                     }

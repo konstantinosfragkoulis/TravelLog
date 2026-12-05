@@ -2,10 +2,11 @@
 //  IntentDataError.swift
 //  TravelLog
 //
-//  The one failure the read-only Siri and Shortcuts intents report when they
-//  cannot read the journal. A failed required read, or the empty in-memory
-//  fallback store, is not "no travel", so an intent throws
-//  this instead of speaking an empty answer.
+//  The failures the read-only Siri and Shortcuts intents report when they
+//  cannot read the journal. A failed required read, the empty in-memory
+//  fallback store, or a store the one-time update has not activated yet is
+//  not "no travel", so an intent throws one of these instead of speaking an
+//  empty answer.
 //
 
 import AppIntents
@@ -14,23 +15,38 @@ import os.log
 
 nonisolated enum IntentDataError: Error, CustomLocalizedStringResourceConvertible {
     case unavailable
+    /// The store is detached while the one-time update runs (plan 1.7):
+    /// nothing is read or written until it is active.
+    case updating
 
     var localizedStringResource: LocalizedStringResource {
-        LocalizedStringResource(
-            "app-intent.data-unavailable",
-            defaultValue: "Travel Log couldn't read your travel data. Try again in a moment.",
-            comment: "Siri and Shortcuts response when the travel journal could not be read, so no answer is given."
-        )
+        switch self {
+        case .unavailable:
+            LocalizedStringResource(
+                "app-intent.data-unavailable",
+                defaultValue: "Travel Log couldn't read your travel data. Try again in a moment.",
+                comment: "Siri and Shortcuts response when the travel journal could not be read, so no answer is given."
+            )
+        case .updating:
+            MigrationText.intentUpdating
+        }
     }
 
     private static let logger = Logger(subsystem: "com.travellog.app", category: "AppIntents")
 
-    /// The in-memory fallback store opens empty after a failed migration or an
-    /// unreadable store; RootView shows StorageUnavailableView for it. Capture
+    /// Refuses a store that is not the persistent journal: `.updating` while
+    /// the launch coordinator has not activated it (`migrationPending`),
+    /// `.unavailable` for the in-memory fallback. Capture
     /// `AppDelegate.modelContainer` before reading the mode: its initializer
     /// records the mode.
-    static func requirePersistentStore(_ isPersistentStore: Bool) throws {
+    static func requirePersistentStore(
+        _ isPersistentStore: Bool, mode: AppDelegate.ContainerMode = AppDelegate.containerMode
+    ) throws {
         guard isPersistentStore else {
+            if mode == .migrationPending {
+                logger.notice("Intent refused: the store is not active yet (update pending).")
+                throw IntentDataError.updating
+            }
             logger.error("Intent refused: the journal store is the in-memory fallback.")
             throw IntentDataError.unavailable
         }
@@ -45,10 +61,15 @@ nonisolated enum IntentDataError: Error, CustomLocalizedStringResourceConvertibl
         }
     }
 
-    /// Logs a storage error and replaces it with `.unavailable`.
-    /// Cancellation stays cancellation.
+    /// Logs a storage error and replaces it with `.unavailable`, or with
+    /// `.updating` for a store that is not active yet. Cancellation stays
+    /// cancellation.
     static func mapped(_ error: any Error, intent: String) -> any Error {
         if error is CancellationError || error is IntentDataError { return error }
+        if let storeError = error as? StoreError, storeError == .notActive {
+            logger.notice("\(intent, privacy: .public) refused: the store is not active yet.")
+            return IntentDataError.updating
+        }
         logger.error("\(intent, privacy: .public) read failed: \(error.localizedDescription, privacy: .private)")
         return IntentDataError.unavailable
     }

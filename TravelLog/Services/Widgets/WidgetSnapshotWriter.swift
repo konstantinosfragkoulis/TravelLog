@@ -14,6 +14,9 @@
 //    install or upgrade, and a per-app language change (which relaunches the
 //    app) re-resolves every title.
 //
+//  Nothing is read, written or reloaded until the store is active
+//  (`AppDelegate.containerMode`).
+//
 
 import Foundation
 import os.log
@@ -81,9 +84,10 @@ final class WidgetSnapshotWriter {
     }
 
     private func refresh() async {
-        // The in-memory fallback holds none of the user's history: keep the
-        // last snapshot (or none, which the widgets show as unavailable)
-        // rather than publish its emptiness.
+        // Before the launch coordinator activates the store (the one-time
+        // update) it is detached, and the in-memory fallback holds none of
+        // the user's history: read nothing and reload nothing, so the widgets
+        // keep the last snapshot (or none, which they show as unavailable).
         guard AppDelegate.containerMode.isPersistent else { return }
         guard let url = SharedWidgetSnapshot.fileURL(appGroupIdentifier: AppDelegate.appGroupIdentifier) else {
             logger.error("No App Group container: the widget snapshot is not written.")

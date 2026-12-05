@@ -1,0 +1,35 @@
+{
+ "rawZTableCounts": {
+  "HexVisit": 8,
+  "HiddenPhoto": 2,
+  "Home": 2,
+  "LocationPing": 34,
+  "PhotoImportState": 1,
+  "PinnedPhoto": 2,
+  "RoutinePlace": 2,
+  "Stay": 12,
+  "Trip": 6
+ },
+ "seederCountsAfterSave": {
+  "HexVisit": 8,
+  "HiddenPhoto": 2,
+  "Home": 2,
+  "LocationPing": 34,
+  "PhotoImportState": 1,
+  "PinnedPhoto": 2,
+  "RoutinePlace": 2,
+  "Stay": 12,
+  "Trip": 6
+ },
+ "seederInsertedByLastRun": {
+  "HexVisit": 8,
+  "HiddenPhoto": 2,
+  "Home": 2,
+  "LocationPing": 34,
+  "PhotoImportState": 1,
+  "PinnedPhoto": 2,
+  "RoutinePlace": 2,
+  "Stay": 12,
+  "Trip": 6
+ }
+}

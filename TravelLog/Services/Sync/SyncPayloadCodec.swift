@@ -87,6 +87,20 @@ nonisolated enum SyncPayloadCodec {
             generation: payload.generation, isTombstone: payload.isTombstone)
     }
 
+    /// Whether `data` is a tombstone payload carrying no column values, read
+    /// from its header alone (also for a payload that needs a newer app).
+    static func isTombstone(_ data: Data) -> Bool {
+        (try? data.withUnsafeBytes { (bytes: UnsafeRawBufferPointer) throws -> Bool in
+            var reader = Reader(bytes: bytes)
+            guard try reader.take(magic.count).elementsEqual(magic) else { return false }
+            _ = try reader.varint()
+            _ = try reader.varint()
+            guard try reader.byte() == 1 else { return false }
+            _ = try reader.load(Int64.self)
+            return try reader.length() == 0
+        }) ?? false
+    }
+
     /// Unknown entries for the metadata side table; nil when there are none.
     static func encodeExtras(_ unknown: SyncColumns) throws -> Data? {
         guard !unknown.isEmpty else { return nil }

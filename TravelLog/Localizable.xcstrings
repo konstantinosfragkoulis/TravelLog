@@ -1,6 +1,120 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "app-intent.data-updating" : {
+      "comment" : "Siri and Shortcuts response while Travel Log moves trips to the new version, so no answer is given yet.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Travel Log opdaterer dine rejser. Prøv igen om et par minutter."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Travel Log aktualisiert gerade Ihre Reisen. Versuchen Sie es in ein paar Minuten erneut."
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Το Travel Log ενημερώνει τα ταξίδια σου. Δοκίμασε ξανά σε λίγα λεπτά."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Travel Log is updating your trips. Try again in a few minutes."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Travel Log está actualizando sus viajes. Inténtelo de nuevo en unos minutos."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Travel Log met à jour vos voyages. Réessayez dans quelques minutes."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Travel Log sta aggiornando i tuoi viaggi. Riprova tra qualche minuto."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Travel Logが旅行をアップデートしています。数分後にもう一度お試しください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Travel Log가 여행을 업데이트하고 있어요. 몇 분 후에 다시 시도하세요."
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Travel Log oppdaterer reisene dine. Prøv igjen om noen minutter."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Travel Log werkt je reizen bij. Probeer het over een paar minuten opnieuw."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O Travel Log está atualizando suas viagens. Tente novamente em alguns minutos."
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O Travel Log está a atualizar as suas viagens. Tente novamente dentro de alguns minutos."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Travel Log uppdaterar dina resor. Försök igen om några minuter."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Travel Log seyahatlerinizi güncelliyor. Birkaç dakika sonra yeniden deneyin."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Travel Log đang cập nhật các chuyến đi của bạn. Hãy thử lại sau vài phút."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Travel Log 正在更新您的旅程。请几分钟后重试。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Travel Log 正在更新您的旅程。請幾分鐘後再試一次。"
+          }
+        }
+      }
+    },
     "app-intent.next-trip.current.unnamed" : {
       "comment" : "Siri response when the next planned trip is already underway and no destination is known. The argument is its dates.",
       "extractionState" : "extracted_with_value",
@@ -225,6 +339,2742 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "您的下一段旅程%1$@開始（%2$@）。"
+          }
+        }
+      }
+    },
+    "migration.action.continue-without" : {
+      "comment" : "Update failure screen button that starts Travel Log without the trips the update couldn't move. A confirmation follows.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fortsæt uden ældre rejser"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ohne ältere Reisen fortfahren"
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Συνέχεια χωρίς τα παλαιότερα ταξίδια"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Continue Without Older Trips"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Continuar sin viajes anteriores"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Continuer sans les anciens voyages"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Continua senza i viaggi precedenti"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "以前の旅行なしで続ける"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이전 여행 없이 계속"
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fortsett uten eldre reiser"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ga door zonder oudere reizen"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Continuar sem viagens anteriores"
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Continuar sem viagens anteriores"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fortsätt utan äldre resor"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Eski Seyahatler Olmadan Devam Et"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tiếp tục không có chuyến đi cũ"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "不使用旧旅程继续"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "不使用舊旅程繼續"
+          }
+        }
+      }
+    },
+    "migration.action.retry" : {
+      "comment" : "Update failure screen button that runs the update again.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Prøv igen"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Erneut versuchen"
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Δοκίμασε ξανά"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Try Again"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Intentar de nuevo"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Réessayer"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Riprova"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "もう一度試す"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "다시 시도"
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Prøv igjen"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Probeer opnieuw"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tentar novamente"
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tentar novamente"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Försök igen"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Yeniden Dene"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Thử lại"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "重试"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "再試一次"
+          }
+        }
+      }
+    },
+    "migration.action.save-backup" : {
+      "comment" : "Update failure screen button that saves the backup of the trips made before the update.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gem kopien fra før opdateringen"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Backup vor dem Update sichern"
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Αντίγραφο πριν την ενημέρωση"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Save Pre-Update Backup"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Guardar copia previa"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Enregistrer la sauvegarde"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Salva il backup precedente"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "アップデート前のバックアップを保存"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "업데이트 전 백업 저장"
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lagre kopien fra før oppdatering"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bewaar kopie van vóór de update"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Salvar backup anterior"
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Guardar cópia anterior"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Spara kopian från före uppdatering"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Önceki Yedeği Kaydet"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lưu bản sao lưu trước đó"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "存储更新前的备份"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "儲存更新前的備份"
+          }
+        }
+      }
+    },
+    "migration.action.send-report" : {
+      "comment" : "Update failure screen button that shares the update report (counts and error codes only, no trip data).",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Send opdateringsrapport"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Update-Bericht senden"
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Στείλε αναφορά ενημέρωσης"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Send Update Report"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Enviar informe"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Envoyer le rapport"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Invia il rapporto"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "アップデートレポートを送信"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "업데이트 보고서 보내기"
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Send oppdateringsrapport"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stuur updaterapport"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Enviar relatório"
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Enviar relatório"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Skicka uppdateringsrapport"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Güncelleme Raporunu Gönder"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gửi báo cáo cập nhật"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "发送更新报告"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "傳送更新報告"
+          }
+        }
+      }
+    },
+    "migration.continue-without.confirm.button" : {
+      "comment" : "Destructive button that confirms starting Travel Log without the older trips.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Start uden dem"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ohne sie starten"
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Έναρξη χωρίς αυτά"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Start Without Them"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Empezar sin ellos"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Démarrer sans eux"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Inizia senza"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "旅行なしで始める"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "여행 없이 시작"
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Start uten dem"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Begin zonder"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Começar sem elas"
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Começar sem elas"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Starta utan dem"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Onlar Olmadan Başla"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bắt đầu không có chúng"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "不使用旧旅程开始"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "不使用舊旅程開始"
+          }
+        }
+      }
+    },
+    "migration.continue-without.confirm.message" : {
+      "comment" : "Message of the confirmation before starting without the older trips: the app starts empty and the older data is kept on the device.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Travel Log starter uden rejser. Dine ældre rejser slettes ikke og bliver på denne enhed, men de vises ikke i appen."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Travel Log startet ohne Reisen. Ihre älteren Reisen werden nicht gelöscht und bleiben auf diesem Gerät, erscheinen aber nicht in der App."
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Το Travel Log θα ξεκινήσει χωρίς ταξίδια. Τα παλαιότερα ταξίδια σου δεν διαγράφονται και μένουν σε αυτή τη συσκευή, αλλά δεν θα εμφανίζονται στην εφαρμογή."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Travel Log will start with no trips. Your older trips aren't deleted and stay on this device, but they won't appear in the app."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Travel Log empezará sin viajes. Sus viajes anteriores no se eliminan y se quedan en este dispositivo, pero no aparecerán en la app."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Travel Log démarrera sans voyages. Vos anciens voyages ne sont pas supprimés et restent sur cet appareil, mais ils n’apparaîtront pas dans l’app."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Travel Log partirà senza viaggi. I viaggi precedenti non vengono eliminati e restano su questo dispositivo, ma non compariranno nell’app."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Travel Logは旅行がない状態で始まります。以前の旅行は削除されずこのデバイスに残りますが、アプリには表示されません。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Travel Log가 여행 없이 시작돼요. 이전 여행은 삭제되지 않고 이 기기에 남아 있지만 앱에는 표시되지 않아요."
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Travel Log starter uten reiser. De eldre reisene dine slettes ikke og blir på denne enheten, men de vises ikke i appen."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Travel Log begint zonder reizen. Je oudere reizen worden niet verwijderd en blijven op dit apparaat, maar ze verschijnen niet in de app."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O Travel Log começará sem viagens. Suas viagens anteriores não são apagadas e ficam neste dispositivo, mas não aparecerão no app."
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O Travel Log vai começar sem viagens. As suas viagens anteriores não são apagadas e ficam neste dispositivo, mas não aparecerão na app."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Travel Log startar utan resor. Dina äldre resor raderas inte och finns kvar på den här enheten, men de visas inte i appen."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Travel Log seyahat olmadan başlayacak. Eski seyahatleriniz silinmez ve bu cihazda kalır, ancak uygulamada görünmez."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Travel Log sẽ bắt đầu mà không có chuyến đi nào. Các chuyến đi cũ không bị xóa và vẫn ở trên thiết bị này, nhưng sẽ không hiện trong ứng dụng."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Travel Log 将在没有旅程的情况下启动。旧旅程不会被删除，仍保留在此设备上，但不会显示在 App 中。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Travel Log 將在沒有旅程的情況下啟動。舊旅程不會被刪除，仍保留在此裝置上，但不會顯示在 App 中。"
+          }
+        }
+      }
+    },
+    "migration.continue-without.confirm.title" : {
+      "comment" : "Title of the confirmation before starting Travel Log without the trips the update couldn't move.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fortsæt uden ældre rejser?"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ohne ältere Reisen fortfahren?"
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Συνέχεια χωρίς τα παλαιότερα ταξίδια;"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Continue Without Older Trips?"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "¿Continuar sin los viajes anteriores?"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Continuer sans les anciens voyages ?"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Continuare senza i viaggi precedenti?"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "以前の旅行なしで続けますか？"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이전 여행 없이 계속할까요?"
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fortsette uten eldre reiser?"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Doorgaan zonder oudere reizen?"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Continuar sem as viagens anteriores?"
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Continuar sem as viagens anteriores?"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fortsätta utan äldre resor?"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Eski Seyahatler Olmadan Devam Edilsin mi?"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tiếp tục không có chuyến đi cũ?"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "要不使用旧旅程继续吗？"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "要不使用舊旅程繼續嗎？"
+          }
+        }
+      }
+    },
+    "migration.done.other-devices.message" : {
+      "comment" : "Message of the one-time notice after the update: devices still on the previous version no longer sync with this one.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Installer denne version af Travel Log på alle enheder, der bruger din iCloud, så dine rejser forbliver synkroniseret."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Installieren Sie diese Version von Travel Log auf jedem Gerät mit Ihrem iCloud-Account, damit Ihre Reisen synchron bleiben."
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Εγκατάστησε αυτή την έκδοση του Travel Log σε κάθε συσκευή με το iCloud σου, ώστε τα ταξίδια σου να μένουν συγχρονισμένα."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Install this version of Travel Log on every device that uses your iCloud, so your trips stay in sync."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Instale esta versión de Travel Log en todos los dispositivos que usan su iCloud para que sus viajes sigan sincronizados."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Installez cette version de Travel Log sur chaque appareil qui utilise votre iCloud afin que vos voyages restent synchronisés."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Installa questa versione di Travel Log su ogni dispositivo che usa il tuo iCloud, così i tuoi viaggi restano sincronizzati."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "旅行の同期を続けるため、同じiCloudを使うすべてのデバイスにこのバージョンのTravel Logをインストールしてください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "여행이 계속 동기화되도록 같은 iCloud를 사용하는 모든 기기에 이 버전의 Travel Log를 설치하세요."
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Installer denne versjonen av Travel Log på alle enheter som bruker din iCloud, så reisene dine holdes synkronisert."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Installeer deze versie van Travel Log op elk apparaat dat je iCloud gebruikt, zodat je reizen gesynchroniseerd blijven."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Instale esta versão do Travel Log em todos os dispositivos que usam seu iCloud para que suas viagens continuem sincronizadas."
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Instale esta versão do Travel Log em todos os dispositivos que usam o seu iCloud para que as suas viagens continuem sincronizadas."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Installera den här versionen av Travel Log på alla enheter som använder din iCloud så att dina resor förblir synkade."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Seyahatlerinizin eşzamanlı kalması için Travel Log'un bu sürümünü iCloud'unuzu kullanan her cihaza yükleyin."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hãy cài phiên bản Travel Log này trên mọi thiết bị dùng iCloud của bạn để các chuyến đi luôn được đồng bộ."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请在使用您 iCloud 的每台设备上安装此版本的 Travel Log，以便旅程保持同步。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "請在使用您 iCloud 的每部裝置上安裝此版本的 Travel Log，讓旅程保持同步。"
+          }
+        }
+      }
+    },
+    "migration.done.other-devices.title" : {
+      "comment" : "Title of the one-time notice after the update, when iCloud sync is on.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Opdater dine andre enheder"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Andere Geräte aktualisieren"
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ενημέρωσε τις άλλες συσκευές σου"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Update Your Other Devices"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Actualice sus otros dispositivos"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mettez à jour vos autres appareils"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aggiorna gli altri dispositivi"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ほかのデバイスもアップデート"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "다른 기기도 업데이트하세요"
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Oppdater de andre enhetene dine"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Werk je andere apparaten bij"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Atualize seus outros dispositivos"
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Atualize os outros dispositivos"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Uppdatera dina andra enheter"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Diğer Cihazlarınızı Güncelleyin"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hãy cập nhật các thiết bị khác"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "更新您的其他设备"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "更新您的其他裝置"
+          }
+        }
+      }
+    },
+    "migration.failed.message" : {
+      "comment" : "Message of the update failure screen. The older trips and every file are kept.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dine rejser er i sikkerhed, og intet er slettet. Prøv igen, eller send opdateringsrapporten, så problemet kan blive løst."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ihre Reisen sind sicher, und nichts wurde gelöscht. Versuchen Sie es erneut oder senden Sie den Update-Bericht, damit das Problem behoben werden kann."
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Τα ταξίδια σου είναι ασφαλή και δεν διαγράφηκε τίποτα. Δοκίμασε ξανά ή στείλε την αναφορά ενημέρωσης για να διορθωθεί το πρόβλημα."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your trips are safe and nothing was deleted. Try again, or send the update report so the problem can be fixed."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sus viajes están a salvo y no se ha eliminado nada. Inténtelo de nuevo o envíe el informe de actualización para que se pueda resolver el problema."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vos voyages sont en sécurité et rien n’a été supprimé. Réessayez ou envoyez le rapport de mise à jour pour que le problème puisse être corrigé."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "I tuoi viaggi sono al sicuro e non è stato eliminato nulla. Riprova oppure invia il rapporto di aggiornamento per far risolvere il problema."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "旅行は安全で、何も削除されていません。もう一度試すか、問題の解決のためにアップデートレポートを送信してください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "여행은 안전하며 삭제된 것은 없어요. 다시 시도하거나 문제를 해결할 수 있도록 업데이트 보고서를 보내세요."
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reisene dine er trygge, og ingenting er slettet. Prøv igjen, eller send oppdateringsrapporten slik at problemet kan løses."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Je reizen zijn veilig en er is niets verwijderd. Probeer het opnieuw of stuur het updaterapport zodat het probleem kan worden opgelost."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Suas viagens estão seguras e nada foi apagado. Tente novamente ou envie o relatório de atualização para que o problema possa ser corrigido."
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "As suas viagens estão seguras e nada foi apagado. Tente novamente ou envie o relatório de atualização para que o problema possa ser corrigido."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dina resor är säkra och inget har raderats. Försök igen eller skicka uppdateringsrapporten så att problemet kan åtgärdas."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Seyahatleriniz güvende ve hiçbir şey silinmedi. Yeniden deneyin veya sorunun giderilebilmesi için güncelleme raporunu gönderin."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Các chuyến đi của bạn vẫn an toàn và không có gì bị xóa. Hãy thử lại hoặc gửi báo cáo cập nhật để sự cố được khắc phục."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "您的旅程安全无虞，没有删除任何内容。请重试，或发送更新报告以便修复问题。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "您的旅程安全無虞，沒有刪除任何內容。請再試一次，或傳送更新報告以便修正問題。"
+          }
+        }
+      }
+    },
+    "migration.failed.title" : {
+      "comment" : "Title of the screen shown when moving trips to the new version failed in a way that retrying alone won't fix.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Opdateringen kunne ikke gennemføres"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Update nicht abgeschlossen"
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Η ενημέρωση δεν ολοκληρώθηκε"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The Update Couldn't Finish"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se pudo completar la actualización"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mise à jour inachevée"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aggiornamento non completato"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "アップデートを完了できませんでした"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "업데이트를 완료할 수 없음"
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Oppdateringen kunne ikke fullføres"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "De update is niet voltooid"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Atualização não concluída"
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Atualização não concluída"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Uppdateringen kunde inte slutföras"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Güncelleme Tamamlanamadı"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Không thể hoàn tất cập nhật"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "更新未能完成"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "更新未能完成"
+          }
+        }
+      }
+    },
+    "migration.guard.message" : {
+      "comment" : "Message of the screen in a later release that cannot move trips saved by an earlier version. Nothing is deleted.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dine rejser blev gemt af en tidligere version af Travel Log, som denne version ikke kan opdatere. De er i sikkerhed og er ikke blevet ændret."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ihre Reisen wurden von einer früheren Version von Travel Log gespeichert, die diese Version nicht aktualisieren kann. Sie sind sicher und wurden nicht verändert."
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Τα ταξίδια σου αποθηκεύτηκαν από παλαιότερη έκδοση του Travel Log που αυτή η έκδοση δεν μπορεί να ενημερώσει. Είναι ασφαλή και δεν έχουν αλλάξει."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your trips were saved by an earlier version of Travel Log that this one can't update. They're safe and haven't been changed."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sus viajes se guardaron con una versión anterior de Travel Log que esta no puede actualizar. Están a salvo y no se han modificado."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vos voyages ont été enregistrés par une version antérieure de Travel Log que celle-ci ne peut pas mettre à jour. Ils sont en sécurité et n’ont pas été modifiés."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "I tuoi viaggi sono stati salvati da una versione precedente di Travel Log che questa non può aggiornare. Sono al sicuro e non sono stati modificati."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "旅行は以前のバージョンのTravel Logで保存されており、このバージョンではアップデートできません。旅行は安全で、変更されていません。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "여행이 이 버전에서 업데이트할 수 없는 이전 버전의 Travel Log로 저장되었어요. 여행은 안전하며 변경되지 않았어요."
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reisene dine ble lagret av en tidligere versjon av Travel Log som denne versjonen ikke kan oppdatere. De er trygge og har ikke blitt endret."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Je reizen zijn bewaard door een eerdere versie van Travel Log die deze versie niet kan bijwerken. Ze zijn veilig en niet gewijzigd."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Suas viagens foram salvas por uma versão anterior do Travel Log que esta não consegue atualizar. Elas estão seguras e não foram alteradas."
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "As suas viagens foram guardadas por uma versão anterior do Travel Log que esta não consegue atualizar. Estão seguras e não foram alteradas."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dina resor sparades av en tidigare version av Travel Log som den här versionen inte kan uppdatera. De är säkra och har inte ändrats."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Seyahatleriniz, Travel Log'un bu sürümün güncelleyemediği önceki bir sürümüyle kaydedildi. Güvendeler ve değiştirilmediler."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Các chuyến đi của bạn được lưu bởi một phiên bản Travel Log trước đây mà phiên bản này không thể cập nhật. Chúng vẫn an toàn và không bị thay đổi."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "您的旅程由旧版 Travel Log 存储，此版本无法更新它们。旅程安全无虞，未被更改。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "您的旅程由舊版 Travel Log 儲存，此版本無法更新它們。旅程安全無虞，未被變更。"
+          }
+        }
+      }
+    },
+    "migration.guard.title" : {
+      "comment" : "Title of the screen in a later release when trips saved by an earlier version were never moved to the new one.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rejser fra en tidligere version"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reisen aus einer früheren Version"
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ταξίδια από παλαιότερη έκδοση"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trips From an Earlier Version"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Viajes de una versión anterior"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Voyages d’une version antérieure"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Viaggi da una versione precedente"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "以前のバージョンの旅行"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이전 버전의 여행"
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reiser fra en tidligere versjon"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reizen uit een eerdere versie"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Viagens de uma versão anterior"
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Viagens de uma versão anterior"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Resor från en tidigare version"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Önceki Bir Sürümden Seyahatler"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chuyến đi từ phiên bản trước"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "来自旧版本的旅程"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "來自舊版本的旅程"
+          }
+        }
+      }
+    },
+    "migration.probing.continue" : {
+      "comment" : "Button offered after two minutes of checking iCloud offline: start without the trips saved in iCloud. A confirmation follows.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fortsæt uden iCloud-data"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ohne iCloud-Daten fortfahren"
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Συνέχεια χωρίς δεδομένα iCloud"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Continue Without iCloud Data"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Continuar sin datos de iCloud"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Continuer sans les données iCloud"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Continua senza i dati di iCloud"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iCloudのデータなしで続ける"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iCloud 데이터 없이 계속"
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fortsett uten iCloud-data"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ga door zonder iCloud-gegevens"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Continuar sem dados do iCloud"
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Continuar sem dados do iCloud"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fortsätt utan iCloud-data"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iCloud Verileri Olmadan Devam Et"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tiếp tục không dùng iCloud"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "不使用 iCloud 数据继续"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "不使用 iCloud 資料繼續"
+          }
+        }
+      }
+    },
+    "migration.probing.continue.confirm.button" : {
+      "comment" : "Destructive button that confirms starting Travel Log without the trips saved in iCloud by an earlier version.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Start uden dem"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ohne sie starten"
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Έναρξη χωρίς αυτά"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Start Without Them"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Empezar sin ellos"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Démarrer sans eux"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Inizia senza"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "旅行なしで始める"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "여행 없이 시작"
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Start uten dem"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Begin zonder"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Começar sem elas"
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Começar sem elas"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Starta utan dem"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Onlar Olmadan Başla"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bắt đầu không có chúng"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "不使用旧旅程开始"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "不使用舊旅程開始"
+          }
+        }
+      }
+    },
+    "migration.probing.continue.confirm.message" : {
+      "comment" : "Message of the confirmation before starting without the trips an earlier version saved in iCloud: the app starts empty; nothing in iCloud is deleted.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Travel Log starter uden rejser. Rejser, som en tidligere version gemte i iCloud, slettes ikke."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Travel Log startet ohne Reisen. Reisen, die eine frühere Version in iCloud gesichert hat, werden nicht gelöscht."
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Το Travel Log θα ξεκινήσει χωρίς ταξίδια. Τα ταξίδια που αποθήκευσε μια προηγούμενη έκδοση στο iCloud δεν διαγράφονται."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Travel Log will start with no trips. Trips an earlier version saved in iCloud aren't deleted."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Travel Log empezará sin viajes. Los viajes que una versión anterior guardó en iCloud no se eliminan."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Travel Log démarrera sans voyages. Les voyages qu’une version précédente a enregistrés dans iCloud ne sont pas supprimés."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Travel Log partirà senza viaggi. I viaggi salvati in iCloud da una versione precedente non vengono eliminati."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Travel Logは旅行なしで始まります。以前のバージョンがiCloudに保存した旅行は削除されません。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Travel Log가 여행 없이 시작돼요. 이전 버전이 iCloud에 저장한 여행은 삭제되지 않아요."
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Travel Log starter uten reiser. Reiser som en tidligere versjon lagret i iCloud, slettes ikke."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Travel Log start zonder reizen. Reizen die een eerdere versie in iCloud heeft bewaard, worden niet verwijderd."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O Travel Log começará sem viagens. As viagens que uma versão anterior salvou no iCloud não são apagadas."
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O Travel Log vai começar sem viagens. As viagens que uma versão anterior guardou no iCloud não são apagadas."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Travel Log startar utan resor. Resor som en tidigare version sparade i iCloud raderas inte."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Travel Log hiç seyahat olmadan başlayacak. Önceki bir sürümün iCloud’a kaydettiği seyahatler silinmez."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Travel Log sẽ bắt đầu mà không có chuyến đi nào. Các chuyến đi mà phiên bản trước đã lưu trong iCloud không bị xóa."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Travel Log 将在没有旅程的情况下启动。早期版本保存在 iCloud 中的旅程不会被删除。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Travel Log 將在沒有旅程的情況下啟動。早期版本儲存在 iCloud 中的旅程不會被刪除。"
+          }
+        }
+      }
+    },
+    "migration.probing.continue.confirm.title" : {
+      "comment" : "Title of the confirmation before starting Travel Log without the trips an earlier version saved in iCloud, while iCloud can't be reached.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fortsæt uden iCloud-data?"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ohne iCloud-Daten fortfahren?"
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Συνέχεια χωρίς δεδομένα iCloud;"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Continue Without iCloud Data?"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "¿Continuar sin datos de iCloud?"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Continuer sans les données iCloud ?"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Continuare senza i dati di iCloud?"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iCloudのデータなしで続けますか？"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iCloud 데이터 없이 계속할까요?"
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fortsette uten iCloud-data?"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Doorgaan zonder iCloud-gegevens?"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Continuar sem dados do iCloud?"
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Continuar sem dados do iCloud?"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fortsätta utan iCloud-data?"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iCloud Verileri Olmadan Devam Edilsin mi?"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tiếp tục không dùng dữ liệu iCloud?"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "不使用 iCloud 数据继续？"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "不使用 iCloud 資料繼續？"
+          }
+        }
+      }
+    },
+    "migration.probing.detail" : {
+      "comment" : "Detail under the Checking iCloud title on a fresh install.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Leder efter rejser, som en tidligere version af Travel Log har gemt i iCloud."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Suche nach Reisen, die eine frühere Version von Travel Log in iCloud gespeichert hat."
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Αναζήτηση ταξιδιών που αποθήκευσε στο iCloud μια παλαιότερη έκδοση του Travel Log."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Looking for trips that an earlier version of Travel Log saved in iCloud."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Buscando viajes que una versión anterior de Travel Log guardó en iCloud."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Recherche des voyages qu’une version antérieure de Travel Log a enregistrés dans iCloud."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ricerca dei viaggi salvati in iCloud da una versione precedente di Travel Log."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "以前のバージョンのTravel LogがiCloudに保存した旅行を探しています。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이전 버전의 Travel Log가 iCloud에 저장한 여행을 찾고 있어요."
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ser etter reiser som en tidligere versjon av Travel Log lagret i iCloud."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zoeken naar reizen die een eerdere versie van Travel Log in iCloud heeft bewaard."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Procurando viagens que uma versão anterior do Travel Log salvou no iCloud."
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A procurar viagens que uma versão anterior do Travel Log guardou no iCloud."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Letar efter resor som en tidigare version av Travel Log sparade i iCloud."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Travel Log'un önceki bir sürümünün iCloud'a kaydettiği seyahatler aranıyor."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Đang tìm các chuyến đi mà phiên bản Travel Log trước đây đã lưu trong iCloud."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在查找旧版 Travel Log 存储在 iCloud 中的旅程。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在尋找舊版 Travel Log 儲存在 iCloud 中的旅程。"
+          }
+        }
+      }
+    },
+    "migration.probing.title" : {
+      "comment" : "Title shown on a fresh install while Travel Log looks in iCloud for trips saved by an earlier version.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tjekker iCloud"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iCloud wird geprüft"
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Έλεγχος iCloud"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Checking iCloud"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Comprobando iCloud"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vérification d’iCloud"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Controllo di iCloud"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iCloudを確認中"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iCloud 확인 중"
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sjekker iCloud"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iCloud controleren"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Verificando o iCloud"
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A verificar o iCloud"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kontrollerar iCloud"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iCloud Denetleniyor"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Đang kiểm tra iCloud"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在检查 iCloud"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在檢查 iCloud"
+          }
+        }
+      }
+    },
+    "migration.progress.detail" : {
+      "comment" : "Detail under the update progress title. The update runs once per device; nothing is deleted.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dine rejser flyttes til den nye version af Travel Log. Det sker kun én gang og kan tage et par minutter."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ihre Reisen werden in die neue Version von Travel Log übertragen. Das geschieht einmalig und kann einige Minuten dauern."
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Τα ταξίδια σου μεταφέρονται στη νέα έκδοση του Travel Log. Αυτό γίνεται μία φορά και μπορεί να διαρκέσει λίγα λεπτά."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your trips are moving to the new version of Travel Log. This happens once and can take a few minutes."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sus viajes se están trasladando a la nueva versión de Travel Log. Esto ocurre una sola vez y puede tardar unos minutos."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vos voyages sont transférés vers la nouvelle version de Travel Log. Cela n’a lieu qu’une fois et peut prendre quelques minutes."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "I tuoi viaggi vengono trasferiti alla nuova versione di Travel Log. Succede una sola volta e può richiedere qualche minuto."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "旅行を新しいバージョンのTravel Logに移行しています。この処理は一度だけで、数分かかることがあります。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "여행을 새 버전의 Travel Log로 옮기고 있어요. 한 번만 진행되며 몇 분 정도 걸릴 수 있어요."
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reisene dine flyttes til den nye versjonen av Travel Log. Dette skjer én gang og kan ta noen minutter."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Je reizen worden overgezet naar de nieuwe versie van Travel Log. Dit gebeurt één keer en kan een paar minuten duren."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Suas viagens estão sendo transferidas para a nova versão do Travel Log. Isso acontece uma vez e pode levar alguns minutos."
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "As suas viagens estão a ser transferidas para a nova versão do Travel Log. Isto acontece uma vez e pode demorar alguns minutos."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dina resor flyttas till den nya versionen av Travel Log. Det sker en gång och kan ta några minuter."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Seyahatleriniz Travel Log'un yeni sürümüne taşınıyor. Bu işlem bir kez yapılır ve birkaç dakika sürebilir."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Các chuyến đi của bạn đang được chuyển sang phiên bản mới của Travel Log. Việc này chỉ diễn ra một lần và có thể mất vài phút."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在将您的旅程迁移到新版 Travel Log。此过程只进行一次，可能需要几分钟。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在將您的旅程轉移到新版 Travel Log。此程序只會進行一次，可能需要幾分鐘。"
+          }
+        }
+      }
+    },
+    "migration.progress.title" : {
+      "comment" : "Title of the full-screen progress shown once while Travel Log moves trips saved by the previous version into the new one.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Opdaterer Travel Log"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Travel Log wird aktualisiert"
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ενημέρωση του Travel Log"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Updating Travel Log"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Actualizando Travel Log"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mise à jour de Travel Log"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aggiornamento di Travel Log"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Travel Logをアップデート中"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Travel Log 업데이트 중"
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Oppdaterer Travel Log"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Travel Log wordt bijgewerkt"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Atualizando o Travel Log"
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A atualizar o Travel Log"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Uppdaterar Travel Log"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Travel Log Güncelleniyor"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Đang cập nhật Travel Log"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在更新 Travel Log"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在更新 Travel Log"
+          }
+        }
+      }
+    },
+    "migration.space.message" : {
+      "comment" : "Message when the device lacks space for the update. The placeholder is the space needed, such as 1.2 GB. The update retries on its own.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Travel Log skal bruge %@ ledig plads til opdateringen. Frigør lidt plads, så fortsætter opdateringen af sig selv."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Travel Log benötigt %@ freien Speicherplatz für das Update. Geben Sie Speicherplatz frei, dann wird es automatisch fortgesetzt."
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Το Travel Log χρειάζεται %@ ελεύθερο χώρο για την ενημέρωση. Ελευθέρωσε λίγο χώρο και η ενημέρωση θα συνεχιστεί αυτόματα."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Travel Log needs %@ of free space to update. Free up some space and the update continues by itself."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Travel Log necesita %@ de espacio libre para actualizarse. Libere algo de espacio y la actualización continuará sola."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Travel Log a besoin de %@ d’espace libre pour la mise à jour. Libérez de l’espace et la mise à jour reprendra d’elle-même."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Travel Log ha bisogno di %@ di spazio libero per aggiornarsi. Libera un po’ di spazio e l’aggiornamento riprenderà da solo."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Travel Logのアップデートには%@の空き容量が必要です。空き容量を増やすと、アップデートは自動的に再開されます。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Travel Log를 업데이트하려면 %@의 여유 공간이 필요해요. 공간을 확보하면 업데이트가 자동으로 계속돼요."
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Travel Log trenger %@ ledig plass for å oppdatere. Frigjør litt plass, så fortsetter oppdateringen av seg selv."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Travel Log heeft %@ vrije ruimte nodig om bij te werken. Maak wat ruimte vrij, dan gaat de update vanzelf verder."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O Travel Log precisa de %@ de espaço livre para atualizar. Libere espaço e a atualização continuará sozinha."
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O Travel Log precisa de %@ de espaço livre para atualizar. Liberte espaço e a atualização continuará sozinha."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Travel Log behöver %@ ledigt utrymme för att uppdatera. Frigör lite utrymme så fortsätter uppdateringen av sig själv."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Travel Log'un güncelleme için %@ boş alana ihtiyacı var. Biraz yer açın, güncelleme kendiliğinden devam eder."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Travel Log cần %@ dung lượng trống để cập nhật. Hãy giải phóng dung lượng, việc cập nhật sẽ tự tiếp tục."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Travel Log 需要 %@ 可用空间才能更新。释放一些空间后，更新将自动继续。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Travel Log 需要 %@ 可用空間才能更新。釋放一些空間後，更新會自動繼續。"
+          }
+        }
+      }
+    },
+    "migration.space.title" : {
+      "comment" : "Title shown when the device lacks the free space the update needs.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ikke nok plads"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nicht genügend Speicherplatz"
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Δεν υπάρχει αρκετός χώρος"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Not Enough Space"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No hay suficiente espacio"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Espace insuffisant"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Spazio insufficiente"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "空き容量が不足しています"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "저장 공간 부족"
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ikke nok plass"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Niet genoeg ruimte"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Espaço insuficiente"
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Espaço insuficiente"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Inte tillräckligt med utrymme"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Yeterli Alan Yok"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Không đủ dung lượng"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "空间不足"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "空間不足"
+          }
+        }
+      }
+    },
+    "migration.store-mismatch.message" : {
+      "comment" : "Update failure message when the store file on disk is missing or is not the one the update produced. Nothing was changed.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Travel Log fandt en anden datafil end den, der blev opdateret, og har derfor ikke åbnet den. Prøv igen, eller send opdateringsrapporten."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Travel Log hat eine andere Datendatei gefunden als die aktualisierte und sie deshalb nicht geöffnet. Versuchen Sie es erneut oder senden Sie den Update-Bericht."
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Το Travel Log βρήκε διαφορετικό αρχείο δεδομένων από αυτό που ενημέρωσε, γι’ αυτό δεν το άνοιξε. Δοκίμασε ξανά ή στείλε την αναφορά ενημέρωσης."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Travel Log found a different data file from the one it updated, so it hasn't opened it. Try again, or send the update report."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Travel Log encontró un archivo de datos distinto del que actualizó, así que no lo ha abierto. Inténtelo de nuevo o envíe el informe de actualización."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Travel Log a trouvé un fichier de données différent de celui qu’il a mis à jour et ne l’a donc pas ouvert. Réessayez ou envoyez le rapport de mise à jour."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Travel Log ha trovato un file di dati diverso da quello che ha aggiornato, quindi non l’ha aperto. Riprova oppure invia il rapporto di aggiornamento."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Travel Logがアップデートしたものとは異なるデータファイルが見つかったため、開いていません。もう一度試すか、アップデートレポートを送信してください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Travel Log가 업데이트한 것과 다른 데이터 파일을 발견해 열지 않았어요. 다시 시도하거나 업데이트 보고서를 보내세요."
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Travel Log fant en annen datafil enn den som ble oppdatert, og har derfor ikke åpnet den. Prøv igjen, eller send oppdateringsrapporten."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Travel Log vond een ander gegevensbestand dan het bijgewerkte en heeft het daarom niet geopend. Probeer het opnieuw of stuur het updaterapport."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O Travel Log encontrou um arquivo de dados diferente do que atualizou, por isso não o abriu. Tente novamente ou envie o relatório de atualização."
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O Travel Log encontrou um ficheiro de dados diferente do que atualizou, por isso não o abriu. Tente novamente ou envie o relatório de atualização."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Travel Log hittade en annan datafil än den som uppdaterades och har därför inte öppnat den. Försök igen eller skicka uppdateringsrapporten."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Travel Log, güncellediğinden farklı bir veri dosyası buldu ve bu yüzden onu açmadı. Yeniden deneyin veya güncelleme raporunu gönderin."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Travel Log tìm thấy một tệp dữ liệu khác với tệp đã cập nhật nên chưa mở tệp đó. Hãy thử lại hoặc gửi báo cáo cập nhật."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Travel Log 发现的数据文件与其更新的文件不同，因此没有打开它。请重试，或发送更新报告。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Travel Log 發現的資料檔案與其更新的檔案不同，因此沒有開啟它。請再試一次，或傳送更新報告。"
           }
         }
       }
@@ -1027,6 +3877,462 @@
         }
       }
     },
+    "settings.pre-update-backup.row" : {
+      "comment" : "Settings button that shares the backup of the trips made before the update.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gem kopien fra før opdateringen"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Backup vor dem Update sichern"
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Αντίγραφο πριν την ενημέρωση"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Save Pre-Update Backup"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Guardar copia previa"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Enregistrer la sauvegarde"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Salva il backup precedente"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "アップデート前のバックアップを保存"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "업데이트 전 백업 저장"
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lagre kopien fra før oppdatering"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bewaar kopie van vóór de update"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Salvar backup anterior"
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Guardar cópia anterior"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Spara kopian från före uppdatering"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Önceki Yedeği Kaydet"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lưu bản sao lưu trước đó"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "存储更新前的备份"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "儲存更新前的備份"
+          }
+        }
+      }
+    },
+    "settings.update-report.footer" : {
+      "comment" : "Footer of the Settings Update section: what the update report contains.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Opdateringsrapporten viser antal, tider og fejlkoder fra flytningen af dine rejser til denne version. Den indeholder ingen steder eller navne."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Der Update-Bericht enthält Anzahlen, Zeiten und Fehlercodes vom Übertragen Ihrer Reisen in diese Version. Er enthält keine Orte oder Namen."
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Η αναφορά ενημέρωσης περιέχει πλήθη, χρόνους και κωδικούς σφαλμάτων από τη μεταφορά των ταξιδιών σου σε αυτή την έκδοση. Δεν περιέχει μέρη ή ονόματα."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The update report lists counts, timings and error codes from moving your trips to this version. It contains no places or names."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El informe de actualización incluye recuentos, tiempos y códigos de error del traslado de sus viajes a esta versión. No contiene lugares ni nombres."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le rapport de mise à jour indique des nombres, des durées et des codes d’erreur du transfert de vos voyages vers cette version. Il ne contient ni lieux ni noms."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Il rapporto di aggiornamento elenca conteggi, tempi e codici di errore del trasferimento dei tuoi viaggi a questa versione. Non contiene luoghi né nomi."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "アップデートレポートには、旅行をこのバージョンに移行したときの件数、所要時間、エラーコードが記載されます。場所や名前は含まれません。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "업데이트 보고서에는 여행을 이 버전으로 옮길 때의 개수, 소요 시간, 오류 코드가 담겨요. 장소나 이름은 포함되지 않아요."
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Oppdateringsrapporten viser antall, tider og feilkoder fra flyttingen av reisene dine til denne versjonen. Den inneholder ingen steder eller navn."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Het updaterapport bevat aantallen, tijden en foutcodes van het overzetten van je reizen naar deze versie. Er staan geen plaatsen of namen in."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O relatório de atualização lista contagens, tempos e códigos de erro da transferência das suas viagens para esta versão. Não contém lugares nem nomes."
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O relatório de atualização indica contagens, tempos e códigos de erro da transferência das suas viagens para esta versão. Não contém locais nem nomes."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Uppdateringsrapporten visar antal, tider och felkoder från flytten av dina resor till den här versionen. Den innehåller inga platser eller namn."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Güncelleme raporu, seyahatlerinizin bu sürüme taşınmasına ait sayıları, süreleri ve hata kodlarını listeler. Yer veya ad içermez."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Báo cáo cập nhật liệt kê số lượng, thời gian và mã lỗi khi chuyển các chuyến đi của bạn sang phiên bản này. Báo cáo không chứa địa điểm hay tên."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "更新报告列出将您的旅程迁移到此版本时的数量、用时和错误代码，不包含地点或名称。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "更新報告列出將您的旅程轉移到此版本時的數量、用時和錯誤代碼，不包含地點或名稱。"
+          }
+        }
+      }
+    },
+    "settings.update-report.row" : {
+      "comment" : "Settings button that shares the update report.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Del opdateringsrapport"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Update-Bericht teilen"
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Στείλε αναφορά ενημέρωσης"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Share Update Report"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Compartir informe"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Partager le rapport"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Condividi il rapporto"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "アップデートレポートを共有"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "업데이트 보고서 공유"
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Del oppdateringsrapport"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Deel updaterapport"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Compartilhar relatório"
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Partilhar relatório"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dela uppdateringsrapport"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Güncelleme Raporunu Paylaş"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chia sẻ báo cáo cập nhật"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "共享更新报告"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "分享更新報告"
+          }
+        }
+      }
+    },
+    "settings.update.section" : {
+      "comment" : "Header of the Settings Import & Export section about the move to the new version. Shown only after an update ran.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Opdatering"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Update"
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ενημέρωση"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Update"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Actualización"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mise à jour"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aggiornamento"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "アップデート"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "업데이트"
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Oppdatering"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Update"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Atualização"
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Atualização"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Uppdatering"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Güncelleme"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cập nhật"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "更新"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "更新"
+          }
+        }
+      }
+    },
     "shared-trip.question.added-again" : {
       "comment" : "Note in the shared-trip preview when this device already added the same trip: adding it again brings in only new places and times.",
       "extractionState" : "extracted_with_value",
@@ -1251,6 +4557,690 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "你自己的位置始終會保留。"
+          }
+        }
+      }
+    },
+    "sync.icloud-versions-differ.action" : {
+      "comment" : "Banner button and confirmation button: keep the iCloud versions of trips that iCloud holds differently from what this device updated.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Brug iCloud-versionerne"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iCloud-Versionen verwenden"
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Χρήση εκδόσεων iCloud"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Use iCloud Versions"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Usar versiones de iCloud"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Utiliser les versions iCloud"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Usa le versioni di iCloud"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iCloudのバージョンを使用"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iCloud 버전 사용"
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bruk iCloud-versjonene"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gebruik iCloud-versies"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Usar versões do iCloud"
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Usar versões do iCloud"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Använd iCloud-versionerna"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iCloud Sürümlerini Kullan"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dùng phiên bản iCloud"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "使用 iCloud 版本"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "使用 iCloud 版本"
+          }
+        }
+      }
+    },
+    "sync.icloud-versions-differ.confirm" : {
+      "comment" : "Message of the confirmation before Travel Log keeps the iCloud versions of trips this device updated. This device's versions stay in the pre-update backup.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Travel Log bliver ved med at vise iCloud-versionerne. Denne enheds versioner forbliver i kopien fra før opdateringen, som du kan gemme i Indstillinger."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Travel Log zeigt weiterhin die iCloud-Versionen. Die Versionen dieses Geräts bleiben im Backup vor dem Update, das Sie in den Einstellungen sichern können."
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Το Travel Log συνεχίζει να δείχνει τις εκδόσεις του iCloud. Οι εκδόσεις αυτής της συσκευής μένουν στο αντίγραφο πριν την ενημέρωση, που μπορείς να αποθηκεύσεις από τις Ρυθμίσεις."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Travel Log keeps showing the iCloud versions. This device's versions stay in the pre-update backup, which you can save in Settings."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Travel Log seguirá mostrando las versiones de iCloud. Las de este dispositivo se quedan en la copia previa a la actualización, que puede guardar en Ajustes."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Travel Log continue d’afficher les versions d’iCloud. Celles de cet appareil restent dans la sauvegarde d’avant la mise à jour, que vous pouvez enregistrer dans Réglages."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Travel Log continua a mostrare le versioni di iCloud. Quelle di questo dispositivo restano nel backup precedente all’aggiornamento, che puoi salvare in Impostazioni."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Travel LogはiCloudのバージョンを表示し続けます。このデバイスのバージョンはアップデート前のバックアップに残り、設定から保存できます。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Travel Log는 계속 iCloud 버전을 표시해요. 이 기기의 버전은 업데이트 전 백업에 남아 있으며 설정에서 저장할 수 있어요."
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Travel Log fortsetter å vise iCloud-versjonene. Denne enhetens versjoner blir værende i kopien fra før oppdateringen, som du kan lagre i Innstillinger."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Travel Log blijft de iCloud-versies tonen. De versies van dit apparaat blijven in de kopie van vóór de update, die je in Instellingen kunt bewaren."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O Travel Log continua mostrando as versões do iCloud. As deste dispositivo ficam no backup anterior à atualização, que você pode salvar em Ajustes."
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O Travel Log continua a mostrar as versões do iCloud. As deste dispositivo ficam na cópia anterior à atualização, que pode guardar nas Definições."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Travel Log fortsätter att visa iCloud-versionerna. Den här enhetens versioner finns kvar i kopian från före uppdateringen, som du kan spara i Inställningar."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Travel Log iCloud sürümlerini göstermeye devam eder. Bu cihazın sürümleri, Ayarlar'dan kaydedebileceğiniz güncelleme öncesi yedekte kalır."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Travel Log tiếp tục hiển thị phiên bản iCloud. Phiên bản của thiết bị này vẫn nằm trong bản sao lưu trước khi cập nhật, bạn có thể lưu bản đó trong Cài đặt."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Travel Log 将继续显示 iCloud 中的版本。此设备的版本会保留在更新前的备份中，您可以在“设置”中存储该备份。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Travel Log 會繼續顯示 iCloud 中的版本。此裝置的版本會保留在更新前的備份中，您可以在「設定」中儲存該備份。"
+          }
+        }
+      }
+    },
+    "sync.icloud-versions-differ.message" : {
+      "comment" : "Banner message after the update when iCloud holds other versions of some trips this device moved to the new version. Nothing is deleted.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nogle rejser, som denne enhed opdaterede, ser anderledes ud i iCloud. Travel Log viser iCloud-versionerne og gemmer denne enheds versioner i kopien fra før opdateringen."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Einige Reisen, die dieses Gerät aktualisiert hat, sehen in iCloud anders aus. Travel Log zeigt die iCloud-Versionen und bewahrt die Versionen dieses Geräts im Backup vor dem Update auf."
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Κάποια ταξίδια που ενημέρωσε αυτή η συσκευή διαφέρουν στο iCloud. Το Travel Log δείχνει τις εκδόσεις του iCloud και κρατά τις εκδόσεις αυτής της συσκευής στο αντίγραφο πριν την ενημέρωση."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Some trips this device updated look different in iCloud. Travel Log shows the iCloud versions and keeps this device's versions in the pre-update backup."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Algunos viajes que este dispositivo actualizó son distintos en iCloud. Travel Log muestra las versiones de iCloud y conserva las de este dispositivo en la copia previa a la actualización."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Certains voyages mis à jour par cet appareil sont différents dans iCloud. Travel Log affiche les versions d’iCloud et conserve celles de cet appareil dans la sauvegarde d’avant la mise à jour."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Alcuni viaggi aggiornati da questo dispositivo sono diversi in iCloud. Travel Log mostra le versioni di iCloud e conserva quelle di questo dispositivo nel backup precedente all’aggiornamento."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このデバイスでアップデートした旅行の一部が、iCloudでは異なっています。Travel LogはiCloudのバージョンを表示し、このデバイスのバージョンはアップデート前のバックアップに保管します。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 기기에서 업데이트한 일부 여행이 iCloud에서는 달라요. Travel Log는 iCloud 버전을 표시하고 이 기기의 버전은 업데이트 전 백업에 보관해요."
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Noen reiser denne enheten oppdaterte, ser annerledes ut i iCloud. Travel Log viser iCloud-versjonene og tar vare på denne enhetens versjoner i kopien fra før oppdateringen."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sommige reizen die dit apparaat heeft bijgewerkt, zien er in iCloud anders uit. Travel Log toont de iCloud-versies en bewaart de versies van dit apparaat in de kopie van vóór de update."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Algumas viagens que este dispositivo atualizou estão diferentes no iCloud. O Travel Log mostra as versões do iCloud e guarda as deste dispositivo no backup anterior à atualização."
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Algumas viagens que este dispositivo atualizou estão diferentes no iCloud. O Travel Log mostra as versões do iCloud e guarda as deste dispositivo na cópia anterior à atualização."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Några resor som den här enheten uppdaterade ser annorlunda ut i iCloud. Travel Log visar iCloud-versionerna och sparar den här enhetens versioner i kopian från före uppdateringen."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu cihazın güncellediği bazı seyahatler iCloud'da farklı görünüyor. Travel Log iCloud sürümlerini gösterir ve bu cihazın sürümlerini güncelleme öncesi yedekte saklar."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Một số chuyến đi mà thiết bị này đã cập nhật khác với bản trên iCloud. Travel Log hiển thị phiên bản iCloud và giữ phiên bản của thiết bị này trong bản sao lưu trước khi cập nhật."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此设备更新的部分旅程在 iCloud 中有所不同。Travel Log 会显示 iCloud 中的版本，并将此设备的版本保留在更新前的备份中。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此裝置更新的部分旅程在 iCloud 中有所不同。Travel Log 會顯示 iCloud 中的版本，並將此裝置的版本保留在更新前的備份中。"
+          }
+        }
+      }
+    },
+    "sync.icloud-versions-differ.title" : {
+      "comment" : "Banner title after the update when iCloud holds other versions of some trips this device moved to the new version.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iCloud har andre versioner"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iCloud hat andere Versionen"
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Το iCloud έχει άλλες εκδόσεις"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iCloud Has Other Versions"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iCloud tiene otras versiones"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iCloud a d’autres versions"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iCloud ha altre versioni"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iCloudに別のバージョンがあります"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iCloud에 다른 버전이 있어요"
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iCloud har andre versjoner"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iCloud heeft andere versies"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O iCloud tem outras versões"
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O iCloud tem outras versões"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iCloud har andra versioner"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iCloud'da Başka Sürümler Var"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iCloud có phiên bản khác"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iCloud 中有其他版本"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iCloud 中有其他版本"
+          }
+        }
+      }
+    },
+    "sync.old-app-warning.message" : {
+      "comment" : "Banner message when the previous version of Travel Log is still in use on a device.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ændringer foretaget med den ældre version vises ikke her. Opdater Travel Log på alle dine enheder."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Änderungen mit der älteren Version erscheinen hier nicht. Aktualisieren Sie Travel Log auf allen Ihren Geräten."
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Οι αλλαγές από την παλαιότερη έκδοση δεν εμφανίζονται εδώ. Ενημέρωσε το Travel Log σε όλες τις συσκευές σου."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Changes made with the older version don't appear here. Update Travel Log on all your devices."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Los cambios hechos con la versión anterior no aparecen aquí. Actualice Travel Log en todos sus dispositivos."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les modifications faites avec l’ancienne version n’apparaissent pas ici. Mettez à jour Travel Log sur tous vos appareils."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le modifiche fatte con la versione precedente non compaiono qui. Aggiorna Travel Log su tutti i tuoi dispositivi."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "以前のバージョンで行った変更はここには表示されません。すべてのデバイスでTravel Logをアップデートしてください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이전 버전에서 한 변경 사항은 여기에 표시되지 않아요. 모든 기기에서 Travel Log를 업데이트하세요."
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Endringer gjort med den eldre versjonen vises ikke her. Oppdater Travel Log på alle enhetene dine."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wijzigingen die met de oudere versie zijn gemaakt, verschijnen hier niet. Werk Travel Log bij op al je apparaten."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "As alterações feitas na versão antiga não aparecem aqui. Atualize o Travel Log em todos os seus dispositivos."
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "As alterações feitas na versão antiga não aparecem aqui. Atualize o Travel Log em todos os seus dispositivos."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ändringar som görs med den äldre versionen syns inte här. Uppdatera Travel Log på alla dina enheter."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Eski sürümle yapılan değişiklikler burada görünmez. Tüm cihazlarınızda Travel Log'u güncelleyin."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Thay đổi thực hiện bằng phiên bản cũ không hiện ở đây. Hãy cập nhật Travel Log trên tất cả thiết bị của bạn."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "使用旧版本所做的更改不会显示在这里。请在您的所有设备上更新 Travel Log。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "使用舊版本所做的變更不會顯示在這裡。請在您的所有裝置上更新 Travel Log。"
+          }
+        }
+      }
+    },
+    "sync.old-app-warning.title" : {
+      "comment" : "Banner title when a device, possibly this one, changed trips with the previous version of Travel Log after this device updated.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "En ældre Travel Log er stadig i brug"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ältere Travel Log-Version noch in Gebrauch"
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Παλαιότερο Travel Log είναι ακόμα σε χρήση"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "An Older Travel Log Is Still in Use"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aún se usa un Travel Log anterior"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Un ancien Travel Log est encore utilisé"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Un Travel Log precedente è ancora in uso"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "以前のTravel Logがまだ使われています"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이전 Travel Log가 아직 사용 중이에요"
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "En eldre Travel Log er fortsatt i bruk"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Een oudere Travel Log is nog in gebruik"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Um Travel Log antigo ainda está em uso"
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Um Travel Log antigo ainda está em uso"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "En äldre Travel Log används fortfarande"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Eski Bir Travel Log Hâlâ Kullanılıyor"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Travel Log cũ vẫn đang được dùng"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "仍有设备在使用旧版 Travel Log"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "仍有裝置在使用舊版 Travel Log"
           }
         }
       }

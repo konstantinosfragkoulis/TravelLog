@@ -26,7 +26,9 @@ nonisolated enum PhotoImportBatchReadError: LocalizedError {
 /// Sendable input value for `PingRecorder.processLocations(_:)` — one live
 /// observation carrying the acquisition channel that produced it, so a ping
 /// can never silently inherit `.liveSLC` from a defaulted parameter.
-nonisolated struct LiveLocationCandidate: Sendable {
+/// Codable so a callback batch can wait in the migration inbox
+/// (`LocationInbox`) until the store is active.
+nonisolated struct LiveLocationCandidate: Codable, Equatable, Sendable {
     let timestamp: Date
     let latitude: Double
     let longitude: Double
@@ -44,6 +46,43 @@ nonisolated struct LiveLocationCandidate: Sendable {
         self.verticalAccuracy = location.verticalAccuracy
         self.source = source
     }
+
+    init(timestamp: Date, latitude: Double, longitude: Double, horizontalAccuracy: Double,
+         altitude: Double, verticalAccuracy: Double, source: DataSource) {
+        self.timestamp = timestamp
+        self.latitude = latitude
+        self.longitude = longitude
+        self.horizontalAccuracy = horizontalAccuracy
+        self.altitude = altitude
+        self.verticalAccuracy = verticalAccuracy
+        self.source = source
+    }
+}
+
+/// What one replayed location callback did to the store (`LocationIntake`'s
+/// inbox drain). The drain's cursor moves past a record only when it is
+/// committed or rejected; `retryRequired` means nothing was kept and the
+/// record must be offered again.
+nonisolated enum IngestOutcome: Equatable, Sendable {
+    /// The record's transaction committed (possibly writing nothing, when
+    /// every fix in it was a redelivery or an impossible jump).
+    case committed
+    /// The record can never be recorded; retrying would not change that.
+    case rejected(IngestRejection)
+    /// A read or save failed and rolled back: offer the same record again.
+    case retryRequired
+}
+
+nonisolated enum IngestRejection: String, Codable, Sendable, CaseIterable {
+    /// Every fix was stamped before the committed live acceptance floor.
+    case beforeAcceptanceFloor
+    /// The visit failed validation, preceded the Visit floor, or an
+    /// existing row already supersedes it.
+    case notRecorded
+    /// The record carried nothing to record.
+    case empty
+    /// The inbox line could not be decoded.
+    case undecodable
 }
 
 /// Sendable input row for `PingRecorder.recordImportedPings(_:)` — one
@@ -242,17 +281,8 @@ actor PingRecorder: ModelActor {
         defaults: UserDefaults = .standard,
         jumpStateDefaults: UserDefaults? = nil
     ) async -> StoreChange {
-        if let jumpStateDefaults {
-            jumpState = jumpStateDefaults.data(forKey: Self.jumpStateKey)
-                .flatMap { try? JSONDecoder().decode(JumpState.self, from: $0) } ?? JumpState()
-        }
-        let jumpStateBefore = jumpState
-        defer {
-            if let jumpStateDefaults, jumpState != jumpStateBefore,
-               let data = try? JSONEncoder().encode(jumpState) {
-                jumpStateDefaults.set(data, forKey: Self.jumpStateKey)
-            }
-        }
+        let jumpStateLoaded = loadJumpState(from: jumpStateDefaults)
+        defer { persistJumpState(to: jumpStateDefaults, loaded: jumpStateLoaded) }
         let acceptanceFloor = defaults.object(
             forKey: Self.liveAcceptanceFloorKey) as? Date
         let retried = PingRetryBufferPolicy.admitted(
@@ -274,12 +304,79 @@ actor PingRecorder: ModelActor {
         let attemptedBatchContainsSLC = candidatesToProcess.contains {
             $0.source == .liveSLC
         }
+        let batch = await saveLiveBatch(candidatesToProcess, retriedCount: retried.count)
+        var changes = batch.changes
+        if !batch.saved {
+            failedLiveCandidates = PingRetryBufferPolicy.retainedAfterFailure(
+                candidatesToProcess)
+        }
+
+        // Retry strictly ONE old ping per SLC wake to keep work within the ~10-second budget.
+        if attemptedBatchContainsSLC {
+            changes.formUnion(await tryOneOpportunisticGeocoding())
+        }
+        return changes
+    }
+
+    /// Records one inbox record (a callback batch that waited while the
+    /// store was not active) through the same per-fix path and single save
+    /// as `processLocations`, without the in-memory retry buffer: a failed
+    /// save returns `retryRequired` and leaves the record to its inbox. The
+    /// live acceptance floor and the persisted jump state apply as they do
+    /// live. No opportunistic geocode retry (the drain stays short).
+    /// Returns the tracked types the save wrote, for the caller's gate unit.
+    func ingest(
+        _ candidates: [LiveLocationCandidate],
+        defaults: UserDefaults = .standard,
+        jumpStateDefaults: UserDefaults? = nil
+    ) async -> (outcome: IngestOutcome, changes: StoreChange) {
+        guard !candidates.isEmpty else { return (.rejected(.empty), []) }
+        let jumpStateLoaded = loadJumpState(from: jumpStateDefaults)
+        defer { persistJumpState(to: jumpStateDefaults, loaded: jumpStateLoaded) }
+        let acceptanceFloor = defaults.object(
+            forKey: Self.liveAcceptanceFloorKey) as? Date
+        let admitted = PingRetryBufferPolicy.admitted(
+            candidates, floor: acceptanceFloor, timestamp: { $0.timestamp })
+        guard !admitted.isEmpty else {
+            logger.notice("Rejected an inbox record of \(candidates.count) fix(es) stamped before the acceptance floor.")
+            return (.rejected(.beforeAcceptanceFloor), [])
+        }
+        let batch = await saveLiveBatch(admitted, retriedCount: 0)
+        return (batch.saved ? .committed : .retryRequired, batch.changes)
+    }
+
+    /// Loads the persisted jump state into the recorder; returns it so the
+    /// caller can persist only a change.
+    private func loadJumpState(from jumpStateDefaults: UserDefaults?) -> JumpState {
+        if let jumpStateDefaults {
+            jumpState = jumpStateDefaults.data(forKey: Self.jumpStateKey)
+                .flatMap { try? JSONDecoder().decode(JumpState.self, from: $0) } ?? JumpState()
+        }
+        return jumpState
+    }
+
+    private func persistJumpState(to jumpStateDefaults: UserDefaults?, loaded: JumpState) {
+        if let jumpStateDefaults, jumpState != loaded,
+           let data = try? JSONEncoder().encode(jumpState) {
+            jumpStateDefaults.set(data, forKey: Self.jumpStateKey)
+        }
+    }
+
+    /// Runs `candidatesToProcess` through the per-fix path and saves them as
+    /// one unit. The first `retriedCount` are retries (no notification
+    /// check). A failed save rolls back every insert and restores the live
+    /// reentry cursor, the session dedup index and the jump state; the
+    /// caller decides who owns the failed input.
+    private func saveLiveBatch(
+        _ candidatesToProcess: [LiveLocationCandidate], retriedCount: Int
+    ) async -> (saved: Bool, changes: StoreChange) {
+        let jumpStateBefore = jumpState
         let durableLiveCursor = lastRecordedH3Index
         liveHexReadError = nil
         pendingLiveIndexEntries.removeAll(keepingCapacity: true)
         for (offset, candidate) in candidatesToProcess.enumerated() {
             // Retried fixes already ran their notification check when first attempted.
-            await processOneLocation(candidate, isRetry: offset < retried.count)
+            await processOneLocation(candidate, isRetry: offset < retriedCount)
             #if DEBUG
             if let hook = afterFirstLiveCandidateForTesting {
                 afterFirstLiveCandidateForTesting = nil
@@ -311,16 +408,10 @@ actor PingRecorder: ModelActor {
             // The retry judges the batch again from the state before it: an
             // anchor it advanced to would let an earlier ghost pass as older.
             jumpState = jumpStateBefore
-            failedLiveCandidates = PingRetryBufferPolicy.retainedAfterFailure(
-                candidatesToProcess)
             logger.error("Failed to save pings: \(error.localizedDescription)")
+            return (false, changes)
         }
-
-        // Retry strictly ONE old ping per SLC wake to keep work within the ~10-second budget.
-        if attemptedBatchContainsSLC {
-            changes.formUnion(await tryOneOpportunisticGeocoding())
-        }
-        return changes
+        return (true, changes)
     }
 
     /// Keep the import-session dedup index coherent with committed live pings

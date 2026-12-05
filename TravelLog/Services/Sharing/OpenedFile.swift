@@ -66,10 +66,51 @@ nonisolated enum OpenedFile {
 
     /// Delete All Data: any copy still waiting holds history. False while
     /// one could remain, including when the Inbox cannot be listed.
+    /// `only` (a launch finishing an interrupted wipe): just the copies
+    /// with those file numbers, the ones the wipe saw before its commit.
+    /// Anything delivered since, such as the file the app was just opened
+    /// with, stays. Identity, not dates: a clock set back can't mislead it.
     @discardableResult
-    static func removeInboxCopies(in inbox: URL? = inboxDirectory) -> Bool {
+    static func removeInboxCopies(in inbox: URL? = inboxDirectory, only fileNumbers: Set<Int>? = nil) -> Bool {
         guard let inbox else { return false }
-        return PrivateFileCleanup.removeEntries(in: inbox) { _ in true }
+        var unidentified = false
+        let cleared = PrivateFileCleanup.removeEntries(in: inbox) { name in
+            guard let fileNumbers else { return true }
+            guard let number = fileNumber(of: inbox.appendingPathComponent(name)) else {
+                // Kept, but it may be one of them: not clear.
+                unidentified = true
+                return false
+            }
+            return fileNumbers.contains(number)
+        }
+        return cleared && !unidentified
+    }
+
+    /// The file numbers of the copies waiting now (no names: they can be
+    /// personal); nil when the Inbox can't be listed or a copy can't be
+    /// identified, so an incomplete list is never taken for a complete one.
+    /// A missing Inbox is empty.
+    static func inboxFileNumbers(in inbox: URL? = inboxDirectory) -> [Int]? {
+        guard let inbox else { return nil }
+        let names: [String]
+        do {
+            names = try FileManager.default.contentsOfDirectory(atPath: inbox.path)
+        } catch CocoaError.fileNoSuchFile, CocoaError.fileReadNoSuchFile {
+            return []
+        } catch {
+            return nil
+        }
+        var numbers: [Int] = []
+        for name in names {
+            guard let number = fileNumber(of: inbox.appendingPathComponent(name)) else { return nil }
+            numbers.append(number)
+        }
+        return numbers
+    }
+
+    /// While a file exists, no other file has its number.
+    static func fileNumber(of url: URL) -> Int? {
+        (try? FileManager.default.attributesOfItem(atPath: url.path))?[.systemFileNumber] as? Int
     }
 }
 

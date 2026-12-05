@@ -20,8 +20,9 @@ extension TripDataImporter {
     /// decode, or that fails admission (`TripDataImporter+Admission`), is
     /// counted and dropped rather than failing the whole file; a file that is
     /// not structurally sound JSON throws, and so does one whose record
-    /// sections are larger than any backup this app writes.
-    nonisolated static func parse(_ data: Data) throws -> ImportPayload {
+    /// sections are larger than any backup this app writes. Under
+    /// `.migration` nothing is dropped or admitted (`parseForMigration`).
+    nonisolated static func parse(_ data: Data, policy: ImportPolicy = .userRestore) throws -> ImportPayload {
         let members: [String: Range<Int>]
         do {
             members = try BackupJSONScanner.members(of: data)
@@ -53,6 +54,9 @@ extension TripDataImporter {
         }
         guard members["trips"] != nil else {
             throw TripDataImportError.missingTripsArray
+        }
+        if policy == .migration {
+            return try parseForMigration(data, members: members, formatVersion: formatVersion)
         }
         // Everything but the pings is decoded into memory below.
         let recordBytes = members.reduce(0) { $0 + ($1.key == "pings" ? 0 : $1.value.count) }

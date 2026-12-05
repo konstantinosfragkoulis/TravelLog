@@ -28,6 +28,9 @@ struct SettingsImportExportView: View {
     /// A backup opened from Files or AirDrop (`SettingsRouter`).
     private let router = SettingsRouter.shared
 
+    /// The update report and pre-update backup; nil hides the Update section.
+    @State private var updateArtifacts: MigrationUpdateArtifacts?
+
     /// What the backup picker takes: a backup, an earlier build's `.json.gz`,
     /// or the same document uncompressed.
     static let backupContentTypes: [UTType] = [.travelLogBackup, .gzip, .json]
@@ -111,6 +114,10 @@ struct SettingsImportExportView: View {
 
             BackupExportSection(model: model)
 
+            if let updateArtifacts {
+                UpdateArtifactsSection(artifacts: updateArtifacts)
+            }
+
             Section {
                 Button(role: .destructive) {
                     model.showDeleteConfirmation = true
@@ -150,6 +157,11 @@ struct SettingsImportExportView: View {
         }
         .onChange(of: router.openedBackup, initial: true) {
             if let url = router.takeOpenedBackup() { prepareOpenedBackup(url) }
+        }
+        // Delete All Data removes the run folder, and with it the pre-update backup.
+        .task(id: model.isDeleting) {
+            guard !model.isDeleting else { return }
+            updateArtifacts = await Task.detached { MigrationReceiptStore.shared.artifacts() }.value
         }
         .modifier(ImportExportAlerts(model: model))
     }
@@ -250,6 +262,30 @@ private struct BackupExportSection: View {
                     comment: "Footer of the export section in Settings Import & Export: what the exported file contains and that it is sensitive."
                 ))
             }
+        }
+    }
+}
+
+/// The move to the new store: its report and the backup made before it.
+/// Shown only once an update has run on this device.
+private struct UpdateArtifactsSection: View {
+    let artifacts: MigrationUpdateArtifacts
+
+    var body: some View {
+        Section {
+            ShareLink(item: artifacts.report, preview: SharePreview(MigrationUpdateReport.fileName)) {
+                SettingsTileLabel(MigrationText.settingsReportRow, systemImage: "doc.text", meaning: .housekeeping)
+            }
+            if let backup = artifacts.preUpdateBackupURL {
+                ShareLink(item: backup) {
+                    SettingsTileLabel(MigrationText.settingsBackupRow, systemImage: "archivebox", meaning: .housekeeping)
+                }
+            }
+        } header: {
+            Text(MigrationText.settingsSection)
+                .settingsHeader()
+        } footer: {
+            Text(MigrationText.settingsReportFooter)
         }
     }
 }

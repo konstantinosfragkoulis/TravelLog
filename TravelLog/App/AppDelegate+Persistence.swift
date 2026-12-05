@@ -31,44 +31,52 @@ extension AppDelegate {
         case persisted
         case localFallback(errorDescription: String)
         case inMemory(errorDescription: String)
+        /// The store is detached: the launch coordinator has not activated
+        /// it yet (a migration runs, waits or failed). Nothing may read,
+        /// write or publish from it.
+        case migrationPending
 
         nonisolated var isPersistent: Bool {
-            if case .inMemory = self { return false }
-            return true
+            switch self {
+            case .inMemory, .migrationPending: false
+            case .persisted, .localFallback: true
+            }
         }
 
         nonisolated var errorDescription: String? {
             switch self {
-            case .persisted: nil
+            case .persisted, .migrationPending: nil
             case .localFallback(let description), .inMemory(let description): description
             }
         }
     }
 
     nonisolated private static let containerModeStorage =
-        OSAllocatedUnfairLock(initialState: ContainerMode.persisted)
+        OSAllocatedUnfairLock(initialState: ContainerMode.migrationPending)
 
     /// Synchronous diagnostic/UI surface for the static container initializer.
     nonisolated static var containerMode: ContainerMode {
         containerModeStorage.withLock { $0 }
     }
 
-    private nonisolated static func recordContainerMode(_ mode: ContainerMode) {
+    /// Set by `LaunchCoordinator` when it attaches the store.
+    nonisolated static func recordContainerMode(_ mode: ContainerMode) {
         containerModeStorage.withLock { $0 = mode }
     }
 
-    /// The shared ModelContainer, initialized once and shared with the SwiftUI environment.
+    /// The shared ModelContainer, shared with the SwiftUI environment.
     ///
     /// One SQLite database, `Application Support/TravelLog.sqlite`, in the app's
     /// own container (not the App Group: a suspended app holding a lock on a file
     /// in a shared container is killed, and the widgets read a JSON snapshot
-    /// instead). The store applies its own SQL migrations on open. If the open
-    /// fails (a corrupted file, a schema newer than this build), it falls back to
-    /// in-memory storage so the app can present an explicit recovery state. The
-    /// on-disk file is NEVER deleted - a future update or manual recovery can
-    /// still open it. The old SwiftData store files are left untouched.
+    /// instead). It starts DETACHED: no file is opened or created here, and
+    /// every read and write throws the retryable `StoreError.notActive` until
+    /// `LaunchCoordinator` has resolved this launch (moved the released app's
+    /// SwiftData store over once, or verified the active store's identity)
+    /// and attached it. An open failure is a coordinator failure state, never
+    /// an in-memory fallback, and no file is ever deleted. The old SwiftData
+    /// store files are left untouched.
     nonisolated static let modelContainer: ModelContainer = {
-        let logger = Logger(subsystem: "com.travellog.app", category: "ModelContainer")
         // Every store write holds background time and is interrupted, not
         // killed, when the system suspends the app. Set before the first write.
         StoreWriteActivity.isEnabled = true
@@ -76,33 +84,21 @@ extension AppDelegate {
 
         // The store itself never talks to CloudKit: the sync engine
         // (`configureCloudSync`) reads and writes it through `StoreSyncAdapter`.
-        let configuration = ModelConfiguration(
-            "TravelLog",
-            schema: schema,
-            isStoredInMemoryOnly: false,
-            groupContainer: .none
-        )
-
-        do {
-            let container = try ModelContainer(for: schema, configurations: [configuration])
-            recordContainerMode(.persisted)
-            return container
-        } catch {
-            let errorDetail = String(describing: error)
-            logger.critical("ModelContainer creation failed: \(error.localizedDescription). Falling back to in-memory storage. On-disk store preserved at: \(configuration.url.path)")
-            do {
-                let container = try ModelContainer(
-                    for: schema,
-                    configurations: [ModelConfiguration(schema: schema, isStoredInMemoryOnly: true)]
-                )
-                recordContainerMode(.inMemory(errorDescription: errorDetail))
-                return container
-            } catch {
-                // If even the in-memory schema cannot be realized, no usable container remains;
-                // trap with a descriptive message.
-                logger.critical("In-memory ModelContainer fallback also failed: \(error.localizedDescription)")
-                fatalError("Store unusable — cannot create an in-memory container: \(error)")
-            }
+        let configuration: ModelConfiguration
+        if LaunchCoordinator.isTestHost {
+            // A hosted test run never touches the simulator app's real store.
+            let directory = FileManager.default.temporaryDirectory
+                .appending(path: "TravelLogTestHost", directoryHint: .isDirectory)
+            configuration = ModelConfiguration("TravelLog", schema: schema, url: directory.appending(path: "TravelLog.sqlite"))
+        } else {
+            configuration = ModelConfiguration(
+                "TravelLog",
+                schema: schema,
+                isStoredInMemoryOnly: false,
+                groupContainer: .none
+            )
         }
+        recordContainerMode(.migrationPending)
+        return ModelContainer(detachedFor: schema, configuration: configuration)
     }()
 }

@@ -26,6 +26,10 @@ import UserNotifications
 /// resumable states and `[Try Again] [Dismiss]` for failure. Dismissal
 /// persists the state-row ID into `@AppStorage` so the banner stays
 /// hidden until a *new* state row (different UUID) appears.
+///
+/// Notices about the move from the previous app version
+/// (`LegacyNoticeBanner`) sit between the tracking warning and the photo
+/// import banner.
 struct RootView: View {
 
     @Query private var homes: [Home]
@@ -44,6 +48,11 @@ struct RootView: View {
     /// Set by the notification delegate (on tap), by Settings → Memories,
     /// or by the "Wrapped is ready" banner.
     private var wrappedPresenter = WrappedPresenter.shared
+
+    /// Notices about the move from the previous app version
+    /// (`LegacyNoticeBanner`), raised by the old-zone monitor and the launch
+    /// coordinator.
+    private var legacyNotices = LegacyNoticeCenter.shared
 
     /// The "session" the user has explicitly dismissed, keyed as
     /// `"{state.id}|{state.startedAt}"`. The composite key matters because
@@ -128,6 +137,16 @@ struct RootView: View {
                             )
                             .transition(.move(edge: .top).combined(with: .opacity))
                         }
+                        if let notice = legacyNotices.current {
+                            LegacyNoticeBanner(
+                                notice: notice,
+                                onAction: notice == .iCloudVersionsDiffer
+                                    ? { Task { await CloudSyncController.shared.useICloudVersions() } }
+                                    : nil,
+                                onDismiss: { legacyNotices.dismiss(notice) }
+                            )
+                            .transition(.move(edge: .top).combined(with: .opacity))
+                        }
                         if let banner = currentBanner {
                             PhotoImportRecoveryBanner(
                                 kind: banner.kind,
@@ -139,6 +158,7 @@ struct RootView: View {
                 }
                 .animation(.easeInOut(duration: 0.25), value: currentBanner?.sessionKey)
                 .animation(.easeInOut(duration: 0.25), value: trackingBannerDismissed)
+                .animation(.easeInOut(duration: 0.25), value: legacyNotices.current)
                 // Every-launch "not tracking" warning: outside onboarding,
                 // the only other surface that says anything about a missing
                 // "Always" grant is the Settings status dashboard — a user

@@ -72,6 +72,18 @@ actor VisitRecorder: ModelActor {
         return outcome
     }
 
+    /// Records one inbox record (a callback that waited while the store was
+    /// not active) without the retry buffer: a failed read or save returns
+    /// `retryRequired` and leaves the observation to its inbox, which offers
+    /// it again in order. Validation and the acceptance floor apply as live.
+    func ingest(_ observation: VisitObservation, defaults: UserDefaults = .standard) -> IngestOutcome {
+        switch attempt(observation, defaults: defaults) {
+        case .recorded: .committed
+        case .ignored: .rejected(.notRecorded)
+        case .failed: .retryRequired
+        }
+    }
+
     /// Replays the owed observations; returns true when one of them changed
     /// the store. Cheap when nothing is owed.
     @discardableResult

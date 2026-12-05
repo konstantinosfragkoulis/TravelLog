@@ -73,13 +73,25 @@ nonisolated final class SQLiteConnection {
     private var statements: [String: OpaquePointer] = [:]
     private static let statementCacheLimit = 256
 
-    /// Opens (creating if allowed) the database at `path`; `":memory:"` gives
-    /// a private in-memory database.
-    init(path: String, readOnly: Bool) throws {
+    /// Set by a successful `close()`; the handle is gone.
+    private(set) var isClosed = false
+
+    /// Opens the database at `path`, creating it unless `readOnly` or
+    /// `mustExist` (then a missing file fails and nothing is created);
+    /// `":memory:"` gives a private in-memory database. `immutable` (read-only
+    /// only) reads the main file as is, with no locks and no `-wal`/`-shm`:
+    /// only for a file nothing else has open and whose WAL is checkpointed.
+    init(path: String, readOnly: Bool, mustExist: Bool = false, immutable: Bool = false) throws {
         var db: OpaquePointer?
-        let flags = (readOnly ? SQLITE_OPEN_READONLY : (SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE))
+        var flags = (readOnly ? SQLITE_OPEN_READONLY
+                     : (mustExist ? SQLITE_OPEN_READWRITE : (SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE)))
             | SQLITE_OPEN_NOMUTEX
-        let rc = sqlite3_open_v2(path, &db, flags, nil)
+        var filename = path
+        if immutable && readOnly {
+            flags |= SQLITE_OPEN_URI
+            filename = "file:" + (path.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? path) + "?immutable=1"
+        }
+        let rc = sqlite3_open_v2(filename, &db, flags, nil)
         guard rc == SQLITE_OK, let db else {
             let message = db.map { String(cString: sqlite3_errmsg($0)) } ?? "open failed"
             if let db { sqlite3_close_v2(db) }
@@ -114,8 +126,21 @@ nonisolated final class SQLiteConnection {
     }
 
     deinit {
+        guard !isClosed else { return }
         for statement in statements.values { sqlite3_finalize(statement) }
         sqlite3_close_v2(handle)
+    }
+
+    /// Finalizes the cached statements and closes the connection, checking
+    /// the result (a statement still unfinalized elsewhere makes it fail
+    /// with SQLITE_BUSY). On failure the connection stays open and usable.
+    func close() throws {
+        guard !isClosed else { return }
+        for statement in statements.values { sqlite3_finalize(statement) }
+        statements.removeAll()
+        let rc = sqlite3_close(handle)
+        guard rc == SQLITE_OK else { throw error(rc, nil) }
+        isClosed = true
     }
 
     var lastErrorMessage: String { String(cString: sqlite3_errmsg(handle)) }

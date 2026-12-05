@@ -29,6 +29,10 @@ nonisolated struct StoreChangeRecord: Sendable, Hashable {
     static let local = 0
     /// `origin` of a change applied from sync.
     static let remote = 1
+    /// `origin` of a row written by the legacy-store migration into its
+    /// staging store. Never uploaded as a local change (the upload sweep
+    /// sends those rows once the store is active) and never read as remote.
+    static let migrated = 2
 
     let token: StoreChangeToken
     /// The row, in the same form as `persistentModelID`.
@@ -229,6 +233,12 @@ extension ModelContext {
 }
 
 nonisolated extension ModelContainer {
+    /// The database's identity, `store_meta.store_id` (random per file; a
+    /// change token carries it).
+    func storeID() throws -> UUID {
+        try database.read { try database.storeID($0) }
+    }
+
     /// Drops log records up to and including `token` once every reader has
     /// handled them; older tokens then throw `.pruned`. Never past the
     /// active sync scope's outbox cursor (changes not yet uploaded).

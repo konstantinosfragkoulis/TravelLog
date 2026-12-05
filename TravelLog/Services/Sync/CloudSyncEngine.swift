@@ -36,6 +36,9 @@ nonisolated enum CloudSyncEngineReport: Sendable {
     case oversized(recordName: String, bytes: Int)
     /// Records written by a newer app version, held read-only.
     case requiresNewerApp(recordName: String)
+    /// Migrated rows a fetched version replaced (`FirstContactDivergence`):
+    /// all of them so far, and those the user has not resolved.
+    case divergence(total: Int, unresolved: Int)
     case failed(operation: CloudSyncOperation, message: String, at: Date)
     /// A failure CKSyncEngine retries on its own (network, throttling, a
     /// busy zone): scheduling, not a sync failure, so Settings shows nothing.
@@ -54,6 +57,11 @@ nonisolated struct CloudSyncFetchedRecord: Codable, Sendable, Equatable {
     var payload: Data?
     /// The payload asset could not be read: fetch the record again.
     var needsRefetch = false
+    /// Held for a table a later wipe emptied: applied only if the version
+    /// fetched again is a tombstone (a deletion's generation must land; a
+    /// version with values would bring a wiped row back). Optional, so held
+    /// versions written before it decode.
+    var onlyIfTombstone: Bool?
 }
 
 /// Engine-side bookkeeping persisted inside `SyncPersistedState.bookkeeping`.
@@ -73,6 +81,163 @@ nonisolated struct CloudSyncBookkeeping: Codable, Sendable, Equatable {
     /// Saves the server answered with unknownItem. The next complete fetch
     /// either brings their tombstone or, if none came, they are recreated.
     var awaitingTombstone: [String] = []
+    /// Rows this device held before the server had a record of them (a
+    /// migrated row) that a fetched version replaced with other values, each
+    /// with the replaced values: the version this device migrated is not the
+    /// one in the zone, so its migration handoff cannot claim the old zone's
+    /// contents arrived until the user chooses the iCloud versions. Never
+    /// pruned. Optional (like every field added later), so bookkeeping
+    /// written before it decodes.
+    var divergences: [FirstContactDivergence]?
+    /// Divergences the first build of this check recorded by name only (its
+    /// values were not kept): unresolved until the user resolves them.
+    var firstContactDivergences: [String]?
+    /// A zone reset: the sweep also uploads every retained tombstone, so the
+    /// rebuilt zone keeps this device's deletes.
+    var sweepResendsTombstones: Bool?
+    /// The last Delete All Data (wipe receipt id) whose data this
+    /// bookkeeping has forgotten (`forgetWipedData`).
+    var handledWipeID: UUID?
+
+    /// Tables Delete All Data empties (`DataWipe.wipedModelTypes`).
+    static let wipedEntities: Set<String> = Set(DataWipe.wipedModelTypes.map { tableName(of: $0) })
+
+    private static func tableName<M: PersistentModel>(of type: M.Type) -> String { M.table.tableName }
+
+    /// Delete All Data committed `wipe`:
+    /// - The divergences of wiped tables go, with the values they kept (the
+    ///   rows are gone, and the update's files they guarded go with them).
+    /// - Those of tables the wipe keeps (homes, temporary homes, routine
+    ///   places) stay with their values: the wipe never touched those rows.
+    ///   An explicit wipe overrides an unresolved divergence, so they count
+    ///   as resolved (`at`); name-only ones become resolved entries.
+    /// - Held fetched versions of wiped tables that carry values go
+    ///   (`keptAfterWipe`); deletions and other tables' versions stay.
+    /// Recorded as handled, so the caller saves all of it in one write.
+    /// False when `wipe` was handled already.
+    @discardableResult
+    mutating func forgetWipedData(_ wipe: UUID, at date: Date = .now) -> Bool {
+        guard handledWipeID != wipe else { return false }
+        var kept = (divergences ?? []).filter { !Self.wipedEntities.contains($0.entity) }
+        for index in kept.indices where kept[index].acknowledgedAt == nil { kept[index].acknowledgedAt = date }
+        for name in firstContactDivergences ?? [] {
+            guard let key = SyncRecordNaming.parse(recordName: name), !Self.wipedEntities.contains(key.entity)
+            else { continue }
+            kept.append(FirstContactDivergence(
+                recordName: name, entity: key.entity, rowID: key.id, generation: 0, columns: [:],
+                replacedAt: .distantPast, acknowledgedAt: date))
+        }
+        divergences = kept.isEmpty ? nil : kept
+        firstContactDivergences = nil
+        deferred = deferred.compactMap(Self.keptAfterWipe)
+        handledWipeID = wipe
+        return true
+    }
+
+    /// Whether a row of `entity` replaced on first contact is kept as a
+    /// divergence once a wipe has committed: only for tables the wipe keeps
+    /// (a wiped table holds no migrated row any more).
+    static func tracksDivergence(of entity: String, wipeCommitted: Bool) -> Bool {
+        !wipeCommitted || !wipedEntities.contains(entity)
+    }
+
+    /// Bookkeeping after a zone reset: everything starts afresh except the
+    /// divergences (the rows they replaced stay replaced, and a refetch
+    /// cannot find them again) and the handled wipe. `resendingTombstones`:
+    /// the sweep also uploads every retained tombstone.
+    func afterZoneReset(resendingTombstones: Bool) -> CloudSyncBookkeeping {
+        var fresh = CloudSyncBookkeeping()
+        fresh.divergences = divergences
+        fresh.firstContactDivergences = firstContactDivergences
+        fresh.handledWipeID = handledWipeID
+        if resendingTombstones { fresh.sweepResendsTombstones = true }
+        return fresh
+    }
+
+    /// A held version as a wipe leaves it: untouched for a table the wipe
+    /// keeps, and for a deletion (no values; its generation must land, or a
+    /// row restored later under the id loses to the server's tombstone).
+    /// One whose payload must be fetched again is kept to apply only if it
+    /// is a tombstone; any other version of a wiped table goes.
+    static func keptAfterWipe(_ held: CloudSyncFetchedRecord) -> CloudSyncFetchedRecord? {
+        guard let key = SyncRecordNaming.parse(recordName: held.recordName), wipedEntities.contains(key.entity)
+        else { return held }
+        if held.needsRefetch {
+            var kept = held
+            kept.payload = nil
+            kept.onlyIfTombstone = true
+            return kept
+        }
+        guard let payload = held.payload, SyncPayloadCodec.isTombstone(payload) else { return nil }
+        return held
+    }
+
+    /// Once a wipe is handled, none of a wiped table: no row left there is a
+    /// migrated row. Tables the wipe keeps go on keeping theirs.
+    mutating func addDivergences(_ added: [FirstContactDivergence]) {
+        let added = added.filter { Self.tracksDivergence(of: $0.entity, wipeCommitted: handledWipeID != nil) }
+        guard !added.isEmpty else { return }
+        var all = divergences ?? []
+        for divergence in added where !all.contains(where: {
+            $0.recordName == divergence.recordName && $0.columns == divergence.columns
+        }) {
+            all.append(divergence)
+        }
+        divergences = all
+    }
+
+    /// Divergences the user has not resolved.
+    var unresolvedDivergences: Int {
+        (divergences?.count(where: { $0.acknowledgedAt == nil }) ?? 0) + (firstContactDivergences?.count ?? 0)
+    }
+
+    var totalDivergences: Int { (divergences?.count ?? 0) + (firstContactDivergences?.count ?? 0) }
+
+    /// Resolves every divergence so far; name-only ones become entries
+    /// without values. Returns how many were resolved.
+    mutating func acknowledgeDivergences(at date: Date) -> Int {
+        var all = divergences ?? []
+        var resolved = 0
+        for index in all.indices where all[index].acknowledgedAt == nil {
+            all[index].acknowledgedAt = date
+            resolved += 1
+        }
+        for name in firstContactDivergences ?? [] {
+            guard let key = SyncRecordNaming.parse(recordName: name) else { continue }
+            all.append(FirstContactDivergence(
+                recordName: name, entity: key.entity, rowID: key.id, generation: 0, columns: [:],
+                replacedAt: .distantPast, acknowledgedAt: date))
+        }
+        resolved += firstContactDivergences?.count ?? 0
+        firstContactDivergences = nil
+        divergences = all.isEmpty ? nil : all
+        return resolved
+    }
+}
+
+/// A migrated row's values a fetched version replaced on first contact,
+/// kept so nothing this device migrated is lost (`CloudSyncBookkeeping`).
+nonisolated struct FirstContactDivergence: Codable, Sendable, Equatable {
+    var recordName: String
+    var entity: String
+    var rowID: UUID
+    var generation: Int64
+    /// The replaced row as it was.
+    var columns: SyncColumns
+    var replacedAt: Date
+    /// When the user chose the iCloud versions ("Use iCloud Versions").
+    var acknowledgedAt: Date?
+}
+
+/// Where the tombstones of the legacy store's unsent deletes stand
+/// (`CloudSyncEngine.tombstoneLegacyDeletes`).
+nonisolated struct LegacyDeleteTombstones: Sendable, Equatable {
+    /// In the zone and acknowledged.
+    var acknowledged = 0
+    /// Written here, not yet acknowledged.
+    var pending = 0
+    /// A live row holds the id (a twin the old app kept): nothing to delete.
+    var keptLive = 0
 }
 
 actor CloudSyncEngine: CKSyncEngineDelegate {
@@ -120,19 +285,36 @@ actor CloudSyncEngine: CKSyncEngineDelegate {
     private var sendListed: Set<String> = []
     /// The upload sweep was queued in this process.
     private var sweepQueued = false
+    /// A remote batch is being computed and applied: the next waits, so a
+    /// batch is never computed from rows another one is about to change.
+    private var remoteWriting = false
+    private var remoteWriteWaiters: [CheckedContinuation<Void, Never>] = []
     /// unknownItem saves known when the current fetch began: only a fetch
     /// that started after the server lost them can prove no tombstone exists.
     private var awaitingAtFetchStart: Set<String> = []
+
+    /// Whether migrated rows replaced on first contact are preserved and
+    /// block the handoff: while the update's handoff is open.
+    private let tracksDivergence: Bool
+    /// Delete All Data has committed in this store: from then on no row of a
+    /// wiped table is a migrated row, so none replaced is a divergence (the
+    /// tables the wipe keeps still count).
+    private var wipeCommitted = false
+    /// The committed wipe receipt id as last read: remote batches are
+    /// computed against it (`SyncRemoteBatch.basedOnWipeID`).
+    private var seenWipeID: UUID?
 
     init(
         store: any SyncStore,
         database: CKDatabase,
         scope: SyncScope,
+        tracksDivergence: Bool = false,
         report: @escaping @Sendable (CloudSyncEngineReport) -> Void
     ) {
         self.store = store
         self.database = database
         self.scope = scope
+        self.tracksDivergence = tracksDivergence
         self.report = report
     }
 
@@ -156,11 +338,13 @@ actor CloudSyncEngine: CKSyncEngineDelegate {
             engineState = nil
             persist()
         }
+        // Before anything reads or applies what bookkeeping kept.
+        forgetWipedDataNow()
         Self.removeAssetFiles()
         makeEngine(state: engineState)
         store.setLocalChangeHandler { [weak self] _ in
             guard let self else { return }
-            Task { await self.drainLocalChanges() }
+            Task { await self.localChangesCommitted() }
         }
         drainLocalChanges()
         await retryHeld()
@@ -215,6 +399,203 @@ actor CloudSyncEngine: CKSyncEngineDelegate {
     /// the scope was created or reset.
     var hasCompletedInitialFetch: Bool { bookkeeping.initialFetchDone }
 
+    /// Whether every row of the store is in this scope's zone, for the
+    /// migration handoff (`MigrationHandoff.Gate`): the upload sweep is
+    /// acknowledged, nothing waits to go out or to be applied, and every row
+    /// has a record the server acknowledged (metadata with a change tag).
+    /// Pages through every synced table only when the cheap conditions hold.
+    func handoffReadiness() async throws -> MigrationHandoff.Readiness {
+        await forgetWipedData()
+        var readiness = MigrationHandoff.Readiness(
+            running: engine != nil,
+            uploadSweepDone: bookkeeping.uploadSweepDone,
+            pendingChanges: outbox.pending.count + (engine?.state.pendingRecordZoneChanges.count ?? 0),
+            heldFetched: heldNames.count,
+            oversized: bookkeeping.oversized.count,
+            divergedOnFirstContact: bookkeeping.unresolvedDivergences,
+            // A record this build cannot read never took this device's values.
+            blockedRecords: try store.blockedRecordMetadata(scope).count)
+        guard readiness.mayBeReady else { return readiness }
+        var rowCount = 0
+        var missing = 0
+        for entity in SyncRecordNaming.applyOrder where schema[entity] != nil {
+            var after: UUID?
+            while true {
+                let rows = try store.rows(of: entity, after: after, limit: 500)
+                guard let last = rows.last else { break }
+                after = last.id
+                let names = rows.map { SyncRecordNaming.recordName(entity: entity, id: $0.id) }
+                let known = try store.recordMetadata(scope, recordNames: names)
+                rowCount += rows.count
+                // No metadata: never acknowledged; empty system fields: the
+                // server lost the record.
+                missing += names.filter { known[$0]?.systemFields.isEmpty ?? true }.count
+            }
+        }
+        readiness.rowsChecked = true
+        readiness.rowCount = rowCount
+        readiness.rowsWithoutServerRecord = missing
+        readiness.wipeCommitted = wipeCommitted
+        return readiness
+    }
+
+    /// Migrated rows replaced on first contact: all, and those unresolved.
+    var divergenceCounts: (total: Int, unresolved: Int) {
+        (bookkeeping.totalDivergences, bookkeeping.unresolvedDivergences)
+    }
+
+    /// The user chose the iCloud versions: every divergence recorded so far
+    /// counts as resolved for the handoff. The replaced values stay kept.
+    /// Returns how many were resolved now.
+    @discardableResult
+    func acknowledgeDivergences(at date: Date = .now) -> Int {
+        let resolved = bookkeeping.acknowledgeDivergences(at: date)
+        if resolved > 0 { persist() }
+        return resolved
+    }
+
+    private func beginRemoteWrite() async {
+        while remoteWriting {
+            await withCheckedContinuation { remoteWriteWaiters.append($0) }
+        }
+        remoteWriting = true
+    }
+
+    private func endRemoteWrite() {
+        remoteWriting = false
+        if !remoteWriteWaiters.isEmpty { remoteWriteWaiters.removeFirst().resume() }
+    }
+
+    // MARK: - Delete All Data
+
+    /// Forgets what bookkeeping kept of the data a committed Delete All Data
+    /// removed (`CloudSyncBookkeeping.forgetWipedData`), in every scope,
+    /// once per wipe. Between remote writes, so no batch computed before it
+    /// commits divergences or held versions after it.
+    func forgetWipedData() async {
+        guard wipeUnhandled() else { return }
+        await beginRemoteWrite()
+        defer { endRemoteWrite() }
+        forgetWipedDataNow()
+    }
+
+    /// A cheap look outside the remote-write turn: a committed wipe this
+    /// scope has not handled.
+    private func wipeUnhandled() -> Bool {
+        guard let wipe = try? store.committedWipeID() else { return false }
+        return wipe != bookkeeping.handledWipeID
+    }
+
+    /// `forgetWipedData` for a caller in the remote-write turn (or before
+    /// the engine runs). Every scope's saved bookkeeping and record metadata
+    /// forget first, in one transaction with their handled wipe id; only then
+    /// does this engine's copy, so a failed pass leaves the wipe unhandled
+    /// here and the next look runs it again.
+    private func forgetWipedDataNow() {
+        let wipe: UUID?
+        do { wipe = try store.committedWipeID() } catch {
+            logger.error("Reading the wipe receipt failed: \(error.localizedDescription)")
+            return
+        }
+        seenWipeID = wipe
+        if wipe != nil || bookkeeping.handledWipeID != nil { wipeCommitted = true }
+        guard let wipe, bookkeeping.handledWipeID != wipe else { return }
+        let hadDivergences: Bool
+        do { hadDivergences = try Self.forgetWipe(wipe, store: store, bookkeeping: &bookkeeping) } catch {
+            logger.error("Forgetting wiped data in sync storage failed: \(error.localizedDescription)")
+            return
+        }
+        persist()
+        if hadDivergences {
+            report(.divergence(total: bookkeeping.totalDivergences, unresolved: bookkeeping.unresolvedDivergences))
+        }
+    }
+
+    /// Handles `wipe` for a running engine's `bookkeeping`: the store-wide
+    /// pass first (a failure throws, leaving `bookkeeping` unhandled), then
+    /// the engine's copy. The caller saves `bookkeeping`. Returns whether it
+    /// held divergences (reported again: dropped or resolved).
+    nonisolated static func forgetWipe(
+        _ wipe: UUID, store: any SyncStore, bookkeeping: inout CloudSyncBookkeeping
+    ) throws -> Bool {
+        try forgetWipedData(in: store)
+        let hadDivergences = bookkeeping.totalDivergences > 0
+        bookkeeping.forgetWipedData(wipe)
+        return hadDivergences
+    }
+
+    /// The store-wide pass over every scope's saved bookkeeping and record
+    /// metadata, with or without a running engine. Returns how many scopes
+    /// changed.
+    @discardableResult
+    nonisolated static func forgetWipedData(in store: any SyncStore) throws -> Int {
+        try store.forgetWipedData(entities: CloudSyncBookkeeping.wipedEntities) { wipe, data in
+            // Bookkeeping that does not decode is never used (a start begins
+            // afresh): it is replaced, so this scope's metadata forgets too.
+            var bookkeeping = data.flatMap { try? JSONDecoder().decode(CloudSyncBookkeeping.self, from: $0) }
+                ?? CloudSyncBookkeeping()
+            guard bookkeeping.forgetWipedData(wipe) else { return nil }
+            return try JSONEncoder().encode(bookkeeping)
+        }
+    }
+
+    /// Records the legacy store deleted that the old app never deleted from
+    /// its zone: each gets a tombstone here (no row with its id may exist)
+    /// that uploads like any delete, so a device that fills its store from
+    /// the old zone does not bring the row back. Idempotent: call again
+    /// until nothing is pending.
+    func tombstoneLegacyDeletes(_ keys: [SyncRowKey]) async throws -> LegacyDeleteTombstones {
+        guard engine != nil else { throw CloudSyncFailure(description: "notRunning") }
+        // Computed and written with no fetched batch in between: one prepared
+        // before the tombstone could otherwise bring the row back after it.
+        await beginRemoteWrite()
+        defer { endRemoteWrite() }
+        guard let engine else { throw CloudSyncFailure(description: "notRunning") }
+        drainLocalChanges()
+        forgetWipedDataNow()
+        var status = LegacyDeleteTombstones()
+        let rows = try store.rows(keys)
+        let tombstones = try store.tombstones(keys)
+        let names = keys.map { SyncRecordNaming.recordName(entity: $0.entity, id: $0.id) }
+        let metadata = try store.recordMetadata(scope, recordNames: names)
+        var toWrite: [SyncRowKey] = []
+        var toSend: [String] = []
+        for (key, name) in zip(keys, names) {
+            if rows[key] != nil {
+                status.keptLive += 1
+            } else if tombstones[key] == nil {
+                toWrite.append(key)
+            } else if outbox.entry(name) == nil, metadata[name]?.systemFields.isEmpty == false {
+                status.acknowledged += 1
+            } else {
+                if outbox.entry(name) == nil { toSend.append(outbox.enqueueDelete(key)) }
+                status.pending += 1
+            }
+        }
+        if !toWrite.isEmpty {
+            // Generation 0, a migrated row's: it wins over a row brought
+            // back at that generation, on either side.
+            var batch = SyncRemoteBatch()
+            batch.deletes = toWrite.map { SyncTombstone(key: $0, generation: 0) }
+            batch.basedOnSeq = outbox.enqueuedThrough
+            batch.basedOnWipeID = .some(seenWipeID)
+            batch.state = currentState()
+            do {
+                try await store.applyRemote(batch, scope: scope)
+                toSend += toWrite.map { outbox.enqueueDelete($0) }
+                status.pending += toWrite.count
+            } catch SyncStoreError.staleBatch, SyncStoreError.wipeUnhandled {
+                // A local change touched one of them: the next call decides again.
+                status.pending += toWrite.count
+            }
+        }
+        if !toSend.isEmpty, self.engine === engine {
+            schedule(toSend, in: engine)
+            persist()
+        }
+        return status
+    }
+
     func fetchNow() async throws {
         try await engine?.fetchChanges()
     }
@@ -224,6 +605,13 @@ actor CloudSyncEngine: CKSyncEngineDelegate {
     }
 
     // MARK: - Outbox
+
+    /// After a local commit: its changes go out, and if it was Delete All
+    /// Data, what bookkeeping kept of the wiped data goes.
+    private func localChangesCommitted() async {
+        drainLocalChanges()
+        await forgetWipedData()
+    }
 
     /// Reads new local changes into the outbox and the engine's pending list.
     func drainLocalChanges() {
@@ -300,9 +688,9 @@ actor CloudSyncEngine: CKSyncEngineDelegate {
         }
     }
 
-    /// Re-sends every local delete: the pruned log may have held unsent ones.
-    /// Deleting a record the server lacks is answered unknownItem: done.
-    private func enqueueAllTombstones(holdingCursorAt hold: Int64) throws {
+    /// Re-sends every local delete: the pruned log may have held unsent ones,
+    /// or the zone was rebuilt (`hold` nil: part of the upload sweep).
+    private func enqueueAllTombstones(holdingCursorAt hold: Int64?) throws {
         guard let engine else { return }
         for entity in SyncRecordNaming.applyOrder where schema[entity] != nil {
             var after: UUID?
@@ -320,6 +708,7 @@ actor CloudSyncEngine: CKSyncEngineDelegate {
     private func queueSweep() {
         do {
             try enqueueAllRows(onlyWithoutRecord: true, dirtyAll: false)
+            if bookkeeping.sweepResendsTombstones == true { try enqueueAllTombstones(holdingCursorAt: nil) }
             sweepQueued = true
             checkSweepDone()
         } catch {
@@ -331,6 +720,7 @@ actor CloudSyncEngine: CKSyncEngineDelegate {
         guard sweepQueued, !bookkeeping.uploadSweepDone,
               !outbox.pending.values.contains(where: \.isResend) else { return }
         bookkeeping.uploadSweepDone = true
+        bookkeeping.sweepResendsTombstones = nil
         sweepQueued = false
         persist()
     }
@@ -374,9 +764,13 @@ actor CloudSyncEngine: CKSyncEngineDelegate {
 
         case .fetchedRecordZoneChanges(let changes):
             await retryHeld()
-            await applyFetched(
-                changes.modifications.map { Self.fetched(from: $0.record) },
-                deletions: changes.deletions.map(\.recordID.recordName))
+            // The fetch scope already names only this zone; a change from
+            // any other zone (the old app's mirror) or the migration's own
+            // handoff records never reaches the store.
+            let own = Self.ownZoneChanges(
+                modifications: changes.modifications.map(\.record),
+                deletions: changes.deletions.map { ($0.recordID, $0.recordType) })
+            await applyFetched(own.records.map(Self.fetched(from:)), deletions: own.deletions)
 
         case .sentDatabaseChanges(let sent):
             if sent.savedZones.contains(where: { $0.zoneID == Self.zoneID }) {
@@ -460,6 +854,38 @@ actor CloudSyncEngine: CKSyncEngineDelegate {
         @unknown default:
             break
         }
+    }
+
+    func nextFetchChangesOptions(
+        _ context: CKSyncEngine.FetchChangesContext, syncEngine: CKSyncEngine
+    ) async -> CKSyncEngine.FetchChangesOptions {
+        Self.fetchOptions(from: context.options)
+    }
+
+    /// Every fetch reads this engine's zone only. Without a scope the engine
+    /// fetches every zone the database reports changed, the old app's
+    /// mirror zone included.
+    nonisolated static func fetchOptions(
+        from options: CKSyncEngine.FetchChangesOptions
+    ) -> CKSyncEngine.FetchChangesOptions {
+        var options = options
+        options.scope = .zoneIDs([zoneID])
+        return options
+    }
+
+    /// The fetched changes this engine applies: records and deletions of its
+    /// own zone, minus the migration's handoff records (`MigrationHandoff`),
+    /// which describe the migration and are no store rows.
+    nonisolated static func ownZoneChanges(
+        modifications: [CKRecord], deletions: [(id: CKRecord.ID, recordType: CKRecord.RecordType)]
+    ) -> (records: [CKRecord], deletions: [String]) {
+        let records = modifications.filter {
+            $0.recordID.zoneID == zoneID && $0.recordType != MigrationHandoff.recordType
+        }
+        let deleted = deletions.filter {
+            $0.id.zoneID == zoneID && $0.recordType != MigrationHandoff.recordType
+        }
+        return (records, deleted.map(\.id.recordName))
     }
 
     func nextRecordZoneChangeBatch(
@@ -599,7 +1025,7 @@ actor CloudSyncEngine: CKSyncEngineDelegate {
             records.append(record)
         }
         if !blockedUpdates.isEmpty {
-            try store.saveRecordMetadata(scope, upserting: blockedUpdates, deleting: [])
+            try saveMetadata(upserting: blockedUpdates, deleting: [])
         }
         return (records, dropped)
     }
@@ -668,7 +1094,7 @@ actor CloudSyncEngine: CKSyncEngineDelegate {
     /// so a failed or stale apply leaves the outbox as it was. Every entry is
     /// bound to the revisions the batch was computed from: a local commit
     /// that lands after it stays pending.
-    private struct ApplyEffects {
+    nonisolated struct ApplyEffects: Sendable {
         /// Record name -> newest revision the batch saw: acknowledged (the
         /// server matches, a server version superseded it, or it is blocked).
         var acknowledge: [String: Int64] = [:]
@@ -682,15 +1108,32 @@ actor CloudSyncEngine: CKSyncEngineDelegate {
         var reschedule: [String] = []
         /// Names whose server state (version or tombstone) has now arrived.
         var settled: Set<String> = []
+        /// Rows a first fetched version replaced with other values.
+        var diverged: [FirstContactDivergence] = []
     }
 
     /// Applies fetched versions and explicit tombstones in one store
     /// transaction. A row the fetch does not mention is never touched.
-    private func applyFetched(_ records: [CloudSyncFetchedRecord], deletions: [String]) async {
+    /// `heldBefore`: the records were held when the scope had handled this
+    /// wipe; a later wipe forgets the ones of wiped tables (they would bring
+    /// wiped rows back), even while this call runs.
+    private func applyFetched(
+        _ records: [CloudSyncFetchedRecord], deletions: [String], heldBefore: UUID?? = nil
+    ) async {
+        var records = records
+        func dropWipedHeld() {
+            guard let heldBefore, bookkeeping.handledWipeID != heldBefore else { return }
+            records = records.compactMap(CloudSyncBookkeeping.keptAfterWipe)
+        }
+        // A wipe is handled before anything more is held.
+        await forgetWipedData()
+        dropWipedHeld()
         let unreadable = records.filter(\.needsRefetch)
-        let records = records.filter { !$0.needsRefetch }
+        records.removeAll(where: \.needsRefetch)
         if !unreadable.isEmpty { hold(unreadable, deletions: []) }
         guard !records.isEmpty || !deletions.isEmpty else { return }
+        await beginRemoteWrite()
+        defer { endRemoteWrite() }
         do {
             var attempt = 0
             while true {
@@ -698,9 +1141,18 @@ actor CloudSyncEngine: CKSyncEngineDelegate {
                 // commit up to `basedOnSeq`, and the store rejects the batch
                 // if one lands on its rows after that.
                 drainLocalChanges()
-                var (batch, effects) = try makeBatch(records, deletions: deletions)
+                // A wipe committed since: no divergence from this batch on.
+                forgetWipedDataNow()
+                dropWipedHeld()
+                var (batch, effects) = try Self.makeBatch(FetchedBatchInput(
+                    records: records, deletions: deletions, scope: scope, outbox: outbox, schema: schema,
+                    tracksDivergence: tracksDivergence, wipeCommitted: wipeCommitted), store: store)
                 batch.basedOnSeq = outbox.enqueuedThrough
-                batch.state = currentState()
+                // A wipe committing before this batch does makes it stale.
+                batch.basedOnWipeID = .some(seenWipeID)
+                // A divergence commits with the rows that replace the
+                // migrated version, or a crash after the batch loses it.
+                batch.state = currentState(addingDivergences: effects.diverged)
                 do {
                     if !batch.isEmpty { try await store.applyRemote(batch, scope: scope) }
                     finish(effects)
@@ -708,7 +1160,8 @@ actor CloudSyncEngine: CKSyncEngineDelegate {
                     let entities = Set(batch.upserts.map(\.row.entity) + batch.deletes.map(\.key.entity))
                     if !entities.isEmpty { report(.remoteChangesApplied(entities)) }
                     return
-                } catch SyncStoreError.staleBatch where attempt < 5 {
+                } catch is SyncStoreError where attempt < 5 {
+                    // Stale, or a wipe committed: the next attempt handles it first.
                     attempt += 1
                 } catch where attempt < 2 {
                     attempt += 1
@@ -741,22 +1194,55 @@ actor CloudSyncEngine: CKSyncEngineDelegate {
         if !effects.settled.isEmpty {
             bookkeeping.awaitingTombstone.removeAll { effects.settled.contains($0) }
         }
+        // None of a wiped table once a wipe is handled (computed before it,
+        // they are gone with it).
+        let diverged = effects.diverged.filter {
+            CloudSyncBookkeeping.tracksDivergence(of: $0.entity, wipeCommitted: bookkeeping.handledWipeID != nil)
+        }
+        if !diverged.isEmpty {
+            bookkeeping.addDivergences(diverged)
+            report(.divergence(total: bookkeeping.totalDivergences, unresolved: bookkeeping.unresolvedDivergences))
+        }
         checkSweepDone()
         persist()
     }
 
-    private struct Incoming {
+    private nonisolated struct Incoming {
         var key: SyncRowKey
         var recordName: String
         var decoded: SyncPayloadCodec.Decoded
         var systemFields: Data
     }
 
+    /// What `makeBatch` computes a batch from; everything else it reads
+    /// from the store.
+    nonisolated struct FetchedBatchInput: Sendable {
+        var records: [CloudSyncFetchedRecord]
+        var deletions: [String]
+        var scope: SyncScope
+        /// The outbox as of the batch; never changed by it.
+        var outbox: SyncOutbox
+        var schema: [String: SyncTableSchema]
+        /// Rows replaced on first contact are kept as divergences: the
+        /// update's handoff is open.
+        var tracksDivergence: Bool
+        /// A wipe has committed: rows of wiped tables are no longer migrated
+        /// rows (`CloudSyncBookkeeping.tracksDivergence(of:wipeCommitted:)`).
+        var wipeCommitted = false
+        /// When a divergence is recorded as replaced; nil: the moment it is.
+        var now: Date? = nil
+    }
+
+    private nonisolated static let batchLogger = Logger(subsystem: "com.travellog.app", category: "CloudSyncEngine")
+
     /// Pure with respect to the outbox: reads rows, tombstones and metadata
     /// and returns the batch plus the outbox work for after it commits.
-    private func makeBatch(
-        _ records: [CloudSyncFetchedRecord], deletions: [String]
+    nonisolated static func makeBatch(
+        _ input: FetchedBatchInput, store: any SyncStore
     ) throws -> (SyncRemoteBatch, ApplyEffects) {
+        let records = input.records, deletions = input.deletions, scope = input.scope
+        let outbox = input.outbox, schema = input.schema
+        let logger = batchLogger
         var batch = SyncRemoteBatch()
         var effects = ApplyEffects()
         let existingMetadata = try store.recordMetadata(scope, recordNames: records.map(\.recordName) + deletions)
@@ -797,6 +1283,20 @@ actor CloudSyncEngine: CKSyncEngineDelegate {
         let keys = incoming.map(\.key)
         var localRows = try store.rows(keys)
         let tombstones = try store.tombstones(keys)
+        // A natural-key row this device holds under another id (a migrated
+        // row) that a first-contact version replaces by key.
+        var keyHolders: [String: [SyncValue: SyncRow]] = [:]
+        for (entity, items) in Dictionary(grouping: incoming, by: \.key.entity) {
+            guard let column = SyncRecordNaming.naturalKeyColumn(for: entity) else { continue }
+            let values = items.compactMap { item -> SyncValue? in
+                guard existingMetadata[item.recordName] == nil, localRows[item.key] == nil else { return nil }
+                return item.decoded.columns(over: nil, schema: schema[entity]!)[column]
+            }
+            guard !values.isEmpty else { continue }
+            for row in try store.rows(of: entity, naturalKeys: values) {
+                if let value = row.columns[column] { keyHolders[entity, default: [:]][value] = row }
+            }
+        }
 
         for item in incoming {
             let name = item.recordName
@@ -868,6 +1368,18 @@ actor CloudSyncEngine: CKSyncEngineDelegate {
                 // including edits of a generation that was since deleted.
                 effects.acknowledge[name] = seen(name)
             }
+            let holder = SyncRecordNaming.naturalKeyColumn(for: item.key.entity)
+                .flatMap { row[$0] }.flatMap { keyHolders[item.key.entity]?[$0] }
+            if input.tracksDivergence,
+               CloudSyncBookkeeping.tracksDivergence(of: item.key.entity, wipeCommitted: input.wipeCommitted),
+               existingMetadata[name] == nil, let previous = local ?? holder,
+               Self.firstContactDiverges(
+                entity: item.key.entity, local: previous.columns, final: row,
+                localDirty: outcome == .merge ? (pending?.dirty ?? []) : []) {
+                effects.diverged.append(FirstContactDivergence(
+                    recordName: name, entity: item.key.entity, rowID: previous.id,
+                    generation: previous.generation, columns: previous.columns, replacedAt: input.now ?? .now))
+            }
             batch.upserts.append(.init(
                 row: SyncRow(entity: item.key.entity, id: item.key.id, columns: row, generation: generation),
                 replacingRowIDs: targets.map(\.id).filter { $0 != item.key.id }))
@@ -913,6 +1425,19 @@ actor CloudSyncEngine: CKSyncEngineDelegate {
         return (batch, effects)
     }
 
+    /// A row meeting the server's version for the first time (no metadata
+    /// yet) whose values that version replaces, outside the columns changed
+    /// here since. Natural-key rows count too (a version without local
+    /// edits replaces them unmerged); the singleton is per-device state.
+    nonisolated static func firstContactDiverges(
+        entity: String, local: SyncColumns, final: SyncColumns, localDirty: Set<String>
+    ) -> Bool {
+        guard let descriptor = SyncRecordNaming.descriptor(for: entity), descriptor.identity == .rowID
+        else { return false }
+        let columns = Set(local.keys).union(final.keys).subtracting(localDirty).subtracting(["id"])
+        return columns.contains { local[$0] != final[$0] }
+    }
+
     /// Names whose fetched version is held (not yet applied).
     private var heldNames: Set<String> {
         Set(bookkeeping.deferred.map(\.recordName)).union(bookkeeping.deferredDeletions)
@@ -939,12 +1464,25 @@ actor CloudSyncEngine: CKSyncEngineDelegate {
     /// asset must be fetched again, and read-only ones this build may now be
     /// able to read (with the local edits kept while they were read-only).
     private func retryHeld() async {
+        await forgetWipedData()
+        let handledWipe = bookkeeping.handledWipeID
+        // Only these are settled below: a version held while the refetches
+        // ran (or one a wipe rewrote) stays for the next retry.
+        let retried = bookkeeping.deferred
         var records: [CloudSyncFetchedRecord] = []
         for held in bookkeeping.deferred {
             guard held.needsRefetch else { records.append(held); continue }
             let id = CKRecord.ID(recordName: held.recordName, zoneID: Self.zoneID)
             do {
-                records.append(Self.fetched(from: try await database.record(for: id)))
+                let fetched = Self.fetched(from: try await database.record(for: id))
+                if held.onlyIfTombstone == true {
+                    // A wipe emptied its table: only a deletion still applies.
+                    guard let payload = fetched.payload, SyncPayloadCodec.isTombstone(payload) else {
+                        if fetched.needsRefetch { records.append(held) }
+                        continue
+                    }
+                }
+                records.append(fetched)
             } catch let error as CKError where error.code == .unknownItem {
                 // Gone since: a later fetch reports what replaced it.
                 continue
@@ -964,10 +1502,17 @@ actor CloudSyncEngine: CKSyncEngineDelegate {
                     recordName: meta.recordName, systemFields: meta.systemFields, payload: payload))
             }
         }
-        guard !records.isEmpty || !deletions.isEmpty else { return }
-        bookkeeping.deferred = []
+        guard !records.isEmpty || !deletions.isEmpty else {
+            // Every one gone from the server, or a live version a wipe refused.
+            if bookkeeping.deferred.contains(where: retried.contains) {
+                bookkeeping.deferred.removeAll(where: retried.contains)
+                persist()
+            }
+            return
+        }
+        bookkeeping.deferred.removeAll(where: retried.contains)
         bookkeeping.deferredDeletions = []
-        await applyFetched(records, deletions: deletions)
+        await applyFetched(records, deletions: deletions, heldBefore: handledWipe)
         persist()
     }
 
@@ -1111,7 +1656,7 @@ actor CloudSyncEngine: CKSyncEngineDelegate {
         }
 
         do {
-            try store.saveRecordMetadata(scope, upserting: metadataUpserts, deleting: metadataDeletes)
+            try saveMetadata(upserting: metadataUpserts, deleting: metadataDeletes)
         } catch {
             logger.error("Saving record metadata failed: \(error.localizedDescription)")
         }
@@ -1183,7 +1728,9 @@ actor CloudSyncEngine: CKSyncEngineDelegate {
             // Another device reset the zone, or the user reset their
             // encryption keys and the zone's data is unreadable: rebuild the
             // zone from this device's rows.
-            resetBookkeeping()
+            // The rebuilt zone needs this device's deletes too, or a device
+            // that never saw one uploads the row again (flag committed with the reset).
+            resetBookkeeping(resendingTombstones: true)
             report(.zoneReset)
             if let old = engine {
                 engine = nil
@@ -1200,28 +1747,84 @@ actor CloudSyncEngine: CKSyncEngineDelegate {
 
     /// Forgets the scope's record metadata and engine state; keeps the
     /// outbox cursor and pending local changes, which still need sending.
-    private func resetBookkeeping() {
-        do { try store.resetSyncBookkeeping(scope) } catch {
-            logger.error("Resetting sync bookkeeping failed: \(error.localizedDescription)")
-        }
-        bookkeeping = CloudSyncBookkeeping()
+    /// First-contact divergences stay (in the same transaction): the rows
+    /// they replaced stay replaced, and a refetch cannot find them again.
+    private func resetBookkeeping(resendingTombstones: Bool = false) {
+        // The reset's save must carry a committed wipe as handled.
+        forgetWipedDataNow()
+        bookkeeping = bookkeeping.afterZoneReset(resendingTombstones: resendingTombstones)
         inFlight = [:]
         engineState = nil
         sweepQueued = false
-        persist()
+        do {
+            try store.resetSyncBookkeeping(scope, keeping: currentState())
+        } catch SyncStoreError.wipeUnhandled {
+            // A wipe committed since the look above: handle it, then reset in full.
+            forgetWipedDataNow()
+            do { try store.resetSyncBookkeeping(scope, keeping: currentState()) } catch {
+                logger.error("Resetting sync bookkeeping failed: \(error.localizedDescription)")
+                persist()
+            }
+        } catch {
+            logger.error("Resetting sync bookkeeping failed: \(error.localizedDescription)")
+            persist()
+        }
     }
 
     // MARK: - Persistence and reporting
 
-    private func currentState() -> SyncPersistedState {
-        SyncPersistedState(
+    /// Saves metadata built from metadata read earlier. A wipe that committed
+    /// since may have made sync forget values it carries (extra columns, a
+    /// payload held for a newer app): the wipe is handled first and those
+    /// fields are carried as the store keeps them now.
+    private func saveMetadata(upserting: [SyncRecordMetadata], deleting: [String]) throws {
+        do {
+            try store.saveRecordMetadata(scope, upserting: upserting, deleting: deleting, basedOnWipeID: seenWipeID)
+        } catch SyncStoreError.wipeUnhandled {
+            forgetWipedDataNow()
+            // Not handled (the store-wide pass failed): nothing is saved; it runs again at the next look.
+            guard let seenWipeID, bookkeeping.handledWipeID == seenWipeID else { throw SyncStoreError.wipeUnhandled }
+            let current = try store.recordMetadata(scope, recordNames: upserting.map(\.recordName))
+            let carried = upserting.map { metadata in
+                var metadata = metadata
+                let now = current[metadata.recordName]
+                metadata.unknownPayload = now?.unknownPayload
+                metadata.blockedPayload = now?.blockedPayload
+                if now?.blockedPayload == nil { metadata.blockedLocalDirty = [] }
+                return metadata
+            }
+            try store.saveRecordMetadata(scope, upserting: carried, deleting: deleting, basedOnWipeID: seenWipeID)
+        }
+    }
+
+    private func currentState(addingDivergences diverged: [FirstContactDivergence] = []) -> SyncPersistedState {
+        Self.persistedState(
             engineState: engineState.flatMap { try? JSONEncoder().encode($0) },
+            outbox: outbox, bookkeeping: bookkeeping, addingDivergences: diverged)
+    }
+
+    /// The state to save. A batch's divergences are added here, so they
+    /// commit in the batch's transaction with the rows that replace them.
+    nonisolated static func persistedState(
+        engineState: Data?, outbox: SyncOutbox, bookkeeping: CloudSyncBookkeeping,
+        addingDivergences diverged: [FirstContactDivergence] = []
+    ) -> SyncPersistedState {
+        var bookkeeping = bookkeeping
+        bookkeeping.addDivergences(diverged)
+        return SyncPersistedState(
+            engineState: engineState,
             outboxCursor: outbox.ackedThrough,
-            bookkeeping: try? JSONEncoder().encode(bookkeeping))
+            bookkeeping: try? JSONEncoder().encode(bookkeeping),
+            handledWipeID: bookkeeping.handledWipeID)
     }
 
     private func persist() {
-        do { try store.saveSyncState(scope, currentState()) } catch {
+        do {
+            try store.saveSyncState(scope, currentState())
+        } catch SyncStoreError.wipeUnhandled {
+            // A wipe committed: forget first; that saves the state again.
+            forgetWipedDataNow()
+        } catch {
             logger.error("Saving sync state failed: \(error.localizedDescription)")
         }
     }

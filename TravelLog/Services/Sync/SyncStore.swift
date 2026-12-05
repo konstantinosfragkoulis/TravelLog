@@ -179,6 +179,11 @@ nonisolated struct SyncRemoteBatch: Sendable {
     /// commits nothing and throws `SyncStoreError.staleBatch`; the sync layer
     /// reads the new local changes and computes the batch again.
     var basedOnSeq: Int64 = 0
+    /// When set, the batch was computed with this committed wipe receipt id
+    /// (nil: none): if another wipe has committed since, the store commits
+    /// nothing and throws `SyncStoreError.staleBatch`, as a wipe deletes rows
+    /// the batch may write back without logging a change to them.
+    var basedOnWipeID: UUID?? = nil
 
     var isEmpty: Bool {
         upserts.isEmpty && deletes.isEmpty && metadataUpserts.isEmpty && metadataDeletes.isEmpty
@@ -195,6 +200,10 @@ nonisolated struct SyncPersistedState: Sendable, Equatable {
     var outboxCursor: Int64
     /// Opaque sync-layer bookkeeping (`CloudSyncBookkeeping`, JSON).
     var bookkeeping: Data?
+    /// The wipe receipt id the bookkeeping has handled, as of a save (not
+    /// stored apart from it; nil when loaded). Once a wipe has committed,
+    /// the store refuses a save that has not handled it.
+    var handledWipeID: UUID? = nil
 }
 
 /// Implemented by the SQLite store. All calls are synchronous except
@@ -221,6 +230,10 @@ nonisolated protocol SyncStore: AnyObject, Sendable {
     /// Every row of `entity`, ordered by id, after `id` (exclusive), at most `limit`.
     func rows(of entity: String, after id: UUID?, limit: Int) throws -> [SyncRow]
 
+    /// The rows of a natural-key table holding any of these key values
+    /// (`SyncRecordNaming.naturalKeyColumn`); none for other tables.
+    func rows(of entity: String, naturalKeys: [SyncValue]) throws -> [SyncRow]
+
     /// The generation of each key's tombstone; keys without one are omitted.
     func tombstones(_ keys: [SyncRowKey]) throws -> [SyncRowKey: Int64]
 
@@ -239,13 +252,40 @@ nonisolated protocol SyncStore: AnyObject, Sendable {
     /// Records held read-only because they need a newer app.
     func blockedRecordMetadata(_ scope: SyncScope) throws -> [SyncRecordMetadata]
     func saveRecordMetadata(_ scope: SyncScope, upserting: [SyncRecordMetadata], deleting recordNames: [String]) throws
+    /// `saveRecordMetadata` for metadata read before a wipe may have
+    /// committed: throws `SyncStoreError.wipeUnhandled` (saving nothing) when
+    /// the committed receipt id is not `basedOnWipeID` (nil: none).
+    func saveRecordMetadata(
+        _ scope: SyncScope, upserting: [SyncRecordMetadata], deleting recordNames: [String], basedOnWipeID: UUID?
+    ) throws
 
     func loadSyncState(_ scope: SyncScope) throws -> SyncPersistedState?
+    /// Throws `SyncStoreError.wipeUnhandled` (saving nothing) when a wipe
+    /// receipt is committed and `state.handledWipeID` is not its id; so do
+    /// `applyRemote` with a state and `resetSyncBookkeeping`.
     func saveSyncState(_ scope: SyncScope, _ state: SyncPersistedState) throws
 
-    /// Zone reset: delete the scope's metadata and persisted state. Never
-    /// touches user rows, tombstones or the change_log.
-    func resetSyncBookkeeping(_ scope: SyncScope) throws
+    /// Zone reset: delete the scope's metadata and persisted state, and save
+    /// `state` in its place in the same transaction. Never touches user
+    /// rows, tombstones or the change_log.
+    func resetSyncBookkeeping(_ scope: SyncScope, keeping state: SyncPersistedState) throws
+
+    /// The id of the last Delete All Data committed in this store (its wipe
+    /// receipt); nil when none committed or the receipt does not decode.
+    func committedWipeID() throws -> UUID?
+
+    /// After a committed wipe, in one transaction that reads the receipt:
+    /// `transform` rewrites each scope's bookkeeping (nil leaves the scope as
+    /// it is: already handled). For each scope it rewrites, record metadata of
+    /// `entities` whose row no longer exists forgets the values it kept:
+    /// newer builds' extra columns, and payloads held for a newer app unless
+    /// they are tombstones. Engine state, outbox cursor and the active scope
+    /// never change. Nothing happens without a receipt. Returns the scopes
+    /// rewritten.
+    @discardableResult
+    func forgetWipedData(
+        entities: Set<String>, rewritingBookkeeping transform: (_ wipeID: UUID, _ bookkeeping: Data?) throws -> Data?
+    ) throws -> Int
 
     /// Called by the store after every commit that wrote origin=local
     /// change_log entries, with the newest seq. Nil unregisters.
@@ -255,6 +295,9 @@ nonisolated protocol SyncStore: AnyObject, Sendable {
 nonisolated enum SyncStoreError: Error, Equatable {
     /// A local commit touched a batch's rows after the batch was computed.
     case staleBatch
+    /// A committed wipe the saved state has not handled: saving it could
+    /// bring back what the wipe made sync forget.
+    case wipeUnhandled
 }
 
 nonisolated struct SyncTableSchema: Sendable, Equatable {

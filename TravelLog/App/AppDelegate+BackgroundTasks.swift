@@ -59,6 +59,14 @@ extension AppDelegate {
             using: .main
         ) { task in
             guard let refreshTask = task as? BGAppRefreshTask else { return }
+            // Not before the store is active: complete and ask again later.
+            guard LaunchCoordinator.shared.isActive else {
+                Task {
+                    await Self.submitBackgroundRefreshRequest()
+                    refreshTask.setTaskCompleted(success: true)
+                }
+                return
+            }
             Self.handleBackgroundRefresh(refreshTask)
         }
         logger.debug("Background refresh task registered.")
@@ -71,7 +79,9 @@ extension AppDelegate {
             forTaskWithIdentifier: Self.bgImportIdentifier,
             using: .main
         ) { task in
-            guard let importTask = task as? BGContinuedProcessingTask else {
+            guard let importTask = task as? BGContinuedProcessingTask,
+                  LaunchCoordinator.shared.isActive else {
+                // No photo import before the store is active.
                 task.setTaskCompleted(success: false)
                 return
             }
@@ -88,9 +98,30 @@ extension AppDelegate {
                 task.setTaskCompleted(success: false)
                 return
             }
+            // Not before the store is active; the post-import chain restarts
+            // from the next import, so no resubmission.
+            guard LaunchCoordinator.shared.isActive else {
+                processingTask.setTaskCompleted(success: true)
+                return
+            }
             Self.handleGeocodeBackfill(processingTask)
         }
         logger.debug("Geocode-backfill BGProcessingTask registered.")
+
+        // The one-time move from the SwiftData store continues under a
+        // processing task when a phase did not fit a launch's background
+        // time. `using: .main` for the same MainActor reason as above.
+        BGTaskScheduler.shared.register(
+            forTaskWithIdentifier: ApplicationBackgroundExecution.processingTaskIdentifier,
+            using: .main
+        ) { task in
+            guard let processingTask = task as? BGProcessingTask else {
+                task.setTaskCompleted(success: false)
+                return
+            }
+            LaunchCoordinator.shared.handleProcessingTask(processingTask)
+        }
+        logger.debug("Legacy-migration BGProcessingTask registered.")
     }
 
     /// Handle a background refresh: run the full pipeline, then re-schedule.

@@ -1,0 +1,17 @@
+{
+ "auxiliaryTables": {
+  "ACHANGE": 84,
+  "ATRANSACTION": 1,
+  "ATRANSACTIONSTRING": 2,
+  "Z_MODELCACHE": 1
+ },
+ "build": "11",
+ "commit": "d22202c471678394382e24ac7b3072c64d47fac1",
+ "fixture": "v21-core-appgroup",
+ "profile": "core",
+ "release": "1.10",
+ "schema": "V21",
+ "source": "WP0 fixtures/out, 2026-12-04; synthetic data only (privacy-checked by WP1)",
+ "storeLocation": "appGroup",
+ "variant": "local-only (iCloud sync off), App Group location"
+}
