@@ -1,5 +1,4 @@
 import Foundation
-import SwiftData
 import Testing
 @testable import TravelLog
 
@@ -26,8 +25,6 @@ struct PingRecorderHexPagingTests {
             for i in 0..<count {
                 let ping = LocationPing(timestamp: Date(timeIntervalSince1970: Double(i)),
                     latitude: latitude, longitude: 23.7275, horizontalAccuracy: 10, h3IndexRes6: hex)
-                // Physical rows sharing UUIDs must still all leave the predicate.
-                ping.id = UUID(uuidString: "00000000-0000-0000-0000-000000000001")!
                 context.insert(ping)
             }
             context.insert(Stay(startTime: .distantPast, endTime: .distantPast,

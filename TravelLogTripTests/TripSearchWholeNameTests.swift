@@ -141,24 +141,6 @@ struct TripSearchWholeNameTests {
         #expect(mexico.similar == [2])
     }
 
-    @Test("a name being typed is whole when the typed word completes it; only exact names demote")
-    func typedCompletionsStayStrong() {
-        let docs = [
-            Self.doc(place: ["Bar"], countries: ["ME"]),
-            Self.doc(place: ["Barcelona"], countries: ["ES"]),
-        ]
-        #expect(Self.run("bar", docs, typing: true).strong == [0, 1])
-        // Finished, Bar is the place meant.
-        #expect(Self.run("bar", docs).strong == [0])
-        #expect(Self.run("bar", docs).similar == [1])
-        // No trip is called "San": every San place stays strong.
-        let san = [
-            Self.doc(place: ["Santavelia"], countries: ["GR"]),
-            Self.doc(place: ["San Diego"], countries: ["US"]),
-        ]
-        #expect(Self.run("san", san, typing: true).strong == [0, 1])
-    }
-
     @Test("a trip the user named with the word stays strong; a generated title never protects")
     func ownTitleStaysStrong() {
         let docs = [

@@ -13,7 +13,6 @@
 
 import AppIntents
 import Foundation
-import SwiftData
 import SwiftUI
 
 // MARK: - DayVisit

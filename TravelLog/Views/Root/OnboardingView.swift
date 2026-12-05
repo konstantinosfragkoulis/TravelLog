@@ -6,7 +6,6 @@
 //
 
 import SwiftUI
-import SwiftData
 import CoreLocation
 import UIKit
 import UserNotifications
@@ -903,7 +902,6 @@ private struct ICloudSyncStep: View {
     let onComplete: () -> Void
 
     @AppStorage(AppDelegate.iCloudSyncEnabledKey) private var iCloudSyncEnabled = false
-    @State private var initialEnabled: Bool?
 
     var body: some View {
         OnboardingStepScaffold(icon: "icloud.fill") {
@@ -928,24 +926,18 @@ private struct ICloudSyncStep: View {
                 .tint(AppTheme.cobaltFill)
                 .controlSize(.large)
 
-                // The container's CloudKit mode is fixed at launch from this
-                // flag, so a mid-onboarding toggle can't start sync in this
-                // process. Only promise a next-launch change when the toggle
-                // actually differs from the value that configured this launch.
-                if let initialEnabled {
-                    Text(iCloudSyncEnabled != initialEnabled
-                         ? "This takes effect the next time you open Travel Log."
-                         : iCloudSyncEnabled
-                            ? "iCloud sync is on."
-                            : "You can turn this on later in Settings.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-            }
-        }
-        .onAppear {
-            if initialEnabled == nil {
-                initialEnabled = iCloudSyncEnabled
+                // The sync engine follows the switch in this process.
+                Text(iCloudSyncEnabled
+                     ? String(
+                        localized: "onboarding.icloud.status.on",
+                        defaultValue: "iCloud sync is on.",
+                        comment: "Onboarding iCloud step note under the toggle while sync is on; it starts right away.")
+                     : String(
+                        localized: "onboarding.icloud.status.off",
+                        defaultValue: "You can turn this on later in Settings.",
+                        comment: "Onboarding iCloud step note under the toggle while sync is off."))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
             }
         }
     }

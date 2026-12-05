@@ -12,7 +12,6 @@
 //
 
 import Foundation
-import SwiftData
 import Testing
 @testable import TravelLog
 
@@ -261,22 +260,5 @@ struct StayEvidenceTests {
         #expect(await classifier.sanityCheckClassifications() == 1)
         #expect(await classifier.stayCategoryForTesting(lone.id) == .transit)
         #expect(await classifier.sanityFixpointViolatedForTesting() == false)
-    }
-
-    @Test("a later-starting UUID twin does not bound its own photo stay")
-    func twinIsNotTheNextStay() async throws {
-        let container = try TestSupport.makeInMemoryContainer()
-        let context = ModelContext(container)
-        let lone = stay(context, observations: [utc(1, 10)], end: utc(1, 10, 10), latitude: 0,
-                        source: .photoImport, category: .destination)
-        let twin = stay(context, observations: [utc(1, 10, 20)], end: utc(1, 10, 30), latitude: 0,
-                        source: .photoImport, category: .destination)
-        twin.id = lone.id
-        try context.save()
-
-        let classifier = TripClassifier(modelContainer: container)
-        #expect(await classifier.sanityFixpointViolatedForTesting() == false)
-        #expect(await classifier.sanityCheckClassifications() == 0)
-        #expect(await classifier.stayCategoryForTesting(lone.id) == .destination)
     }
 }

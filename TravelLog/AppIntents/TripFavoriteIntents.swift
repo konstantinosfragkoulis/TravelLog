@@ -4,7 +4,7 @@
 //
 //  Favorite / unfavorite a trip from Siri, Shortcuts, or (later) Siri AI
 //  ("add that one to favorites"). Writes go through `PinnedTripsStorage`
-//  (iCloud KVS) — NOT the SwiftData store, so no `PipelineGate` routing
+//  (iCloud KVS) — NOT the store, so no `PipelineGate` routing
 //  is needed; the storage class is the same one the trip context menu
 //  and detail-view star use, so state stays consistent everywhere.
 //

@@ -6,12 +6,9 @@
 //
 
 import UIKit
-import SwiftData
 import BackgroundTasks
 import UserNotifications
-import WidgetKit
 import CoreLocation
-import CoreData
 import os.log
 
 extension AppDelegate {
@@ -177,7 +174,7 @@ extension AppDelegate {
         let passStartedAt = Date.now
         let result = await recomputeAllTripCountryCodes(
             modelContainer: modelContainer,
-            storeMayBeHydrating: storeMayStillBeHydrating(passStartedAt: passStartedAt))
+            storeMayBeHydrating: storeMayStillBeHydrating(modelContainer, passStartedAt: passStartedAt))
 
         // Gate on save success.
         guard result.saved else {
@@ -259,13 +256,17 @@ extension AppDelegate {
             storeMayBeHydrating: storeMayBeHydrating) ? .refresh : .owed
     }
 
-    /// Whether rows may still be arriving from CloudKit for a pass starting
-    /// at `passStartedAt`: the store syncs this launch and the one-shot latch
-    /// policy would not yet latch.
-    nonisolated static func storeMayStillBeHydrating(passStartedAt: Date) -> Bool {
-        guard storeSyncsWithCloudThisLaunch else { return false }
+    /// Whether rows may still be arriving from CloudKit into `container` for
+    /// a pass starting at `passStartedAt`: the store syncs (or its engine may
+    /// start), `container` is one it may fill (`containerMaySyncWithCloud`),
+    /// and the one-shot latch policy would not yet latch. Any other store,
+    /// such as a test's, never hydrates, whatever the switch says.
+    nonisolated static func storeMayStillBeHydrating(
+        _ container: ModelContainer, passStartedAt: Date
+    ) -> Bool {
+        guard storeMaySyncWithCloud, containerMaySyncWithCloud(container) else { return false }
         return !mayLatchOneShotBackfill(
-            processedRows: backfillRowCount(Trip.self), passStartedAt: passStartedAt)
+            processedRows: backfillRowCount(Trip.self, in: container), passStartedAt: passStartedAt)
     }
 
     // MARK: - Trip summary metro refresh (post-V10, May-2026)
@@ -319,7 +320,7 @@ extension AppDelegate {
         let passStartedAt = Date.now
         let result = await recomputeAllTripSummariesForMetroRefresh(
             modelContainer: modelContainer,
-            storeMayBeHydrating: storeMayStillBeHydrating(passStartedAt: passStartedAt))
+            storeMayBeHydrating: storeMayStillBeHydrating(modelContainer, passStartedAt: passStartedAt))
 
         // Gate on save success.
         guard result.saved else {

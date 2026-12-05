@@ -4,7 +4,6 @@
 //
 
 import Foundation
-import SwiftData
 import CoreLocation
 import os.log
 
@@ -125,7 +124,7 @@ extension TripDataImporter {
         // Refresh every healed parent, even with unchanged title inputs;
         // imports may keep a summary built without the home-place filter.
         // A parent owed a later pass (`TripTitleStore.mayDeriveSummary`) keeps it.
-        let hydrating = TripTitleStore.storeMayBeHydrating()
+        let hydrating = TripTitleStore.storeMayBeHydrating(context.container)
         for snapshot in titleSnapshots.values {
             let trip = snapshot.trip
             guard !trip.isDeleted,
@@ -232,14 +231,15 @@ extension TripDataImporter {
         return stay
     }
 
-    /// Restores the file's hex cells in this context: a cell id the store
-    /// holds is left alone; a cell the store holds under another id absorbs
-    /// the file's like the deduplicator does (earliest first entry, latest
-    /// last, the larger re-entry count, nil place names filled), so its id is
-    /// never rewritten; any other lands as stored. Throws on a failed lookup:
-    /// treating it as absence would insert a duplicate of a cell the store
-    /// holds. Returns how many cells landed or changed.
-    func restoreHexVisits(_ cells: [ExportHexVisitSnapshot]) throws -> Int {
+    /// Restores the file's hex cells in this context, keyed by H3 cell (the
+    /// store's natural key; legacy stores can carry one migration-default id
+    /// on several cells, so a file id names no single cell). A cell the store
+    /// holds absorbs the file's entries (`absorbHexVisit`) and
+    /// keeps its own id; any other lands once, its same-cell entries merged
+    /// into it, under its natural-key id (`BackupNaturalKey`). Throws on a
+    /// failed lookup: treating it as absence would write a second row for a
+    /// cell the store holds. Returns how many rows landed or changed.
+    func restoreHexVisits(_ cells: [ExportHexVisitSnapshot], ledger: inout RestoreLedger) throws -> Int {
         guard !cells.isEmpty else { return 0 }
         #if DEBUG
         hexVisitFetchCallCountForTesting += 1
@@ -249,29 +249,18 @@ extension TripDataImporter {
         }
         #endif
         let stored = try modelContext.fetch(FetchDescriptor<HexVisit>())
-        let storedIDs = Set(stored.map(\.id))
-        var byCell: [String: HexVisit] = [:]
-        for row in stored.sorted(by: { $0.id.uuidString < $1.id.uuidString })
-        where byCell[row.h3Index] == nil {
-            byCell[row.h3Index] = row
+        let plan = Self.hexVisitRestorePlan(cells, stored: TripDataExporter.makeHexVisitSnapshots(from: stored))
+        let storedByID = Dictionary(stored.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        for merged in plan.changedRows {
+            guard let row = storedByID[merged.id] else { continue }
+            row.firstVisited = merged.firstVisited
+            row.lastVisited = merged.lastVisited
+            row.visitCount = merged.visitCount
+            row.locality = merged.locality
+            row.country = merged.country
+            row.isoCountryCode = merged.isoCountryCode
         }
-        var restored = 0
-        var landedIDs = Set<UUID>()
-        for cell in cells where !storedIDs.contains(cell.id) && landedIDs.insert(cell.id).inserted {
-            if let row = byCell[cell.h3Index] {
-                var changed = false
-                if cell.firstVisited < row.firstVisited { row.firstVisited = cell.firstVisited; changed = true }
-                if cell.lastVisited > row.lastVisited { row.lastVisited = cell.lastVisited; changed = true }
-                if cell.visitCount > row.visitCount { row.visitCount = cell.visitCount; changed = true }
-                if row.locality == nil, let locality = cell.locality { row.locality = locality; changed = true }
-                if row.country == nil, let country = cell.country {
-                    row.country = country
-                    row.isoCountryCode = cell.isoCountryCode
-                    changed = true
-                }
-                if changed { restored += 1 }
-                continue
-            }
+        for cell in plan.newRows {
             let row = HexVisit(
                 h3Index: cell.h3Index, firstVisited: cell.firstVisited,
                 centerLatitude: cell.centerLatitude, centerLongitude: cell.centerLongitude)
@@ -282,38 +271,181 @@ extension TripDataImporter {
             row.country = cell.country
             row.isoCountryCode = cell.isoCountryCode
             modelContext.insert(row)
-            byCell[cell.h3Index] = row
-            restored += 1
         }
-        return restored
+        ledger.entries(.hexVisit, cells.count)
+        ledger.imported(.hexVisit, plan.imported)
+        ledger.merged(.hexVisit, plan.merged)
+        return plan.rowsWritten
     }
 
-    /// Inserts the file's Wrapped recaps, planned trips and photo-import
-    /// states whose ids the store lacks, as stored. A photo-import state
-    /// lands only into a store holding none: it is one row per library, and
-    /// the store's own row is this device's live import. Throws on a failed
-    /// identity read. Returns how many rows landed.
-    func restoreRecords(_ payload: ImportPayload) throws -> Int {
-        var inserted = 0
-        if !payload.yearWrapped.isEmpty {
-            var known = try fetchExistingIDs(FetchDescriptor<YearWrapped>(), id: \.id)
-            for record in payload.yearWrapped where known.insert(record.id).inserted {
-                let row = YearWrapped(year: record.year)
-                row.id = record.id
-                row.generatedAt = record.generatedAt
-                row.viewedAt = record.viewedAt
-                row.statsData = record.statsData
-                row.yearNarrative = record.yearNarrative
-                row.yearNarrativeSourceRaw = record.yearNarrativeSourceRaw
-                row.weatherCoverage = record.weatherCoverage
-                row.transitCoverage = record.transitCoverage
-                modelContext.insert(row)
-                inserted += 1
+    /// What a restore writes for the file's hex cells (`restoreHexVisits`);
+    /// the preview counts with the same plan.
+    nonisolated struct HexVisitRestorePlan: Sendable {
+        /// Cells the store lacks, one row each, under their natural-key id.
+        var newRows: [ExportHexVisitSnapshot] = []
+        /// Stored cells the file's entries change, under the stored id.
+        var changedRows: [ExportHexVisitSnapshot] = []
+        /// Entries that landed as a new row.
+        var imported = 0
+        /// Entries folded into a stored cell or into an earlier entry's row.
+        var merged = 0
+
+        var rowsWritten: Int { newRows.count + changedRows.count }
+    }
+
+    nonisolated static func hexVisitRestorePlan(
+        _ entries: [ExportHexVisitSnapshot], stored: [ExportHexVisitSnapshot]
+    ) -> HexVisitRestorePlan {
+        var storedByCell: [String: ExportHexVisitSnapshot] = [:]
+        for row in stored.sorted(by: { $0.id.uuidString < $1.id.uuidString })
+        where storedByCell[row.h3Index] == nil {
+            storedByCell[row.h3Index] = row
+        }
+        var plan = HexVisitRestorePlan()
+        let byCell = Dictionary(grouping: entries, by: \.h3Index)
+        for h3 in byCell.keys.sorted() {
+            // The deduplicator's donor order (by id), then the entry's own
+            // fields, so entries sharing a legacy id still order the same on
+            // every run: the nil-fill fields take the first donor's value.
+            let group = byCell[h3]!.sorted {
+                ($0.id.uuidString, $0.firstVisited, $0.lastVisited, $0.visitCount)
+                    < ($1.id.uuidString, $1.firstVisited, $1.lastVisited, $1.visitCount)
+            }
+            if let row = storedByCell[h3] {
+                var merged = row
+                for entry in group { absorbHexVisit(entry, into: &merged) }
+                plan.merged += group.count
+                if merged != row { plan.changedRows.append(merged) }
+            } else {
+                var merged = group[0]
+                merged.id = BackupNaturalKey.id(entity: .hexVisit, key: h3)
+                for entry in group.dropFirst() { absorbHexVisit(entry, into: &merged) }
+                plan.imported += 1
+                plan.merged += group.count - 1
+                plan.newRows.append(merged)
             }
         }
+        return plan
+    }
+
+    /// Merges a donor into a survivor of the same cell: earliest
+    /// first entry, latest last, the larger re-entry count (idempotent), a
+    /// missing locality filled, and the (country, ISO code) pair kept
+    /// consistent: an empty pair takes the donor's, a half pair is completed
+    /// only from a donor that agrees.
+    nonisolated static func absorbHexVisit(
+        _ donor: ExportHexVisitSnapshot, into survivor: inout ExportHexVisitSnapshot
+    ) {
+        survivor.firstVisited = min(survivor.firstVisited, donor.firstVisited)
+        survivor.lastVisited = max(survivor.lastVisited, donor.lastVisited)
+        survivor.visitCount = max(survivor.visitCount, donor.visitCount)
+        if survivor.locality == nil { survivor.locality = donor.locality }
+        if survivor.country == nil, survivor.isoCountryCode == nil {
+            survivor.country = donor.country
+            survivor.isoCountryCode = donor.isoCountryCode
+        } else if survivor.isoCountryCode == nil,
+                  donor.country == nil || donor.country == survivor.country {
+            survivor.isoCountryCode = donor.isoCountryCode
+        } else if survivor.country == nil,
+                  donor.isoCountryCode == nil || donor.isoCountryCode == survivor.isoCountryCode {
+            survivor.country = donor.country
+        }
+    }
+
+    /// What a restore writes for the file's Wrapped recaps: one row per year
+    /// (the store's natural key). The file carries every generation; as
+    /// `SyncMerge.yearWrapped` merges two copies, the newest generation's content
+    /// set (narrative and its source, stats, both coverages, generatedAt)
+    /// moves as a whole and the earliest `viewedAt` is kept. A year the store
+    /// holds keeps its row and id; any other lands under its natural-key id.
+    nonisolated struct YearWrappedRestorePlan: Sendable {
+        var newRows: [ExportYearWrappedSnapshot] = []
+        var changedRows: [ExportYearWrappedSnapshot] = []
+        var imported = 0
+        var merged = 0
+
+        var rowsWritten: Int { newRows.count + changedRows.count }
+    }
+
+    nonisolated static func yearWrappedRestorePlan(
+        _ entries: [ExportYearWrappedSnapshot], stored: [ExportYearWrappedSnapshot]
+    ) -> YearWrappedRestorePlan {
+        // Newest generation first: generatedAt, then the id
+        // (`YearWrapped.presented`'s order).
+        func isNewer(_ a: ExportYearWrappedSnapshot, _ b: ExportYearWrappedSnapshot) -> Bool {
+            if a.generatedAt != b.generatedAt { return a.generatedAt > b.generatedAt }
+            return a.id.uuidString > b.id.uuidString
+        }
+        var storedByYear: [Int: ExportYearWrappedSnapshot] = [:]
+        for row in stored.sorted(by: { $0.id.uuidString > $1.id.uuidString })
+        where storedByYear[row.year] == nil {
+            storedByYear[row.year] = row
+        }
+        var plan = YearWrappedRestorePlan()
+        let byYear = Dictionary(grouping: entries, by: \.year)
+        for year in byYear.keys.sorted() {
+            let group = byYear[year]!
+            let storedRow = storedByYear[year]
+            let candidates = group + (storedRow.map { [$0] } ?? [])
+            let donor = candidates.max { isNewer($1, $0) }!
+            var row = storedRow ?? donor
+            if storedRow == nil { row.id = BackupNaturalKey.id(entity: .yearWrapped, key: String(year)) }
+            row.generatedAt = donor.generatedAt
+            row.statsData = donor.statsData
+            row.yearNarrative = donor.yearNarrative
+            row.yearNarrativeSourceRaw = donor.yearNarrativeSourceRaw
+            row.weatherCoverage = donor.weatherCoverage
+            row.transitCoverage = donor.transitCoverage
+            row.viewedAt = candidates.compactMap(\.viewedAt).min()
+            if let storedRow {
+                plan.merged += group.count
+                if row != storedRow { plan.changedRows.append(row) }
+            } else {
+                plan.imported += 1
+                plan.merged += group.count - 1
+                plan.newRows.append(row)
+            }
+        }
+        return plan
+    }
+
+    /// Inserts the file's Wrapped recaps (one per year, `yearWrappedRestorePlan`),
+    /// planned trips and photo-import states whose ids the store lacks, as
+    /// stored. A photo-import state lands only into a store holding none: it
+    /// is one row per library, and the store's own row is this device's live
+    /// import. Throws on a failed identity read. Returns how many rows landed
+    /// or changed.
+    func restoreRecords(_ payload: ImportPayload, ledger: inout RestoreLedger) throws -> Int {
+        var inserted = 0
+        if !payload.yearWrapped.isEmpty {
+            let stored: [YearWrapped] = try fetchIdentityRows(FetchDescriptor<YearWrapped>())
+            let plan = Self.yearWrappedRestorePlan(
+                payload.yearWrapped, stored: TripDataExporter.makeYearWrappedSnapshots(from: stored))
+            let storedByID = Dictionary(stored.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+            for record in plan.changedRows {
+                guard let row = storedByID[record.id] else { continue }
+                Self.applyWrappedContent(record, to: row)
+            }
+            for record in plan.newRows {
+                let row = YearWrapped(year: record.year)
+                row.id = record.id
+                Self.applyWrappedContent(record, to: row)
+                modelContext.insert(row)
+            }
+            inserted += plan.rowsWritten
+            ledger.entries(.yearWrapped, payload.yearWrapped.count)
+            ledger.imported(.yearWrapped, plan.imported)
+            ledger.merged(.yearWrapped, plan.merged)
+        }
         if !payload.plannedTrips.isEmpty {
-            var known = try fetchExistingIDs(FetchDescriptor<PlannedTrip>(), id: \.id)
-            for record in payload.plannedTrips where known.insert(record.id).inserted {
+            let storedIDs = try fetchExistingIDs(FetchDescriptor<PlannedTrip>(), id: \.id)
+            var known = storedIDs
+            ledger.entries(.plannedTrip, payload.plannedTrips.count)
+            for record in payload.plannedTrips {
+                guard known.insert(record.id).inserted else {
+                    ledger.skipped(.plannedTrip, storedIDs.contains(record.id) ? .alreadyStored : .duplicateInFile)
+                    continue
+                }
                 let row = PlannedTrip(
                     eventExternalIdentifier: record.eventExternalIdentifier,
                     eventLocalIdentifier: record.eventLocalIdentifier,
@@ -336,13 +468,19 @@ extension TripDataImporter {
                 row.lastSeenAt = record.lastSeenAt
                 modelContext.insert(row)
                 inserted += 1
+                ledger.imported(.plannedTrip)
             }
         }
         if !payload.photoImportStates.isEmpty {
             let held = try fetchExistingIDs(FetchDescriptor<PhotoImportState>(), id: \.id)
+            ledger.entries(.photoImportState, payload.photoImportStates.count)
             if held.isEmpty {
                 var known = Set<UUID>()
-                for record in payload.photoImportStates where known.insert(record.id).inserted {
+                for record in payload.photoImportStates {
+                    guard known.insert(record.id).inserted else {
+                        ledger.skipped(.photoImportState, .duplicateInFile)
+                        continue
+                    }
                     let row = PhotoImportState(originDeviceID: record.originDeviceID)
                     row.id = record.id
                     row.startedAt = record.startedAt
@@ -358,10 +496,25 @@ extension TripDataImporter {
                     row.cancelRequested = record.cancelRequested
                     modelContext.insert(row)
                     inserted += 1
+                    ledger.imported(.photoImportState)
                 }
+            } else {
+                ledger.skipped(.photoImportState, .storeHoldsImportState, payload.photoImportStates.count)
             }
         }
         return inserted
+    }
+
+    /// The generation-time content set, the view stamp and the year.
+    private static func applyWrappedContent(_ record: ExportYearWrappedSnapshot, to row: YearWrapped) {
+        row.year = record.year
+        row.generatedAt = record.generatedAt
+        row.viewedAt = record.viewedAt
+        row.statsData = record.statsData
+        row.yearNarrative = record.yearNarrative
+        row.yearNarrativeSourceRaw = record.yearNarrativeSourceRaw
+        row.weatherCoverage = record.weatherCoverage
+        row.transitCoverage = record.transitCoverage
     }
 
     /// Inserts the file's pings the store lacks, as stored, one chunk per
@@ -369,10 +522,19 @@ extension TripDataImporter {
     /// id already stored (or earlier in its chunk) is skipped; a later chunk
     /// sees an earlier one's saved rows. Pings link to nothing, so a chunk
     /// commits on its own; a re-import fills what a failed run left.
-    func restorePings(_ section: BackupPingSection) -> (inserted: Int, failed: Bool) {
+    /// A skipped id found in the store counts as a file duplicate when the
+    /// store held no ping before this pass (only an earlier chunk can have
+    /// written it), else as already stored.
+    func restorePings(
+        _ section: BackupPingSection, ledger: inout RestoreLedger
+    ) -> (inserted: Int, failed: Bool) {
         var inserted = 0
+        var tally = RestoreLedger()
         do {
-            try section.forEachChunk { pings, _ in
+            let storeHeldPings = try ModelContext(modelContainer).fetchCount(FetchDescriptor<LocationPing>()) > 0
+            try section.forEachChunk { pings, malformed in
+                tally.entries(.locationPing, pings.count + malformed)
+                tally.skipped(.locationPing, .malformed, malformed)
                 try autoreleasepool {
                     let context = ModelContext(modelContainer)
                     context.autosaveEnabled = false
@@ -380,9 +542,17 @@ extension TripDataImporter {
                     var descriptor = FetchDescriptor<LocationPing>(
                         predicate: #Predicate { ids.contains($0.id) })
                     descriptor.propertiesToFetch = [\.id]
-                    var known = Set(try context.fetch(descriptor).map(\.id))
+                    let storedIDs = Set(try context.fetch(descriptor).map(\.id))
+                    var known = storedIDs
                     var chunkInserted = 0
-                    for ping in pings where known.insert(ping.id).inserted {
+                    var chunkSkips: [RestoreSkipReason: Int] = [:]
+                    for ping in pings {
+                        guard known.insert(ping.id).inserted else {
+                            let reason: RestoreSkipReason = storedIDs.contains(ping.id) && storeHeldPings
+                                ? .alreadyStored : .duplicateInFile
+                            chunkSkips[reason, default: 0] += 1
+                            continue
+                        }
                         let row = LocationPing(
                             timestamp: ping.timestamp,
                             latitude: ping.latitude, longitude: ping.longitude,
@@ -402,6 +572,7 @@ extension TripDataImporter {
                         context.insert(row)
                         chunkInserted += 1
                     }
+                    for (reason, count) in chunkSkips { tally.skipped(.locationPing, reason, count) }
                     guard chunkInserted > 0 else { return }
                     #if DEBUG
                     pingChunkSaveCountForTesting += 1
@@ -413,12 +584,14 @@ extension TripDataImporter {
                     #endif
                     try context.save()
                     inserted += chunkInserted
+                    tally.imported(.locationPing, chunkInserted)
                 }
             }
         } catch {
             logger.error("JSON import ping chunk failed: \(error.localizedDescription)")
             return (inserted, true)
         }
+        ledger[.locationPing] = tally[.locationPing]
         return (inserted, false)
     }
 }

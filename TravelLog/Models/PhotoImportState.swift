@@ -4,7 +4,6 @@
 //
 
 import Foundation
-import SwiftData
 
 /// Singleton-style state record tracking the user's photo-library import.
 ///
@@ -12,75 +11,69 @@ import SwiftData
 /// Incomplete timestamp cohorts replay after interruption; their processed
 /// count is committed only when the whole cohort has been examined.
 ///
-/// One row at steady state. CloudKit-synced
-/// so a second device sees "import in progress on another device" and can
-/// disable its own Start button. The "singleton across devices" guarantee
-/// is enforced by `PhotoImportStateDeduplicator`, which keeps the smallest
-/// immutable `id.uuidString` and deletes the rest.
+/// One row at steady state. Synced so a second device sees "import in
+/// progress on another device" and can disable its own Start button. It
+/// syncs as a singleton record: every device's row is that one record, and
+/// `SyncMerge.photoImportState` keeps one whole session of two copies.
 ///
 /// Added in V8.
-@Model
-final class PhotoImportState {
+final class PhotoImportState: PersistentModel {
 
-    var id: UUID = UUID()
+    @Field var id: UUID = UUID()
 
     /// Writer generation: refreshed for each start or resume invocation.
-    var startedAt: Date = Date.now
+    @Field var startedAt: Date = Date.now
 
     /// When it finished cleanly. Nil while running, paused, or after a crash.
-    var completedAt: Date?
+    @Field var completedAt: Date? = nil
 
     /// Backs `ImportStatus`. Stored as `String` for the same reasons as
     /// `LocationPing.sourceRaw` (see DataSource.swift).
-    var statusRaw: String = ImportStatus.idle.rawValue
+    @Field var statusRaw: String = ImportStatus.idle.rawValue
 
     /// Best-effort estimate of the total `PHAsset` count at start. Used by
     /// the BG task's `NSProgress.totalUnitCount` and the Live-Activity-less
     /// system progress UI. May drift if the library changes during the scan.
-    var totalAssetCount: Int = 0
+    @Field var totalAssetCount: Int = 0
 
     /// Assets in fully examined timestamp cohorts, including rejected and
     /// deduped assets. Progress can pause while a large cohort is incomplete.
     /// Legacy checkpoints retain their historical, approximate counts.
-    var processedAssetCount: Int = 0
+    @Field var processedAssetCount: Int = 0
 
     /// Committed new pings, including those in an unfinished date cohort.
     /// This can exceed processedAssetCount until that cohort completes.
-    var acceptedPingCount: Int = 0
+    @Field var acceptedPingCount: Int = 0
 
     /// Latest fully examined creation-date cohort when the identifier is nil.
     /// A nonnil identifier marks a legacy partial cohort to replay inclusively.
-    var watermarkCreationDate: Date?
+    @Field var watermarkCreationDate: Date? = nil
 
     /// Legacy boundary identifier. Cleared after its entire date cohort has
     /// replayed; new checkpoints leave this nil. That replay preserves the
     /// historical processed count because the previously counted subset is
     /// unknowable. No identifier ordering or encoded cursor is persisted.
-    var watermarkLocalIdentifier: String?
+    @Field var watermarkLocalIdentifier: String? = nil
 
     /// Last human-readable error message. Nil on success. Surfaced in the
     /// launch banner and the Settings row.
-    var lastError: String?
+    @Field var lastError: String? = nil
 
-    /// Bumped on every checkpoint. Used exclusively by **this app's** UI
-    /// heuristics and tiebreaks — NOT by CloudKit itself.
+    /// Bumped on every checkpoint.
     ///   - `RootView` shows the recovery banner when a `.running` row's
     ///     `lastUpdated > 60s` ago (heuristic that the BG task died).
     ///   - `SettingsView` shows "Import in progress on another device" only
     ///     when another device's row was updated within the last 90 seconds.
-    ///   - `PhotoImportStateDeduplicator` keeps the row with the smallest
-    ///     `id.uuidString` (immutable key), preserving its `startedAt` writer
-    ///     generation in every lifecycle state.
-    ///     `lastUpdated` is not part of the deduplicator's tiebreak, and
-    ///     `PhotoImportService.fetchState()` selects by the same key.
-    /// `NSPersistentCloudKitContainer` does last-writer-wins per its own
-    /// internal record-modification metadata; the app's `lastUpdated`
-    /// field plays no part in CloudKit-side merge resolution.
-    var lastUpdated: Date = Date.now
+    ///   - `SyncMerge.photoImportState` keeps the copy with the newer
+    ///     `startedAt` writer generation and, within one generation, the
+    ///     newer `lastUpdated`.
+    ///   - `PhotoImportService.fetchState()` takes the smallest
+    ///     `id.uuidString` if a store ever holds more than one row.
+    @Field var lastUpdated: Date = Date.now
 
     /// Set by the cancel button. Observed by the import loop at every batch
     /// boundary; the loop checkpoints and exits cleanly on `true`.
-    var cancelRequested: Bool = false
+    @Field var cancelRequested: Bool = false
 
     /// Identifier of the device that wrote this row. Used by other devices'
     /// Settings UI to display "Import in progress on another device" when
@@ -88,7 +81,7 @@ final class PhotoImportState {
     /// restart transfer ownership to the resuming device once the previous
     /// owner's row has stopped updating for 90 s. Best-effort —
     /// `UIDevice.identifierForVendor` can rotate when the user reinstalls.
-    var originDeviceID: String = ""
+    @Field var originDeviceID: String = ""
 
     init(originDeviceID: String) {
         self.id = UUID()
@@ -109,6 +102,30 @@ final class PhotoImportState {
         get { ImportStatus(rawValue: statusRaw) ?? .idle }
         set { statusRaw = newValue.rawValue }
     }
+
+    // MARK: - Store
+
+    private(set) var persistentBackingData = ModelBacking()
+
+    init(backing: ModelBacking) { persistentBackingData = backing }
+
+    static let table = ModelTable<PhotoImportState>(
+        entity: "PhotoImportState", table: "photo_import_state",
+        columns: [
+            .field("id", \.id, get: { $0._id.stored }, set: { $0._id.stored = $1 }),
+            .field("started_at", \.startedAt, get: { $0._startedAt.stored }, set: { $0._startedAt.stored = $1 }),
+            .field("completed_at", \.completedAt, get: { $0._completedAt.stored }, set: { $0._completedAt.stored = $1 }),
+            .field("status_raw", \.statusRaw, get: { $0._statusRaw.stored }, set: { $0._statusRaw.stored = $1 }),
+            .field("total_asset_count", \.totalAssetCount, get: { $0._totalAssetCount.stored }, set: { $0._totalAssetCount.stored = $1 }),
+            .field("processed_asset_count", \.processedAssetCount, get: { $0._processedAssetCount.stored }, set: { $0._processedAssetCount.stored = $1 }),
+            .field("accepted_ping_count", \.acceptedPingCount, get: { $0._acceptedPingCount.stored }, set: { $0._acceptedPingCount.stored = $1 }),
+            .field("watermark_creation_date", \.watermarkCreationDate, get: { $0._watermarkCreationDate.stored }, set: { $0._watermarkCreationDate.stored = $1 }),
+            .field("watermark_local_identifier", \.watermarkLocalIdentifier, get: { $0._watermarkLocalIdentifier.stored }, set: { $0._watermarkLocalIdentifier.stored = $1 }),
+            .field("last_error", \.lastError, get: { $0._lastError.stored }, set: { $0._lastError.stored = $1 }),
+            .field("last_updated", \.lastUpdated, get: { $0._lastUpdated.stored }, set: { $0._lastUpdated.stored = $1 }),
+            .field("cancel_requested", \.cancelRequested, get: { $0._cancelRequested.stored }, set: { $0._cancelRequested.stored = $1 }),
+            .field("origin_device_id", \.originDeviceID, get: { $0._originDeviceID.stored }, set: { $0._originDeviceID.stored = $1 }),
+        ])
 }
 
 // MARK: - ImportStatus

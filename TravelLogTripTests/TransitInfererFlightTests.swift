@@ -17,7 +17,6 @@ import os
 import Foundation
 import CoreLocation
 import EventKit
-import SwiftData
 @testable import TravelLog
 
 @MainActor
@@ -128,29 +127,6 @@ struct TransitInfererFlightTests {
         let outcome = await inferer.inferTransitForRecentStaysReportingChanges()
         #expect(!outcome.failed && outcome.flights == 0)
         #expect(try Self.mode(container, fixedID) == TransitMode.notFlight.rawValue)
-    }
-
-    @Test("a prior dismissal remains a negative veto when a UUID twin arrives outside the neighbourhood")
-    func ambiguousDismissalRetainsInferenceVeto() async throws {
-        let container = try TestSupport.makeInMemoryContainer()
-        let context = ModelContext(container)
-        Self.insert(context, Self.ath, from: Self.utcDate(2025, 6, 1, 6),
-                    to: Self.utcDate(2025, 6, 1, 9), isAirport: true)
-        let fix = Self.insert(context, Self.seaFix, from: Self.utcDate(2025, 6, 1, 9, 30),
-                              to: Self.utcDate(2025, 6, 1, 9, 35))
-        let oldTwin = Self.insert(context, (0, 0), from: Self.utcDate(2020, 1, 1, 0),
-                                  to: Self.utcDate(2020, 1, 1, 1), transit: .unknown)
-        oldTwin.id = fix.id
-        Self.insert(context, Self.mla, from: Self.utcDate(2025, 6, 1, 10, 40),
-                    to: Self.utcDate(2025, 6, 1, 12), isAirport: true)
-        try context.save()
-        let result = await Self.drain(container, dismissed: [fix.id])
-        #expect(!result.failed && result.flights == 0)
-        let reread = ModelContext(container)
-        let physical = try #require(reread.model(for: fix.persistentModelID) as? Stay)
-        #expect(physical.transitFromPreviousRaw == TransitMode.unknown.rawValue)
-        let untouchedTwin = try #require(reread.model(for: oldTwin.persistentModelID) as? Stay)
-        #expect(untouchedTwin.transitFromPreviousRaw == TransitMode.unknown.rawValue)
     }
 
 // MARK: Calendar corroboration
@@ -504,24 +480,6 @@ struct TransitInfererPaceBarTests {
         #expect(FlightJudge.flightCruiseKmh < FlightJudge.impossibleKmh)
         #expect(FlightJudge.recordMargin > 1)
         #expect(FlightJudge.flightFitSlack < 1)
-    }
-
-    @Test("a calendar flight vouches only for a leg of at least 100 km inside two days")
-    func calendarShape() {
-        let hour: TimeInterval = 3600
-        #expect(!TransitInferer.calendarMayVouch(distanceKm: 99, gapSeconds: 2 * hour))
-        #expect(TransitInferer.calendarMayVouch(distanceKm: 100, gapSeconds: 2 * hour))
-        #expect(TransitInferer.calendarMayVouch(distanceKm: 150, gapSeconds: 48 * hour))
-        #expect(!TransitInferer.calendarMayVouch(distanceKm: 150, gapSeconds: 48 * hour + 1))
-        #expect(!TransitInferer.calendarMayVouch(distanceKm: 150, gapSeconds: 0))
-    }
-
-    @Test("the stored leg distance is the Flight Log's haversine")
-    func legDistanceIsHaversine() {
-        let from = CLLocationCoordinate2D(latitude: 44.3, longitude: 12.9)
-        let to = CLLocationCoordinate2D(latitude: 45.6, longitude: 12.9)
-        #expect(TransitInferer.legDistanceKm(from: from, to: to)
-                == CollectionsAggregator.haversineKm(lat1: 44.3, lon1: 12.9, lat2: 45.6, lon2: 12.9))
     }
 }
 

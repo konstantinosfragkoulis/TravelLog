@@ -10,7 +10,6 @@
 //
 
 import Foundation
-import SwiftData
 import Testing
 @testable import TravelLog
 
@@ -53,36 +52,6 @@ struct HomeAreaOverrideDeduplicatorTests {
         let remaining = try ctx.fetch(FetchDescriptor<HomeAreaOverride>())
         #expect(remaining.count == 1)
         #expect(remaining.first?.id == expectedSurvivor)
-    }
-
-    @Test("identical (id, createdAt) twins are NEVER deleted — no strict survivor order exists")
-    func identicalTwinsSurvive() async throws {
-        // Two devices importing the same v6 backup mint rows with the SAME
-        // id and the SAME createdAt. The sort key is then fully degenerate,
-        // and the fetch order differs per device — each deleting "the
-        // other" destroyed the correction on BOTH after sync. Identical twins are harmless: same geometry, same
-        // membership.
-        let container = try TestSupport.makeInMemoryContainer()
-        let ctx = ModelContext(container)
-        let home = UUID()
-        let sharedID = UUID()
-        let t0 = Date(timeIntervalSince1970: 1_700_000_000)
-        let a = makeOverride(in: ctx, homeID: home, createdAt: t0)
-        a.id = sharedID
-        let b = makeOverride(in: ctx, homeID: home, createdAt: t0)
-        b.id = sharedID
-        try ctx.save()
-
-        await HomeAreaOverrideDeduplicator.deduplicateAll(modelContainer: container)
-        #expect(try ctx.fetch(FetchDescriptor<HomeAreaOverride>()).count == 2,
-                "convergence safety beats tidiness")
-
-        // A distinguishable third row still collapses into the group.
-        _ = makeOverride(in: ctx, homeID: home, createdAt: t0.addingTimeInterval(60))
-        try ctx.save()
-        await HomeAreaOverrideDeduplicator.deduplicateAll(modelContainer: container)
-        #expect(try ctx.fetch(FetchDescriptor<HomeAreaOverride>()).count == 2,
-                "the strictly-newer row is a real duplicate and dies; the twins stay")
     }
 
     @Test("coordinate noise below ~11 m folds into one row; a different spot does not")

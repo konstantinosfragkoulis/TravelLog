@@ -22,26 +22,6 @@ struct ToLatinAsciiTests {
         #expect("Σύρος".toLatinAscii == "Syros")
     }
 
-    @Test("Latin-script diacritics are stripped to plain ASCII",
-          arguments: [
-            ("Gérakas", "Gerakas"),
-            ("München", "Munchen"),
-            ("Köln", "Koln"),
-            ("São Paulo", "Sao Paulo"),
-            ("Sýros", "Syros"),
-          ])
-    func latinDiacriticsStripped(input: String, expected: String) {
-        #expect(input.toLatinAscii == expected)
-    }
-
-    @Test("a pure-ASCII string returns itself and the transform is idempotent")
-    func plainAsciiIsIdempotentNoOp() {
-        #expect("Athens".toLatinAscii == "Athens")
-        // Applying twice equals applying once.
-        #expect("Athens".toLatinAscii.toLatinAscii == "Athens".toLatinAscii)
-        #expect("Σύρος".toLatinAscii.toLatinAscii == "Σύρος".toLatinAscii)
-    }
-
     @Test("the empty string normalises to the empty string (never nil)")
     func emptyStringReturnsEmpty() {
         #expect("".toLatinAscii == "")

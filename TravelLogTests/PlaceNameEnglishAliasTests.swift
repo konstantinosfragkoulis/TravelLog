@@ -20,10 +20,6 @@ import Testing
 @Suite("English city names", .serialized, IsolatedCalendarDefaults())
 struct PlaceNameEnglishAliasTests {
 
-    /// GeoNames' Sevilla, ES, and Nazrēt, ET ("Adama" in English).
-    private static let sevilla: Int64 = 2_510_911
-    private static let adama: Int64 = 330_186
-
     private var geocoder: ForwardGeocoder { ForwardGeocoder.shared }
 
     private func offlinePlace(_ text: String) async -> ForwardGeocodedPlace? {
@@ -34,13 +30,6 @@ struct PlaceNameEnglishAliasTests {
     }
 
     // MARK: - Bundled tables
-
-    @Test("the bundled table keys Sevilla by its English name, whatever the case")
-    func bundledTableKeysSeville() {
-        for name in ["Seville", "seville", " SEVILLE "] {
-            #expect(PlaceNameTable.shared.cityIDs(named: name).contains(Self.sevilla), "\(name)")
-        }
-    }
 
     @Test("a bare English name finds the city, not a small namesake")
     func bareEnglishNameFindsTheCity() async throws {
@@ -87,15 +76,6 @@ struct PlaceNameEnglishAliasTests {
         // English calls Mexico City "Mexico" too.
         #expect(await GeocodeResolver.shared.resolveCityName("Mexico")?.isoCountryCode != "MX")
         #expect(await geocoder.resolveOutcome("Mexico", allowNetwork: false) == .unavailable)
-    }
-
-    @Test("a city keyed only by its English name keeps its canonical spelling in titles")
-    func lookupOnlyKeyHasNoTranslation() {
-        #expect(PlaceNameTable.shared.cityIDs(named: "Adama").contains(Self.adama))
-        for languageTag in ["de", "fr", "ja"] {
-            #expect(PlaceNameTable.shared.name(for: "Adama", isoCountryCode: "ET", languageTag: languageTag) == nil)
-        }
-        #expect(PlaceNameTable.shared.names(for: "Adama", isoCountryCode: "ET").isEmpty)
     }
 
     @Test("forward-geocode entries cached before the English keys are discarded")

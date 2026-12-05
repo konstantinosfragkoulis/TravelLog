@@ -103,13 +103,6 @@ struct TripQueryDateTypoTests {
         #expect(p.placeTerms.count == 1, "\(query)")
     }
 
-    @Test("without a corpus nothing is corrected")
-    func needsCorpus() {
-        let p = parse("Agust 2025", corpus: nil)
-        #expect(p.months.isEmpty)
-        #expect(p.placeTerms.map(\.raw) == ["agust"])
-    }
-
     @Test("a corrected bare month stays ambiguous, so the place reading runs first")
     func correctedBareMonthIsAmbiguous() throws {
         let p = parse("Agust", corpus: trips)

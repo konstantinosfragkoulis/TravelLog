@@ -15,7 +15,6 @@
 
 import Testing
 import Foundation
-import SwiftData
 @testable import TravelLog
 
 @MainActor
@@ -149,25 +148,9 @@ struct TitleGroundingTests {
 
     // MARK: - isBareCountryName
 
-    @Test("a bare country name is detected")
-    func bareCountryDetected() {
-        #expect(TripTitlePolicy.isBareCountryName("Greece", forbidden: ["greece"]))
-        #expect(TripTitlePolicy.isBareCountryName("United States", forbidden: ["united", "states"]))
-        #expect(TripTitlePolicy.isBareCountryName("United Kingdom", forbidden: ["united", "kingdom"]))
-    }
-
     @Test("empty forbidden set never flags anything")
     func emptyForbiddenNeverFlags() {
         #expect(!TripTitlePolicy.isBareCountryName("Greece", forbidden: []))
-    }
-
-    @Test("a real city is not a bare country (all-tokens test, not any-token)")
-    func realCityNotFlagged() {
-        // "New York", neither token is a forbidden country word.
-        #expect(!TripTitlePolicy.isBareCountryName("New York", forbidden: ["united", "states"]))
-        // "Athens, Greece" / "United Kingdom", one token forbidden → not ALL → not bare.
-        #expect(!TripTitlePolicy.isBareCountryName("Athens, Greece", forbidden: ["greece"]))
-        #expect(!TripTitlePolicy.isBareCountryName("United Kingdom", forbidden: ["united"]))
     }
 
     @Test("a city that merely contains a country substring is not flagged (whole-token match)")

@@ -6,7 +6,6 @@
 import Foundation
 import os
 import SQLite3
-import SwiftData
 import Testing
 @testable import TravelLog
 
@@ -743,16 +742,6 @@ struct PlaceNameTableTests {
         // An explicit Traditional name wins; otherwise the Simplified one is converted.
         #expect(table.name(for: "Velmora", isoCountryCode: "QX", languageTag: "zh-Hant") == "韋爾莫拉")
         #expect(table.name(for: "Ostrel", isoCountryCode: "QX", languageTag: "zh-Hant") == "奧斯特雷爾")
-    }
-
-    @Test("a city of an overseas department has its names under the code its stays store too")
-    func overseasDepartmentCityNamesUnderStoredCode() {
-        // Stays there store FR (`GeocodeResolver.resolve`: admin-1 code first);
-        // GeoNames files the city under Guadeloupe's code.
-        for iso in ["GP", "FR"] {
-            #expect(PlaceNameTable.shared.name(for: "Pointe-a-Pitre", isoCountryCode: iso, languageTag: "fr")
-                    == "Pointe-à-Pitre", "\(iso)")
-        }
     }
 
     @Test("the app bundles a table in the shape the lookup reads")

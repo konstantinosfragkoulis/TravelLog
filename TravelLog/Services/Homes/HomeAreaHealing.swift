@@ -16,8 +16,6 @@
 //
 
 import Foundation
-import SwiftData
-import WidgetKit
 
 @MainActor
 enum HomeAreaHealing {
@@ -64,7 +62,6 @@ enum HomeAreaHealing {
         var coverage: @MainActor @Sendable () async throws
             -> [TripClassifier.CoverageDisc]
         var bumpChanges: @MainActor @Sendable () -> Void
-        var reloadWidgets: @MainActor @Sendable () -> Void
 
         static var live: Stages {
             Stages(
@@ -103,8 +100,7 @@ enum HomeAreaHealing {
                 },
                 bumpChanges: {
                     StoreChangeTracker.shared.bump([.stay, .trip])
-                },
-                reloadWidgets: { WidgetCenter.shared.reloadAllTimelines() }
+                }
             )
         }
     }
@@ -206,9 +202,6 @@ enum HomeAreaHealing {
             }
         }
         stages.bumpChanges()
-        if outcome.moved > 0 {
-            stages.reloadWidgets()
-        }
         return maintained
     }
 
@@ -270,7 +263,6 @@ enum HomeAreaHealing {
         }
         if !outcome.restored.isEmpty {
             StoreChangeTracker.shared.bump([.stay, .trip, .hiddenPhoto, .pinnedPhoto])
-            WidgetCenter.shared.reloadAllTimelines()
         }
     }
 
@@ -297,7 +289,6 @@ enum HomeAreaHealing {
             removedTemporaryHomeIDs: removedTemporaryHomeIDs, pin: { pins.pin($0) })
         guard outcome == .kept else { return outcome }
         StoreChangeTracker.shared.bump([.temporaryHome, .stay, .trip, .hiddenPhoto, .pinnedPhoto])
-        WidgetCenter.shared.reloadAllTimelines()
         // Outside the gate: a split that ran since may have archived the kept
         // trip again under its id, and only the spent record goes.
         try? DissolvedTripQueue.removeKeptRecord(id: record.id, in: queueDirectory)

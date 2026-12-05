@@ -6,12 +6,9 @@
 //
 
 import UIKit
-import SwiftData
 import BackgroundTasks
 import UserNotifications
-import WidgetKit
 import CoreLocation
-import CoreData
 import os.log
 
 extension AppDelegate {
@@ -195,6 +192,19 @@ extension AppDelegate {
             // Do not wrap this call in a gate: the non-reentrant inner unit would deadlock.
             try Task.checkCancellation()
             await calendarEnricher.scanUpcomingTripsUngated()
+            // iCloud: fetch, then send what this run changed. The engine also
+            // schedules its own syncs; this uses the refresh's window. False
+            // (sync off or a failed step) is not a pipeline failure.
+            try Task.checkCancellation()
+            _ = await CloudSyncController.shared.performBackgroundSync()
+            if storeSyncsWithCloud {
+                // Hold the window through the post-import pass a fetch
+                // scheduled, whether or not the send then failed (this joins
+                // or replaces it; it skips cheaply when no remote row landed).
+                await remotePushCoalescer.schedule(authoritative: true) {
+                    await runPostCloudImportMaintenance()
+                }
+            }
             // The geocode bite rolled back after a failed read or save. Later stages still ran,
             // but the run must not report success.
             if geocodeBiteFailed { throw BackgroundGeocodeBiteFailure() }
@@ -250,8 +260,8 @@ extension AppDelegate {
             if let success = completion.claim(ranToEnd: ranToEnd) {
                 task.setTaskCompleted(success: success)
             }
-
-            WidgetCenter.shared.reloadAllTimelines()
+            // No widget reload: every pipeline write is a gate unit whose
+            // change publish has the snapshot writer reload what changed.
         }
     }
 

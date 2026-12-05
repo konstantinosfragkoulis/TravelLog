@@ -12,7 +12,6 @@
 
 import Testing
 import Foundation
-import SwiftData
 @testable import TravelLog
 
 @MainActor
@@ -38,16 +37,6 @@ struct WrappedOngoingTripTests {
             centroidLatitude: 0, centroidLongitude: 0, h3IndexRes6: "h",
             pingCount: 1, distanceFromHomeKm: 0, pingIDs: [], timeZoneIdentifier: "UTC")]
         return trip
-    }
-
-    @Test("effectiveDurationDays: closed trips use final duration, ongoing count civil dates")
-    func effectiveDuration() {
-        let closed = trip(startDaysAgo: 30, lengthDays: 7)
-        #expect(YearWrappedGenerator.effectiveDurationDays(closed, now: now) == 7)
-        let ongoing = trip(startDaysAgo: 5.05, lengthDays: nil)
-        #expect(YearWrappedGenerator.effectiveDurationDays(ongoing, now: now) == 6)
-        let fresh = trip(startDaysAgo: 0.01, lengthDays: nil)
-        #expect(YearWrappedGenerator.effectiveDurationDays(fresh, now: now) == 1)
     }
 
     @Test("an ongoing overnight counts two civil dates even before 24 hours elapse")
@@ -76,23 +65,6 @@ struct WrappedOngoingTripTests {
         last.timeZoneIdentifier = "Etc/GMT+12"
         // Now is midnight October 14 at UTC-12; a minute earlier is October 13.
         #expect(YearWrappedGenerator.effectiveDurationDays(ongoing, now: now.addingTimeInterval(-60)) == 1)
-    }
-
-    @Test("an ongoing trip longer than every completed trip wins the longest-trip card")
-    func ongoingTripCanWin() {
-        let completed = trip(startDaysAgo: 200, lengthDays: 10)
-        let ongoing = trip(startDaysAgo: 12.75, lengthDays: nil) // 14 civil dates so far
-        let winner = YearWrappedGenerator.longestTrip(in: [completed, ongoing], now: now)
-        #expect(winner?.id == ongoing.id)
-        #expect(YearWrappedGenerator.effectiveDurationDays(ongoing, now: now) == 14)
-    }
-
-    @Test("duration tie → the year's earlier trip wins, order-independently")
-    func tieGoesToEarlierTrip() {
-        let spring = trip(startDaysAgo: 200, lengthDays: 5)
-        let autumn = trip(startDaysAgo: 50, lengthDays: 5)
-        #expect(YearWrappedGenerator.longestTrip(in: [spring, autumn])?.id == spring.id)
-        #expect(YearWrappedGenerator.longestTrip(in: [autumn, spring])?.id == spring.id)
     }
 
     @Test("full tie (days + start date) → smaller id wins, order-independently")

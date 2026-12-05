@@ -23,7 +23,6 @@
 
 import Testing
 import Foundation
-import SwiftData
 @testable import TravelLog
 
 private actor ProbeCounter {
@@ -255,109 +254,25 @@ struct GeocoderBackfillChunkingTests {
         #expect(result.updatedPings == 25, "applies must land once the gate frees")
     }
 
-    // MARK: - Physical UUID twins
+    // MARK: - Latch versions
 
-    private let munich = (lat: 48.1374, lon: 11.5755)
-
-    @Test("every physical UUID twin takes its own coordinate's resolution",
-          .timeLimit(.minutes(1)), arguments: [false, true])
-    func twinsEachTakeTheirOwnResolution(athensInsertedFirst: Bool) async throws {
-        let athensResult = try #require(await GeocodeResolver.shared.resolve(
-            latitude: athens.lat, longitude: athens.lon))
-        let munichResult = try #require(await GeocodeResolver.shared.resolve(
-            latitude: munich.lat, longitude: munich.lon))
-        try #require(athensResult.isoCountryCode == "GR")
-        try #require(munichResult.isoCountryCode == "DE")
-
-        let container = try TestSupport.makeInMemoryContainer()
-        let ctx = ModelContext(container)
-        let pingID = UUID()
-        let stayID = UUID()
-        let hexID = UUID()
-        var expected: [PersistentIdentifier: String] = [:]
-        var seededPings: [(LocationPing, String)] = []
-        var seededStays: [(Stay, String)] = []
-        var seededHexes: [(HexVisit, String)] = []
-        let places: [(lat: Double, lon: Double, cell: String, iso: String)] = athensInsertedFirst
-            ? [(athens.lat, athens.lon, athensHex, "GR"), (munich.lat, munich.lon, "munich-cell", "DE")]
-            : [(munich.lat, munich.lon, "munich-cell", "DE"), (athens.lat, athens.lon, athensHex, "GR")]
-        for place in places {
-            let ping = LocationPing(
-                timestamp: Self.base, latitude: place.lat, longitude: place.lon,
-                horizontalAccuracy: 30, h3IndexRes6: place.cell, source: .jsonImport)
-            ping.id = pingID
-            ctx.insert(ping)
-            let trip = Trip(startDate: Self.base)
-            trip.aiGeneratedTitle = "Stale Title"
-            ctx.insert(trip)
-            let stay = Stay(
-                startTime: Self.base, endTime: Self.base.addingTimeInterval(3_600),
-                centroidLatitude: place.lat, centroidLongitude: place.lon,
-                h3IndexRes6: place.cell, pingCount: 1, distanceFromHomeKm: 40, pingIDs: [pingID])
-            stay.id = stayID
-            stay.category = .destination
-            stay.locality = "Stale"
-            stay.trip = trip
-            stay.orderInTrip = 0
-            ctx.insert(stay)
-            let hex = HexVisit(
-                h3Index: place.cell, firstVisited: Self.base,
-                centerLatitude: place.lat, centerLongitude: place.lon)
-            hex.id = hexID
-            ctx.insert(hex)
-            seededPings.append((ping, place.iso))
-            seededStays.append((stay, place.iso))
-            seededHexes.append((hex, place.iso))
-        }
-        try ctx.save()
-        for (row, iso) in seededPings { expected[row.persistentModelID] = iso }
-        for (row, iso) in seededStays { expected[row.persistentModelID] = iso }
-        for (row, iso) in seededHexes { expected[row.persistentModelID] = iso }
-
-        let result = await AppDelegate.backfillOfflineGeocoder(
-            modelContainer: container, gate: PipelineGate(forTesting: ()))
-
-        #expect(result.saved)
-        #expect(result.updatedPings == 2)
-        #expect(result.updatedStays == 2)
-        #expect(result.updatedHexVisits == 2)
-        #expect(result.recomputedTrips == 2, "each twin's own parent is invalidated")
-        let fresh = ModelContext(container)
-        let pings = try fresh.fetch(FetchDescriptor<LocationPing>())
-        let stays = try fresh.fetch(FetchDescriptor<Stay>())
-        let hexes = try fresh.fetch(FetchDescriptor<HexVisit>())
-        #expect(pings.count == 2 && stays.count == 2 && hexes.count == 2)
-        for ping in pings { #expect(ping.isoCountryCode == expected[ping.persistentModelID]) }
-        for stay in stays {
-            #expect(stay.isoCountryCode == expected[stay.persistentModelID])
-            #expect(stay.locality != "Stale")
-        }
-        for hex in hexes { #expect(hex.isoCountryCode == expected[hex.persistentModelID]) }
-        #expect(try fresh.fetch(FetchDescriptor<Trip>()).allSatisfy {
-            $0.aiGeneratedTitle != "Stale Title" && $0.aiGeneratedTitle == TripTitlePolicy.defaultTitle(
-                stays: TripTitleStore.semanticSnapshot(for: $0).stays, homePlaceNames: [])
-        })
-    }
-
-    @Test("a device that latched the twin-collapsing v10 pass reruns it and heals every twin",
+    @Test("a device that latched the v10 pass reruns the backfill and heals every stale stay",
           .timeLimit(.minutes(1)))
-    func v10LatchedDeviceRerunsAndHealsTwins() async throws {
+    func v10LatchedDeviceRerunsBackfill() async throws {
         _ = try #require(await GeocodeResolver.shared.resolve(
             latitude: athens.lat, longitude: athens.lon))
         let suite = "offline-geocoder-backfill-\(UUID().uuidString)"
         let defaults = try #require(UserDefaults(suiteName: suite))
         defer { UserDefaults.standard.removePersistentDomain(forName: suite) }
-        // The v10 pass applied both twins' results to one row and latched.
+        // The v10 pass latched with stale stays left behind.
         defaults.set(true, forKey: "offlineGeocoderBackfillCompleted_v10")
 
         let container = try TestSupport.makeInMemoryContainer()
         let ctx = ModelContext(container)
-        let stayID = UUID()
         for offset in [0.0, 7_200] {
             let trip = Trip(startDate: Self.base.addingTimeInterval(offset))
             ctx.insert(trip)
             let stay = seedStay(ctx, startOffset: offset)
-            stay.id = stayID
             stay.locality = "Stale"
             stay.trip = trip
             stay.orderInTrip = 0
@@ -370,7 +285,7 @@ struct GeocoderBackfillChunkingTests {
         let stays = try ModelContext(container).fetch(FetchDescriptor<Stay>())
         #expect(stays.count == 2)
         #expect(stays.allSatisfy { $0.isoCountryCode == "GR" && $0.locality != "Stale" },
-                "the twin the v10 pass skipped is healed too")
+                "the stays the v10 pass left stale are healed")
         #expect(defaults.bool(forKey: AppDelegate.offlineGeocoderBackfillCompletedKey))
     }
 

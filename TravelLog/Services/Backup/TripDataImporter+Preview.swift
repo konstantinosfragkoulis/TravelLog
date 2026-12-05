@@ -4,7 +4,6 @@
 //
 
 import Foundation
-import SwiftData
 import os.log
 
 extension TripDataImporter {
@@ -173,6 +172,10 @@ extension TripDataImporter {
                 payload.removedTrips, queuedIDs: queuedRemovedTripIDs,
                 existingTripIDs: tripIDsAfterImport).count
 
+        let idCollisions = payload.idCollisions(repeatedPingIDs: records.repeatedPingIDs)
+        if !idCollisions.isEmpty {
+            logger.info("JSON import preview, identity collisions in the file: \(idCollisions.summary, privacy: .public)")
+        }
         return ImportPreview(
             newTrips: newTrips,
             newStays: newStays,
@@ -184,20 +187,29 @@ extension TripDataImporter {
             newVisits: newVisits,
             newChoices: newChoices,
             newRecords: newRecords,
-            newPreferences: newPreferences
+            newPreferences: newPreferences,
+            idCollisions: idCollisions
         )
     }
 
     /// The pings, Wrapped recaps, planned trips, photo-import states and hex
     /// cells the commit would write (`restorePings`, `restoreRecords`,
-    /// `restoreHexVisits`), and the damaged ping entries met on the way.
-    private func newRecordCount(of payload: ImportPayload) throws -> (new: Int, malformedPings: Int) {
+    /// `restoreHexVisits`), the damaged ping entries met on the way, and the
+    /// ping entries repeating an id earlier in the file (the preflight).
+    private func newRecordCount(
+        of payload: ImportPayload
+    ) throws -> (new: Int, malformedPings: Int, repeatedPingIDs: Int) {
         var new = 0
         var malformedPings = 0
+        var repeatedPingIDs = 0
+        // Every ping id of the file, for the preflight's repeat count: 16
+        // bytes a ping, released when the preview returns.
+        var filePingIDs = Set<UUID>()
         // One fresh context per chunk, like the commit: the store's ids are
         // read for the chunk's ids only.
         try payload.pings.forEachChunk { pings, malformed in
             malformedPings += malformed
+            for ping in pings where !filePingIDs.insert(ping.id).inserted { repeatedPingIDs += 1 }
             try autoreleasepool {
                 let context = ModelContext(modelContainer)
                 let ids = pings.map(\.id)
@@ -209,8 +221,9 @@ extension TripDataImporter {
             }
         }
         if !payload.yearWrapped.isEmpty {
-            var known = try fetchExistingIDs(FetchDescriptor<YearWrapped>(), id: \.id)
-            new += payload.yearWrapped.filter { known.insert($0.id).inserted }.count
+            let stored: [YearWrapped] = try fetchIdentityRows(FetchDescriptor<YearWrapped>())
+            new += Self.yearWrappedRestorePlan(
+                payload.yearWrapped, stored: TripDataExporter.makeYearWrappedSnapshots(from: stored)).rowsWritten
         }
         if !payload.plannedTrips.isEmpty {
             var known = try fetchExistingIDs(FetchDescriptor<PlannedTrip>(), id: \.id)
@@ -222,32 +235,10 @@ extension TripDataImporter {
         }
         if !payload.hexVisits.isEmpty {
             let stored = try modelContext.fetch(FetchDescriptor<HexVisit>())
-            let storedIDs = Set(stored.map(\.id))
-            var byCell: [String: (first: Date, last: Date, count: Int, locality: Bool, country: Bool)] = [:]
-            for row in stored.sorted(by: { $0.id.uuidString < $1.id.uuidString })
-            where byCell[row.h3Index] == nil {
-                byCell[row.h3Index] = (row.firstVisited, row.lastVisited, row.visitCount,
-                                       row.locality != nil, row.country != nil)
-            }
-            var seen = Set<UUID>()
-            for cell in payload.hexVisits where !storedIDs.contains(cell.id) && seen.insert(cell.id).inserted {
-                guard let row = byCell[cell.h3Index] else {
-                    byCell[cell.h3Index] = (cell.firstVisited, cell.lastVisited, cell.visitCount,
-                                            cell.locality != nil, cell.country != nil)
-                    new += 1
-                    continue
-                }
-                let changes = cell.firstVisited < row.first || cell.lastVisited > row.last
-                    || cell.visitCount > row.count
-                    || (!row.locality && cell.locality != nil) || (!row.country && cell.country != nil)
-                guard changes else { continue }
-                byCell[cell.h3Index] = (min(row.first, cell.firstVisited), max(row.last, cell.lastVisited),
-                                        max(row.count, cell.visitCount),
-                                        row.locality || cell.locality != nil, row.country || cell.country != nil)
-                new += 1
-            }
+            new += Self.hexVisitRestorePlan(
+                payload.hexVisits, stored: TripDataExporter.makeHexVisitSnapshots(from: stored)).rowsWritten
         }
-        return (new, malformedPings)
+        return (new, malformedPings, repeatedPingIDs)
     }
 
     /// The one physical row a re-import may complete deferred title
@@ -367,30 +358,66 @@ extension TripDataImporter {
         held: [HeldPhotoChoice],
         tripIDs: Set<UUID>
     ) -> (restore: [ImportedPhotoChoice], missingTrip: Int) {
+        let plan = photoChoiceRestorePlan(choices, held: held, tripIDs: tripIDs)
+        return (plan.restore, plan.missingTrip)
+    }
+
+    /// `photoChoicesToRestore` with every file entry accounted for. The
+    /// held ids are every stored row of the kind, so no restored id can
+    /// collide with a stored one.
+    nonisolated struct PhotoChoiceRestorePlan: Sendable {
+        var fileEntries = 0
+        var restore: [ImportedPhotoChoice] = []
+        var missingTrip = 0
+        var alreadyStored = 0
+        var duplicateInFile = 0
+        var choiceHeld = 0
+
+        func tally(into ledger: inout RestoreLedger, as entity: BackupEntity) {
+            ledger.entries(entity, fileEntries)
+            ledger.imported(entity, restore.count)
+            ledger.skipped(entity, .noTrip, missingTrip)
+            ledger.skipped(entity, .alreadyStored, alreadyStored)
+            ledger.skipped(entity, .duplicateInFile, duplicateInFile)
+            ledger.skipped(entity, .choiceHeld, choiceHeld)
+        }
+    }
+
+    nonisolated static func photoChoiceRestorePlan(
+        _ choices: [ImportedPhotoChoice],
+        held: [HeldPhotoChoice],
+        tripIDs: Set<UUID>
+    ) -> PhotoChoiceRestorePlan {
         var identities: [UUID: PhotoAnnotationDeduplicator.ChoiceIdentities] = [:]
-        var heldIDs = Set(held.map(\.id))
+        let storedIDs = Set(held.map(\.id))
+        var heldIDs = storedIDs
         for row in held {
             identities[row.tripID, default: .init()].hold(
                 localIdentifier: row.localIdentifier, cloudIdentifier: row.cloudIdentifier)
         }
-        var restore: [ImportedPhotoChoice] = []
-        var missingTrip = 0
+        var plan = PhotoChoiceRestorePlan()
+        plan.fileEntries = choices.count
         for choice in choices.sorted(by: {
             ($0.chosenAt, $0.tripID.uuidString, $0.localIdentifier, $0.cloudIdentifier ?? "")
                 < ($1.chosenAt, $1.tripID.uuidString, $1.localIdentifier, $1.cloudIdentifier ?? "")
         }) {
-            guard heldIDs.insert(choice.id).inserted else { continue }
+            guard heldIDs.insert(choice.id).inserted else {
+                if storedIDs.contains(choice.id) { plan.alreadyStored += 1 } else { plan.duplicateInFile += 1 }
+                continue
+            }
             guard tripIDs.contains(choice.tripID) else {
-                missingTrip += 1
+                plan.missingTrip += 1
                 continue
             }
             if identities[choice.tripID, default: .init()].admit(
                 localIdentifier: choice.localIdentifier,
                 cloudIdentifier: choice.cloudIdentifier) {
-                restore.append(choice)
+                plan.restore.append(choice)
+            } else {
+                plan.choiceHeld += 1
             }
         }
-        return (restore, missingTrip)
+        return plan
     }
 
     /// Merges a committed import's Favorites (those whose trip exists

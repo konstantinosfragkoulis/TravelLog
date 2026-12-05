@@ -5,7 +5,7 @@
 //  A photo-only stop is a journey stop only while its photos span under 45
 //  minutes. Another photo absorbed inside its stored interval moves no
 //  duration, airport or night input, so import reads the host's member photo
-//  times (one per UUID, a twin's earliest, as `StayEvidence` does) and hands
+//  times (as `StayEvidence` does) and hands
 //  an automatic transit host back once its span reaches 45 minutes, or once
 //  its last photo brings solar 03:00 within the night lookahead before the
 //  next stay starts (a night is then possible there). Span and night count
@@ -22,7 +22,6 @@
 //
 
 import Foundation
-import SwiftData
 import CoreLocation
 import Testing
 @testable import TravelLog
@@ -41,22 +40,15 @@ struct ImportPhotoSpanResetTests {
     private var cell: String { H3Service.cellIndex(latitude: Self.place.lat, longitude: Self.place.lon) ?? "" }
 
     /// A photo-only transit stop from 0 to 120 minutes whose photos sit at
-    /// `photos` minutes; `twin` adds a later row under the second photo's id.
+    /// `photos` minutes.
     @discardableResult
-    private func seedStop(_ context: ModelContext, photos: [Double], twin: Double? = nil) throws -> UUID {
+    private func seedStop(_ context: ModelContext, photos: [Double]) throws -> UUID {
         let pings = photos.map {
             LocationPing(timestamp: at($0), latitude: Self.place.lat, longitude: Self.place.lon,
                          horizontalAccuracy: 10, h3IndexRes6: cell, source: .photoImport)
         }
         pings.forEach(context.insert)
         for ping in pings { ping.isProcessed = true }
-        if let twin {
-            let copy = LocationPing(timestamp: at(twin), latitude: Self.place.lat, longitude: Self.place.lon,
-                                    horizontalAccuracy: 10, h3IndexRes6: cell, source: .photoImport)
-            copy.id = pings[1].id
-            copy.isProcessed = true
-            context.insert(copy)
-        }
         let stop = Stay(startTime: at(0), endTime: at(120), centroidLatitude: Self.place.lat,
                         centroidLongitude: Self.place.lon, h3IndexRes6: cell, pingCount: pings.count,
                         distanceFromHomeKm: 500, pingIDs: pings.map(\.id), source: .photoImport)
@@ -90,14 +82,6 @@ struct ImportPhotoSpanResetTests {
             #expect(saved.durationMinutes == 120)
             #expect(saved.category == (reset ? .unclassified : .transit))
         }
-    }
-
-    @Test("a member photo stored twice counts once, at its earlier time")
-    func twinMemberPhotoCountsOnce() async throws {
-        let container = try TestSupport.makeInMemoryContainer()
-        let id = try seedStop(ModelContext(container), photos: [0, 30], twin: 35)
-        try await importPhoto(at: 50, PingRecorder(modelContainer: container))
-        #expect(try stop(id, container).category == .unclassified)
     }
 
     // MARK: - Other evidence
@@ -287,9 +271,8 @@ struct ImportPhotoSpanResetTests {
     /// at the far place: the port at 16:00 and the far stay at 18:00, or
     /// the far stay at 03:30 and the port at 07:00. All three wait for
     /// classification. After the stay, `blips` three-minute blips at the port
-    /// from 16:00, one every four minutes, each stored twice under one id a
-    /// minute apart, as restored copies can leave them, and already settled
-    /// as transit, put the port and the far stay that much later.
+    /// from 16:00, one every four minutes, already settled as transit, put
+    /// the port and the far stay that much later.
     private func seedPortBeside(_ context: ModelContext, photos: [Double], portAfter: Bool,
                                 blips: Int = 0) throws -> (stay: UUID, port: UUID) {
         let pings = photos.map {
@@ -306,13 +289,9 @@ struct ImportPhotoSpanResetTests {
         let shift = portAfter ? Double(blips) * 4 / 60 : 0
         for index in 0..<(portAfter ? blips : 0) {
             let from = 16 + Double(index) * 4 / 60
-            let blip = TemporaryHomeFixture.stay(
+            TemporaryHomeFixture.stay(
                 context, Self.port, from: clock(from), to: clock(from + 3.0 / 60), .transit,
                 hex: portHex, pingCount: 1)
-            let copy = TemporaryHomeFixture.stay(
-                context, Self.port, from: clock(from + 1.0 / 60), to: clock(from + 4.0 / 60), .transit,
-                hex: portHex, pingCount: 1)
-            copy.id = blip.id
         }
         let (portFrom, farFrom, farTo) = portAfter ? (16.0 + shift, 18.0 + shift, 22.0 + shift) : (7.0, 3.5, 6.0)
         let port = TemporaryHomeFixture.stay(
@@ -373,10 +352,10 @@ struct ImportPhotoSpanResetTests {
         #expect(try stop(ids.port, container).category == expected)
     }
 
-    @Test("a photo that makes a stay a base hands back the port past thirty blips stored twice, as classification walks to it")
-    func photoThatMakesABaseHandsBackItsPortPastTwinnedBlips() async throws {
-        // Sixty rows, thirty stays: the journey test walks from the port
-        // past the blips to the stay.
+    @Test("a photo that makes a stay a base hands back the port past thirty blips, as classification walks to it")
+    func photoThatMakesABaseHandsBackItsPortPastBlips() async throws {
+        // Thirty blips: the journey test walks from the port past them to
+        // the stay.
         let control = try TestSupport.makeInMemoryContainer()
         let controlIDs = try seedPortBeside(ModelContext(control), photos: [8, 11, 14.5], portAfter: true, blips: 30)
         await importPass(TripClassifier(modelContainer: control))
@@ -398,55 +377,11 @@ struct ImportPhotoSpanResetTests {
         try await recorder.saveImportBatch()
         #expect(try stop(ids.stay, container).durationMinutes == 465)
         #expect(try stop(ids.port, container).category == .unclassified)
-        // The blips' sixty copies, handed back too, fill the import pass's
+        // The blips, handed back too, can fill the import pass's
         // oldest-first batch; the next pass takes the port.
         await importPass(classifier)
         await importPass(classifier)
         #expect(try stop(ids.port, container).category == .transit)
-    }
-
-    /// Every copy of the port's id, in start order.
-    private func portCopies(_ id: UUID, _ container: ModelContainer) throws -> [StayCategory] {
-        try ModelContext(container).fetch(FetchDescriptor<Stay>(
-            predicate: #Predicate { $0.id == id }, sortBy: [SortDescriptor(\.startTime)])).map(\.category)
-    }
-
-    /// A later, longer copy of the port under its id, as a sync can leave one.
-    private func addPortTwin(_ id: UUID, _ container: ModelContainer) throws {
-        let context = ModelContext(container)
-        let twin = TemporaryHomeFixture.stay(
-            context, Self.port, from: clock(16 + 5.0 / 60), to: clock(19 + 5.0 / 60), .unclassified,
-            hex: H3Service.cellIndex(latitude: Self.port.lat, longitude: Self.port.lon) ?? "", pingCount: 4)
-        twin.id = id
-        try context.save()
-    }
-
-    @Test("a photo that makes a stay a base hands back every copy of the port beside it")
-    func photoThatMakesABaseHandsBackEveryPortCopy() async throws {
-        let control = try TestSupport.makeInMemoryContainer()
-        let controlIDs = try seedPortBeside(ModelContext(control), photos: [8, 11, 14.5], portAfter: true)
-        try addPortTwin(controlIDs.port, control)
-        await importPass(TripClassifier(modelContainer: control))
-        #expect(try portCopies(controlIDs.port, control) == [.transit, .transit])
-
-        let container = try TestSupport.makeInMemoryContainer()
-        let ids = try seedPortBeside(ModelContext(container), photos: [8, 11], portAfter: true)
-        try addPortTwin(ids.port, container)
-        let classifier = TripClassifier(modelContainer: container)
-        await importPass(classifier)
-        // One decision for the port, judged by its earlier, 30-minute copy.
-        #expect(try portCopies(ids.port, container) == [.destination, .destination])
-
-        let recorder = PingRecorder(modelContainer: container)
-        _ = try await recorder.recordImportedPings([
-            ImportedPingCandidate(timestamp: clock(14.5), latitude: Self.place.lat,
-                                  longitude: Self.place.lon, horizontalAccuracy: 10)
-        ], source: .photoImport)
-        try await recorder.saveImportBatch()
-        #expect(try stop(ids.stay, container).durationMinutes == 465)
-        #expect(try portCopies(ids.port, container) == [.unclassified, .unclassified])
-        await importPass(classifier)
-        #expect(try portCopies(ids.port, container) == [.transit, .transit])
     }
 
     // MARK: - Airport stop

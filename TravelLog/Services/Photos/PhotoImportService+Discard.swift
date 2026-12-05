@@ -7,9 +7,7 @@ import BackgroundTasks
 import CoreLocation
 import Foundation
 import Photos
-import SwiftData
 import UIKit
-import WidgetKit
 import os.log
 
 extension PhotoImportService {
@@ -104,13 +102,14 @@ extension PhotoImportService {
     }
     #endif
 
-    /// True when no configuration of `container` syncs through CloudKit, so
-    /// every row's evidence is in this store (the local HexVisit repair's rule).
+    /// True when no rows can arrive in `container` from iCloud, so every
+    /// row's evidence is in this store (the local HexVisit repair's rule):
+    /// the sync engine does not serve it and cannot start for it.
     nonisolated static func hexEvidenceIsLocal(_ container: ModelContainer) -> Bool {
         #if DEBUG
         if HexAuthorityTestHook.treatStoreAsSynced { return false }
         #endif
-        return container.configurations.allSatisfy { $0.cloudKitContainerIdentifier == nil }
+        return !AppDelegate.containerMaySyncWithCloud(container)
     }
 
     // MARK: - Phantom map cells
@@ -201,8 +200,7 @@ extension PhotoImportService {
         guard !pending.isEmpty else { return [] }
         let grace = phantomHexCellGracePeriod
         let syncOn = defaults.bool(forKey: AppDelegate.iCloudSyncEnabledKey)
-        let lastImport = (defaults.object(forKey: AppDelegate.lastSuccessfulCloudImportAtKey) as? Date)?
-            .timeIntervalSince1970
+        let lastImport = CloudImportStamps.read(defaults).lastImportAt?.timeIntervalSince1970
         let nowEpoch = now.timeIntervalSince1970
         return Set(pending.filter { _, recorded in
             nowEpoch - recorded >= grace && (!syncOn || (lastImport ?? -.infinity) >= recorded + grace)
@@ -211,12 +209,11 @@ extension PhotoImportService {
 
     #if DEBUG
     /// Teardown fetches and mutates inside PipelineGate; no model crosses its Sendable boundary.
-    /// Test seam substitutes widget reload and bypasses BG scheduling and gate acquisition.
+    /// Test seam bypasses BG scheduling and gate acquisition.
     /// A nil queue directory runs against a scratch queue, never the host
     /// app's Application Support.
     func performDiscardTeardownForTesting(
-        dissolvedQueueDirectory: URL? = nil,
-        reloadWidgets: @escaping @Sendable () async -> Void = {}
+        dissolvedQueueDirectory: URL? = nil
     ) async throws {
         let scratchQueueDirectory = dissolvedQueueDirectory == nil
             ? FileManager.default.temporaryDirectory.appendingPathComponent(
@@ -229,7 +226,6 @@ extension PhotoImportService {
         }
         let outcome = await performDiscardTeardown(
             dissolvedQueueDirectory: dissolvedQueueDirectory ?? scratchQueueDirectory)
-        if outcome.committed { await reloadWidgets() }
         if let error = outcome.error { throw error }
     }
     #endif
@@ -266,8 +262,7 @@ extension PhotoImportService {
         catch { cleanupError = .persistenceFailure(error.localizedDescription) }
         // Drop the recovery records this commit left past restoring, with
         // their photo identifiers: it deleted one of their recorded stays and
-        // neither a row of those stays (a UUID twin) nor of their trip is
-        // left. A stay a live Visit kept, or a trip that came back, keeps its
+        // neither those stays nor their trip is left. A stay a live Visit kept, or a trip that came back, keeps its
         // record. Only after the commit: a rolled-back discard keeps them all.
         // Best effort: the deleted ids exist only in this invocation, so a
         // failed read or rewrite cannot be retried and is logged instead of
@@ -300,7 +295,7 @@ extension PhotoImportService {
         return DiscardTeardownOutcome(committed: true, error: cleanupError)
     }
 
-    /// Two distinct logical IDs exclude the current stay and UUID twins; date groups preserve strict earlier/later bounds.
+    /// Two distinct IDs exclude the current stay; date groups preserve strict earlier/later bounds.
     private func discardNeighborBounds(_ stays: [Stay]) throws
         -> (previousEnds: [PersistentIdentifier: Date], nextStarts: [PersistentIdentifier: Date]) {
         let groups = Dictionary(grouping: stays, by: \.startTime)
@@ -310,9 +305,7 @@ extension PhotoImportService {
         var nearest: [Stay] = []
         for date in dates {
             try Task.checkCancellation()
-            let group = groups[date]!.sorted {
-                $0.id == $1.id ? $0.persistentModelID < $1.persistentModelID : $0.id.uuidString < $1.id.uuidString
-            }
+            let group = groups[date]!.sorted { $0.id.uuidString < $1.id.uuidString }
             for stay in group {
                 previousEnds[stay.persistentModelID] = nearest.first { $0.id != stay.id }?.endTime
             }
@@ -326,9 +319,7 @@ extension PhotoImportService {
         nearest = []
         for date in dates.reversed() {
             try Task.checkCancellation()
-            let group = groups[date]!.sorted {
-                $0.id == $1.id ? $0.persistentModelID < $1.persistentModelID : $0.id.uuidString < $1.id.uuidString
-            }
+            let group = groups[date]!.sorted { $0.id.uuidString < $1.id.uuidString }
             for stay in group {
                 nextStarts[stay.persistentModelID] = nearest.first { $0.id != stay.id }?.startTime
             }
@@ -364,9 +355,6 @@ extension PhotoImportService {
         // recoverable store error into a destructive partial discard.
         let importTripsPredicate = #Predicate<Trip> { $0.sourceRaw == "photoImport" }
         let taggedImportTrips = try modelContext.fetch(FetchDescriptor<Trip>(predicate: importTripsPredicate))
-        // Every row, so annotation ownership is decided against the rows
-        // that survive this transaction. Trip counts are small.
-        let allTrips = try modelContext.fetch(FetchDescriptor<Trip>())
 
         let importStaysPredicate = #Predicate<Stay> { $0.sourceRaw == "photoImport" }
         let taggedImportStays = try modelContext.fetch(FetchDescriptor<Stay>(predicate: importStaysPredicate))
@@ -383,7 +371,7 @@ extension PhotoImportService {
         let importPingIDs = Set(importPings.map(\.id))
 
         var pingSnapshotsByID: [UUID: StayGeometryPing] = [:]
-        var pingModelsByID: [UUID: [LocationPing]] = [:]
+        var pingModelsByID: [UUID: LocationPing] = [:]
         pingSnapshotsByID.reserveCapacity(allPings.count)
         pingModelsByID.reserveCapacity(allPings.count)
         for ping in allPings {
@@ -394,14 +382,8 @@ extension PhotoImportService {
                 longitude: ping.longitude,
                 sourceRaw: ping.sourceRaw
             )
-            if let existing = pingSnapshotsByID[ping.id], existing != snapshot {
-                // A Stay UUID cannot identify one authoritative coordinate if
-                // duplicate logical pings disagree. Wait for normal store
-                // convergence/dedup rather than selecting one arbitrarily.
-                throw PhotoImportError.inconsistentLocalData
-            }
             pingSnapshotsByID[ping.id] = snapshot
-            pingModelsByID[ping.id, default: []].append(ping)
+            pingModelsByID[ping.id] = ping
         }
 
         let allVisits = try modelContext.fetch(FetchDescriptor<Visit>())
@@ -433,10 +415,10 @@ extension PhotoImportService {
             try Task.checkCancellation()
             var holdsOtherImport = false
             for id in stay.pingIDs where !importPingIDs.contains(id) {
-                guard let copies = pingModelsByID[id] else {
+                guard let ping = pingModelsByID[id] else {
                     throw PhotoImportError.incompleteLocalData
                 }
-                if copies.contains(where: { !$0.source.isLiveObservation }) { holdsOtherImport = true }
+                if !ping.source.isLiveObservation { holdsOtherImport = true }
             }
             if holdsOtherImport { mixedImportStays.append(stay) } else { importStays.append(stay) }
         }
@@ -525,7 +507,7 @@ extension PhotoImportService {
         // source the trip took in since. A tagged parent holding a stay this
         // discard keeps (anything but the import's own stay or a host emptied
         // above) is repaired by the tail like any surviving trip, so its
-        // identity, name and photo choices stay. Decided per physical row.
+        // identity, name and photo choices stay.
         let emptiedHostRows = Set(hostRepairs.filter { $0.geometry == nil }.map(\.stay.persistentModelID))
         let importStayRows = Set(importStays.map(\.persistentModelID))
         var importTrips: [Trip] = []
@@ -539,8 +521,6 @@ extension PhotoImportService {
             }
             if keepsAStay { repairedImportTrips.append(trip) } else { importTrips.append(trip) }
         }
-        // Physical rows, not UUIDs: a UUID twin of an import trip with
-        // another source survives step 5 and needs its own repair.
         let importTripRows = Set(importTrips.map(\.persistentModelID))
 
         // Collect affected trip IDs before deletion while stay.trip is still intact.
@@ -558,17 +538,16 @@ extension PhotoImportService {
             }
         }
 
-        // Every Trip row this transaction deletes (step 5 and the repair
-        // tail). HiddenPhoto / PinnedPhoto cleanup runs once they are all
-        // staged, just before the save.
-        var deletedTripRows: Set<PersistentIdentifier> = []
+        // Every Trip this transaction deletes (step 5 and the repair tail).
+        // HiddenPhoto / PinnedPhoto cleanup runs once they are all staged,
+        // just before the save.
         var deletedTripIDs: Set<UUID> = []
 
         for trip in repairedImportTrips { markTripAffected(trip) }
 
         // Reconstruct only hosts touched by photo removal, their provenance derived from what survives.
         // Untouched stays of any source must remain unchanged.
-        // Ids of the stay rows deleted below, UUID twins included.
+        // Ids of the stay rows deleted below.
         var deletedStayIDs: Set<UUID> = []
         // Hosts whose centroid the repair moves: their legs are released
         // (`StayLegs`) once every deletion is staged.
@@ -613,17 +592,13 @@ extension PhotoImportService {
             try Task.checkCancellation()
             if let trip = stay.trip, !importTripRows.contains(trip.persistentModelID) {
                 // Only track surviving rows. A .photoImport trip is deleted
-                // in step 5, so there's nothing to recompute; a UUID twin of
-                // one with another source survives and is repaired.
+                // in step 5, so there's nothing to recompute.
                 markTripAffected(trip)
             }
             let survivingPingIDs = stay.pingIDs.filter { !importPingIDs.contains($0) }
             for pingID in survivingPingIDs {
-                // All referenced rows were preflighted above. If duplicate
-                // logical UUID rows are temporarily present after CloudKit
-                // convergence, release every copy; the normal deduplicator can
-                // then choose the survivor without leaving a processed orphan.
-                for ping in pingModelsByID[pingID] ?? [] where !ping.isDeleted {
+                // All referenced rows were preflighted above.
+                if let ping = pingModelsByID[pingID], !ping.isDeleted {
                     ping.isProcessed = false
                     releasedLivePings += 1
                 }
@@ -641,7 +616,6 @@ extension PhotoImportService {
         // Step 5: delete .photoImport trips that keep no stay.
         for trip in importTrips {
             try Task.checkCancellation()
-            deletedTripRows.insert(trip.persistentModelID)
             deletedTripIDs.insert(trip.id)
             modelContext.delete(trip)
         }
@@ -744,7 +718,6 @@ extension PhotoImportService {
                 // @Model traps outright.
                 let remaining = trip.orderedStays.filter { !$0.isDeleted }
                 guard let first = remaining.first, let last = remaining.last else {
-                    deletedTripRows.insert(trip.persistentModelID)
                     deletedTripIDs.insert(trip.id)
                     modelContext.delete(trip)
                     continue
@@ -762,17 +735,9 @@ extension PhotoImportService {
             }
         }
 
-        // Delete HiddenPhoto / PinnedPhoto keyed to a deleted trip's UUID
-        // unless a populated row with that UUID survives this transaction,
-        // decided after every detach and deletion above. The same ownership
-        // rule as TripsListView.deletePhotoAnnotations and
-        // TripClassifier.deletePhotoAnnotationRows: the rows belong to every
-        // twin, so a populated survivor keeps them and an empty one does not.
-        let populatedSurvivorIDs = Set(allTrips.filter { trip in
-            !deletedTripRows.contains(trip.persistentModelID) && !trip.isDeleted
-                && (trip.stays ?? []).contains { !$0.isDeleted }
-        }.map(\.id))
-        for tripID in deletedTripIDs.subtracting(populatedSurvivorIDs) {
+        // Delete HiddenPhoto / PinnedPhoto keyed to a deleted trip's UUID,
+        // decided after every detach and deletion above.
+        for tripID in deletedTripIDs {
             try Task.checkCancellation()
             #if DEBUG
             if Self.failDiscardAnnotationFetchForTesting { throw CocoaError(.fileReadUnknown) }
@@ -786,8 +751,7 @@ extension PhotoImportService {
             for row in pinnedRows { modelContext.delete(row) }
         }
 
-        // Step 8: delete every state row, including temporary CloudKit
-        // duplicates. Teardown must propagate read failures.
+        // Step 8: delete the state row. Teardown must propagate read failures.
         let stateRows = try modelContext.fetch(FetchDescriptor<PhotoImportState>())
         for state in stateRows { modelContext.delete(state) }
 

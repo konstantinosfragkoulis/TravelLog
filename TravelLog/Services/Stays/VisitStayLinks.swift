@@ -5,7 +5,6 @@
 
 import CoreLocation
 import Foundation
-import SwiftData
 
 /// When two Core Location visit callbacks describe one visit.
 ///

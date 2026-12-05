@@ -12,7 +12,6 @@
 
 import Testing
 import Foundation
-import SwiftData
 @testable import TravelLog
 
 @MainActor
@@ -145,12 +144,8 @@ struct GeocoderBackfillCleanPassTests {
 
         // Only the wrong rows were written.
         var written = Set<PersistentIdentifier>()
-        for transaction in try fresh.fetchHistory(HistoryDescriptor<DefaultHistoryTransaction>())
-        where transaction.token > before {
-            for change in transaction.changes {
-                if case .delete = change { continue }
-                written.insert(change.changedPersistentIdentifier)
-            }
+        for change in try fresh.changes(after: before) where change.op != .delete {
+            written.insert(change.identifier)
         }
         #expect(wrong.isSubset(of: written))
         #expect(written.isDisjoint(with: clean), "a row already clean was saved again")

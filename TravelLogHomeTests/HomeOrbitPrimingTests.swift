@@ -1,5 +1,4 @@
 import Foundation
-import SwiftData
 import Testing
 @testable import TravelLog
 
@@ -88,7 +87,7 @@ struct HomeOrbitPrimingTests {
             rescue: {}, fingerprint: { await classifier.homeAreaFingerprint() },
             heal: { _ in Issue.record("Unchanged input must skip healing"); return .init(moved: 0, failed: true) },
             drainParked: { [] }, classify: { true }, generateTitles: {},
-            coverage: { try await classifier.homeAreaCoverage() }, bumpChanges: {}, reloadWidgets: {}))
+            coverage: { try await classifier.homeAreaCoverage() }, bumpChanges: {}))
         _ = try await classifier.homeAreaCoverage()
         #expect(await classifier.orbitDerivationCountForTesting == 2)
         try await checkParity(classifier)

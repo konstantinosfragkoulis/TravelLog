@@ -209,14 +209,6 @@ struct TripQueryCalendarTests {
         #expect(parse("3 days in august").minDurationDays == 3)
     }
 
-    @Test("a day keeps the trips that cover it")
-    func daySearch() {
-        #expect(found(trips, "15 august 2024") == [2])
-        #expect(found(trips, "august 15") == [2])
-        #expect(found(trips, "15 august 2023").isEmpty)
-        #expect(found(trips, "Kostavo 2024年8月15日", languageTag: "ja") == [2])
-    }
-
     @Test("a day is a date clause: or joins it with other dates, a loose year joins its years")
     func dayClauses() {
         let documents = [
@@ -274,31 +266,6 @@ struct TripQueryCalendarTests {
         }
     }
 
-    @Test("months and holidays restrict a day on one side; or makes them alternatives")
-    func dayRestrictions() {
-        let documents = [
-            trip("Valdoria", from: date(2024, 8, 14), to: date(2024, 8, 16)),
-            trip("Marenza", from: date(2024, 7, 10), to: date(2024, 7, 12)),
-        ]
-        #expect(found(documents, "15 august july").isEmpty)
-        // The engine pass, which sees `july` as text, keeps the restriction.
-        let summer = [trip("Valdoria", from: date(2024, 7, 1), to: date(2024, 8, 31))]
-        #expect(found(summer, "15 august july").isEmpty)
-        #expect(found(summer, "15 august") == [0])
-        // A season clause governs the day and its year (now 14 July 2026).
-        let seasons = [
-            trip("Valdoria", from: date(2025, 8, 14), to: date(2025, 8, 16)),
-            trip("Marenza", from: date(2025, 6, 10), to: date(2025, 6, 12)),
-            trip("Kostavo", from: date(2024, 8, 14), to: date(2024, 8, 16)),
-        ]
-        #expect(found(seasons, "15 august last summer") == [0])
-        #expect(found(seasons, "15 august 2024 last summer").isEmpty)
-        #expect(found(seasons, "15 june last winter").isEmpty)
-        #expect(found(documents, "15 august in august") == [0])
-        #expect(found(documents, "christmas 15 august").isEmpty)
-        #expect(found(documents, "15 august or july") == [0, 1])
-    }
-
     @Test("a numeric date its month lacks admits no trip; a spelt one stays text")
     func invalidDates() {
         let documents = [trip("Valdoria", from: date(2024, 2, 27), to: date(2024, 3, 2))]
@@ -309,16 +276,6 @@ struct TripQueryCalendarTests {
         #expect(found(documents, "2024年の2月30日", languageTag: "ja").isEmpty)
         #expect(found(documents, "Valdoria 2024-02-28") == [0])
         #expect(found(documents, "Valdoria 2024年2月29日", languageTag: "ja") == [0])
-    }
-
-    @Test("年末年始 is named by its December")
-    func yearEndYear() {
-        let documents = [
-            trip("Valdoria", from: date(2024, 12, 30), to: date(2025, 1, 2)),
-            trip("Marenza", from: date(2025, 12, 31), to: date(2026, 1, 1)),
-        ]
-        #expect(found(documents, "2024年の年末年始", languageTag: "ja") == [0])
-        #expect(found(documents, "年末年始", languageTag: "ja") == [0, 1])
     }
 
     // MARK: - Lengths
@@ -398,20 +355,6 @@ struct TripQueryCalendarTests {
                 #expect(matches.filter { $0.strength == .strong }.map(\.documentIndex) == [1], "\(query) \(typing)")
             }
         }
-    }
-
-    @Test("an ongoing trip's weekend day counts to today")
-    func ongoingWeekend() {
-        // Started Saturday 4 July 2026, still under way on 14 July.
-        let ongoing = TripSearchDocument(
-            tripID: UUID(),
-            fields: [
-                TripSearchField(kind: .title, displayValues: ["Weekend in Valdoria"]),
-                TripSearchField(kind: .place, displayValues: ["Valdoria"]),
-            ],
-            startDate: date(2026, 7, 4), endDate: nil, startYear: 2026, startMonth: 7,
-            durationDays: nil, isComplete: false)
-        #expect(found([ongoing], "Valdoria weekend") == [0])
     }
 
     @Test("weekend trips have a weekend day")

@@ -4,7 +4,6 @@
 //
 
 import Foundation
-import SwiftData
 
 /// One display card's worth of chained planned-trip legs: "home port →
 /// Cephalonia → Lefkada → home port" across several calendar events is ONE
@@ -926,14 +925,14 @@ nonisolated enum PlannedTripChainer {
 
     /// "… from <origin> to <destination>" anywhere in the title. Lazy origin
     /// capture so "from A to B to C" splits at the FIRST "to".
-    private static var fromToRegex: Regex<(Substring, Substring, Substring)> {
+    /// Stored once (a literal in a function is rebuilt per call); immutable,
+    /// so shared across threads although `Regex` is not `Sendable`.
+    nonisolated(unsafe) private static let fromToRegex: Regex<(Substring, Substring, Substring)> =
         /(?i)\bfrom\s+(.+?)\s+to\s+(.+)$/
-    }
 
     /// "<mode/booking word> to <destination>" title prefixes.
-    private static var toDestinationRegex: Regex<(Substring, Substring)> {
+    nonisolated(unsafe) private static let toDestinationRegex: Regex<(Substring, Substring)> =
         /(?i)^(?:trip|flight|travel|drive|ferry|boat|train|bus|sail(?:ing)?)\s+to\s+(.+)$/
-    }
 
     /// The place part of a captured route endpoint: it ends where booking
     /// detail begins, at a bracket, a spaced dash or bar, "for", "with" or

@@ -16,8 +16,8 @@
 //  2. Every duration/distance parameter is drawn from a CONTINUOUS seeded
 //     range chosen for realism, not aligned to rule thresholds — cases are
 //     supposed to straddle thresholds naturally.
-//  3. Scenario geography comes from a real-world atlas (Aegean, mainland
-//     Greece, central Europe) with per-seed jitter, not synthetic grids.
+//  3. Scenario geography is a made-up atlas with real-world distances
+//     (islands, a mainland, far cities) and per-seed jitter, not synthetic grids.
 //  4. Genuinely ambiguous stops (a lunch town vs a viewpoint mid-route)
 //     are left out: geometry cannot separate them, that is the FM path's job,
 //     and a floor would invite tuning to noise.
@@ -48,7 +48,6 @@
 
 import Testing
 import Foundation
-import SwiftData
 import CoreLocation
 @testable import TravelLog
 
@@ -69,28 +68,28 @@ struct ClassifierPerformanceBenchmarkTests {
         }
     }
 
-    // MARK: - Atlas (real places; jittered per seed)
+    // MARK: - Atlas (made-up places at real-world distances; jittered per seed)
 
     enum Atlas {
-        static let home = (lat: 37.9838, lon: 23.7275)            // Athens
-        static let athAirport = (lat: 37.9364, lon: 23.9445)      // ATH
-        static let agiosDimitrios = (lat: 37.9333, lon: 23.7331)         // transfer stop
-        static let icaria = (lat: 37.6128, lon: 26.2947)
-        static let icariaPort = (lat: 37.6182, lon: 26.2900)
-        static let patmos = (lat: 37.3159, lon: 26.5447)
-        static let patmosPort = (lat: 37.3232, lon: 26.5454)
-        static let leros = (lat: 37.1894, lon: 26.8676)
-        static let lerosPort = (lat: 37.1822, lon: 26.8338)
-        static let ioannina = (lat: 39.6628, lon: 20.8612)
-        static let anoLiosia = (lat: 38.0836, lon: 23.7014)       // about 11 km from home
-        static let agrinio = (lat: 38.6320, lon: 21.4061)         // about 215 km from home
-        static let delphi = (lat: 38.4824, lon: 22.5010)
-        static let nafplio = (lat: 37.5680, lon: 22.8090)
-        static let vienna = (lat: 48.1633, lon: 16.3137)
-        static let vieAirport = (lat: 48.1103, lon: 16.5697)
-        static let swissAirport = (lat: 46.0043, lon: 8.91058)    // LUG, Bellinzona hub
-        static let amsterdam = (lat: 52.3927, lon: 4.8468)
-        static let amsAirport = (lat: 52.3105, lon: 4.7683)
+        static let home = (lat: 35.8, lon: 23.9)
+        static let homeAirport = (lat: 35.75, lon: 24.11)
+        static let homePort = (lat: 35.75, lon: 23.91)          // transfer stop
+        static let kostavo = (lat: 35.43, lon: 26.4)
+        static let kostavoPort = (lat: 35.44, lon: 26.39)
+        static let marenza = (lat: 35.13, lon: 26.64)
+        static let marenzaPort = (lat: 35.14, lon: 26.64)
+        static let valdoria = (lat: 35.01, lon: 26.95)
+        static let valdoriaPort = (lat: 35.0, lon: 26.92)
+        static let calden = (lat: 37.48, lon: 21.12)
+        static let northgate = (lat: 35.9, lon: 23.87)       // about 11 km from home
+        static let ostravaNova = (lat: 36.45, lon: 21.65)     // about 215 km from home
+        static let mirrow = (lat: 36.3, lon: 22.71)
+        static let lanternBay = (lat: 35.38, lon: 23.01)
+        static let eastmark = (lat: 46.0, lon: 16.78)
+        static let eastmarkAirport = (lat: 45.94, lon: 17.03)
+        static let hubAirport = (lat: 43.89, lon: 9.63)
+        static let northport = (lat: 50.32, lon: 5.88)
+        static let northportAirport = (lat: 50.24, lon: 5.81)
     }
 
     // MARK: - Blueprint
@@ -133,7 +132,7 @@ struct ClassifierPerformanceBenchmarkTests {
     // Blueprint convenience builders.
     private func homeStay(_ minutes: Int = 600) -> Blueprint {
         Blueprint(minutes: minutes, lat: Atlas.home.lat, lon: Atlas.home.lon,
-                  locality: "Athens", preset: .home)
+                  locality: "Placeville", preset: .home)
     }
     private func stay(
         _ place: (lat: Double, lon: Double), _ name: String, minutes: Int,
@@ -243,12 +242,12 @@ struct ClassifierPerformanceBenchmarkTests {
     /// Flight city break: home → departure airport (flagged) → city 2–5 d →
     /// return airport → home. Narrative GT: airports transit, city dest.
     private func cityBreak(_ rng: inout SeededRNG, flagged: Bool) -> [Blueprint] {
-        let city = [Atlas.vienna, Atlas.amsterdam, Atlas.ioannina].randomElement(using: &rng)!
-        let airportOut = [Atlas.athAirport].randomElement(using: &rng)!
-        let airportIn = city == Atlas.vienna ? Atlas.vieAirport : (city == Atlas.amsterdam ? Atlas.amsAirport : Atlas.athAirport)
+        let city = [Atlas.eastmark, Atlas.northport, Atlas.calden].randomElement(using: &rng)!
+        let airportOut = [Atlas.homeAirport].randomElement(using: &rng)!
+        let airportIn = city == Atlas.eastmark ? Atlas.eastmarkAirport : (city == Atlas.northport ? Atlas.northportAirport : Atlas.homeAirport)
         return [
             homeStay(),
-            stay(airportOut, "ATH Airport", minutes: Int.random(in: 40...85, using: &rng),
+            stay(airportOut, "Placeville Airport", minutes: Int.random(in: 40...85, using: &rng),
                  airport: flagged, expected: .transit, gap: Int.random(in: 120...240, using: &rng), rng: &rng),
             stay(city, "City", minutes: Int.random(in: 2...5, using: &rng) * 1440 + Int.random(in: -300...300, using: &rng),
                  expected: .destination, gap: 40, rng: &rng),
@@ -263,13 +262,13 @@ struct ClassifierPerformanceBenchmarkTests {
     private func hubLayover(_ rng: inout SeededRNG) -> [Blueprint] {
         [
             homeStay(),
-            stay(Atlas.athAirport, "ATH Airport", minutes: Int.random(in: 50...110, using: &rng),
+            stay(Atlas.homeAirport, "Placeville Airport", minutes: Int.random(in: 50...110, using: &rng),
                  airport: true, expected: .transit, gap: 150, rng: &rng),
-            stay(Atlas.swissAirport, "Bellinzona Hub", minutes: Int.random(in: 60...240, using: &rng),
+            stay(Atlas.hubAirport, "Hub Airport", minutes: Int.random(in: 60...240, using: &rng),
                  airport: true, expected: .transit, gap: 130, rng: &rng),
-            stay(Atlas.amsterdam, "Amsterdam", minutes: Int.random(in: 3...6, using: &rng) * 1440,
+            stay(Atlas.northport, "Northport", minutes: Int.random(in: 3...6, using: &rng) * 1440,
                  expected: .destination, gap: 40, rng: &rng),
-            stay(Atlas.amsAirport, "AMS Airport", minutes: Int.random(in: 50...100, using: &rng),
+            stay(Atlas.northportAirport, "Northport Airport", minutes: Int.random(in: 50...100, using: &rng),
                  airport: true, expected: .transit, gap: 200, rng: &rng),
             homeStay(),
         ]
@@ -280,27 +279,27 @@ struct ClassifierPerformanceBenchmarkTests {
     private func airportHotel(_ rng: inout SeededRNG) -> [Blueprint] {
         [
             homeStay(),
-            stay(Atlas.athAirport, "ATH Airport", minutes: Int.random(in: 45...85, using: &rng),
+            stay(Atlas.homeAirport, "Placeville Airport", minutes: Int.random(in: 45...85, using: &rng),
                  airport: true, expected: .transit, gap: 150, rng: &rng),
-            stay(Atlas.swissAirport, "Bellinzona Airport Hotel", minutes: Int.random(in: 26...40, using: &rng) * 60,
+            stay(Atlas.hubAirport, "Hub Airport Hotel", minutes: Int.random(in: 26...40, using: &rng) * 60,
                  airport: true, expected: .destination, gap: 130, rng: &rng),
-            stay(Atlas.amsterdam, "Amsterdam", minutes: 4 * 1440, expected: .destination, gap: 40, rng: &rng),
+            stay(Atlas.northport, "Northport", minutes: 4 * 1440, expected: .destination, gap: 40, rng: &rng),
             homeStay(),
         ]
     }
 
     // MARK: - Families: sea
 
-    /// Ferry island hop: home, Agios Dimitrios, then two or three overnight islands.
+    /// Ferry island hop: home, the home port, then two or three overnight islands.
     /// Port stops separate the islands before returning home; islands are destinations.
     private func islandHop(_ rng: inout SeededRNG) -> [Blueprint] {
         var out: [Blueprint] = [homeStay()]
-        out.append(stay(Atlas.agiosDimitrios, "Agios Dimitrios Port", minutes: Int.random(in: 25...70, using: &rng),
+        out.append(stay(Atlas.homePort, "Placeville Port", minutes: Int.random(in: 25...70, using: &rng),
                         expected: .transit, gap: Int.random(in: 240...330, using: &rng), rng: &rng))
         let chain: [(island: (lat: Double, lon: Double), port: (lat: Double, lon: Double), name: String)] = [
-            (Atlas.icaria, Atlas.icariaPort, "Agios Kirykos"),
-            (Atlas.patmos, Atlas.patmosPort, "Skála"),
-            (Atlas.leros, Atlas.lerosPort, "Agía Marína"),
+            (Atlas.kostavo, Atlas.kostavoPort, "Kostavo"),
+            (Atlas.marenza, Atlas.marenzaPort, "Marenza"),
+            (Atlas.valdoria, Atlas.valdoriaPort, "Valdoria"),
         ]
         let count = Int.random(in: 2...3, using: &rng)
         for (i, leg) in chain.prefix(count).enumerated() {
@@ -322,13 +321,13 @@ struct ClassifierPerformanceBenchmarkTests {
     private func nightTransfer(_ rng: inout SeededRNG) -> [Blueprint] {
         [
             homeStay(),
-            stay(Atlas.agiosDimitrios, "Agios Dimitrios Port", minutes: Int.random(in: 30...60, using: &rng),
+            stay(Atlas.homePort, "Placeville Port", minutes: Int.random(in: 30...60, using: &rng),
                  expected: .transit, gap: 300, rng: &rng),
-            stay(Atlas.icaria, "Agios Kirykos", minutes: Int.random(in: 2...3, using: &rng) * 1440,
+            stay(Atlas.kostavo, "Kostavo", minutes: Int.random(in: 2...3, using: &rng) * 1440,
                  expected: .destination, gap: 30, rng: &rng),
-            stay(Atlas.icariaPort, "Agios Kirykos Port night transfer", minutes: Int.random(in: 45...90, using: &rng),
+            stay(Atlas.kostavoPort, "Kostavo Port night transfer", minutes: Int.random(in: 45...90, using: &rng),
                  expected: .transit, gap: 240, forceHour: 1, jitterKm: 0.3, rng: &rng),
-            stay(Atlas.leros, "Agía Marína", minutes: Int.random(in: 2...3, using: &rng) * 1440,
+            stay(Atlas.valdoria, "Valdoria", minutes: Int.random(in: 2...3, using: &rng) * 1440,
                  expected: .destination, gap: 400, rng: &rng),
             homeStay(),
         ]
@@ -341,13 +340,13 @@ struct ClassifierPerformanceBenchmarkTests {
     private func roadTrip(_ rng: inout SeededRNG) -> [Blueprint] {
         [
             homeStay(),
-            stay(Atlas.anoLiosia, "Áno Liósia services", minutes: Int.random(in: 8...25, using: &rng),
+            stay(Atlas.northgate, "Northgate services", minutes: Int.random(in: 8...25, using: &rng),
                  expected: .transit, gap: 70, rng: &rng),
-            stay(Atlas.agrinio, "Agrínio", minutes: Int.random(in: 1...2, using: &rng) * 1440,
+            stay(Atlas.ostravaNova, "Ostrava Nova", minutes: Int.random(in: 1...2, using: &rng) * 1440,
                  expected: .destination, gap: 60, rng: &rng),
-            stay(Atlas.ioannina, "Ioánnina", minutes: Int.random(in: 1...3, using: &rng) * 1440,
+            stay(Atlas.calden, "Calden", minutes: Int.random(in: 1...3, using: &rng) * 1440,
                  expected: .destination, gap: 90, rng: &rng),
-            stay(Atlas.anoLiosia, "Áno Liósia services return", minutes: Int.random(in: 8...25, using: &rng),
+            stay(Atlas.northgate, "Northgate services return", minutes: Int.random(in: 8...25, using: &rng),
                  expected: .transit, gap: 90, rng: &rng),
             homeStay(),
         ]
@@ -358,14 +357,14 @@ struct ClassifierPerformanceBenchmarkTests {
     private func railStation(_ rng: inout SeededRNG) -> [Blueprint] {
         // Suburban rail hub about 7 km out; far enough that a realistic home
         // ring (≤5 km) would not have swallowed it in Stage 1.
-        let station = (lat: 38.0260, lon: 23.6714)
+        let station = (lat: 35.85, lon: 23.85)
         return [
             homeStay(),
-            stay(station, "Athens Station", minutes: Int.random(in: 18...55, using: &rng),
+            stay(station, "Placeville Station", minutes: Int.random(in: 18...55, using: &rng),
                  expected: .transit, gap: 240, jitterKm: 0.2, rng: &rng),
-            stay(Atlas.ioannina, "Ioánnina", minutes: Int.random(in: 2...4, using: &rng) * 1440,
+            stay(Atlas.calden, "Calden", minutes: Int.random(in: 2...4, using: &rng) * 1440,
                  expected: .destination, gap: 240, rng: &rng),
-            stay(station, "Athens Station return", minutes: Int.random(in: 18...55, using: &rng),
+            stay(station, "Placeville Station return", minutes: Int.random(in: 18...55, using: &rng),
                  expected: .transit, gap: 30, jitterKm: 0.2, rng: &rng),
             homeStay(),
         ]
@@ -373,7 +372,7 @@ struct ClassifierPerformanceBenchmarkTests {
 
     /// Day trip: 4–8 h at a far town, home on both sides. GT: destination.
     private func dayTrip(_ rng: inout SeededRNG) -> [Blueprint] {
-        let target = [Atlas.delphi, Atlas.nafplio].randomElement(using: &rng)!
+        let target = [Atlas.mirrow, Atlas.lanternBay].randomElement(using: &rng)!
         return [
             homeStay(),
             stay(target, "Day trip town", minutes: Int.random(in: 240...480, using: &rng),
@@ -404,7 +403,7 @@ struct ClassifierPerformanceBenchmarkTests {
     private func longStay(_ rng: inout SeededRNG) -> [Blueprint] {
         [
             homeStay(),
-            stay(Atlas.vienna, "Vienna long stay", minutes: Int.random(in: 5...14, using: &rng) * 1440,
+            stay(Atlas.eastmark, "Eastmark long stay", minutes: Int.random(in: 5...14, using: &rng) * 1440,
                  expected: .destination, gap: 90, rng: &rng),
             homeStay(),
         ]
@@ -414,13 +413,13 @@ struct ClassifierPerformanceBenchmarkTests {
     /// flagged airports between cities. GT: airports transit, cities dest.
     private func importSparse(_ rng: inout SeededRNG) -> [Blueprint] {
         [
-            stay(Atlas.athAirport, "ATH Airport", minutes: Int.random(in: 45...90, using: &rng),
+            stay(Atlas.homeAirport, "Placeville Airport", minutes: Int.random(in: 45...90, using: &rng),
                  airport: true, expected: .transit, gap: 300, rng: &rng),
-            stay(Atlas.vienna, "Vienna", minutes: Int.random(in: 2...5, using: &rng) * 1440,
+            stay(Atlas.eastmark, "Eastmark", minutes: Int.random(in: 2...5, using: &rng) * 1440,
                  expected: .destination, gap: 2 * 1440, rng: &rng),
-            stay(Atlas.amsterdam, "Amsterdam", minutes: Int.random(in: 2...5, using: &rng) * 1440,
+            stay(Atlas.northport, "Northport", minutes: Int.random(in: 2...5, using: &rng) * 1440,
                  expected: .destination, gap: 500, rng: &rng),
-            stay(Atlas.amsAirport, "AMS Airport", minutes: Int.random(in: 45...90, using: &rng),
+            stay(Atlas.northportAirport, "Northport Airport", minutes: Int.random(in: 45...90, using: &rng),
                  airport: true, expected: .transit, gap: 3 * 1440, rng: &rng),
         ]
     }

@@ -2,14 +2,11 @@
 //  WidgetStayPredicateTests.swift
 //  TravelLogTests
 //
-//  Tests the SHARED fetch-predicate factories the widget TimelineProviders
-//  (TravelStatsProvider, StatsAccessoryProvider, CurrentTripProvider) fetch
-//  with: `Stay.visitedCategoriesPredicate()`, `Stay.transitCategoryPredicate()`
-//  and `Trip.completedPredicate()`. The providers themselves bind to
-//  SharedModelContainer.container (an App-Group on-disk store) and are not
-//  instantiable in tests — but since the 2026-08-08 signal-repair pass the
-//  predicates are PRODUCTION factories compiled into both targets, so these
-//  tests exercise the exact selection the widgets run, not a copy of it.
+//  Tests the fetch-predicate factories the widget snapshot writer's stats
+//  and current-trip reads use: `Stay.visitedCategoriesPredicate()`,
+//  `Stay.transitCategoryPredicate()` and `Trip.completedPredicate()`. They
+//  are the production factories, so these tests exercise the exact
+//  selection the widgets show, not a copy of it.
 //  (The factories capture StayCategory rawValues rather than string literals,
 //  so the old literal-drift pin is structurally impossible to violate; the
 //  persisted-token stability of the rawValues themselves is pinned by the
@@ -20,7 +17,6 @@
 
 import Testing
 import Foundation
-import SwiftData
 @testable import TravelLog
 
 @MainActor

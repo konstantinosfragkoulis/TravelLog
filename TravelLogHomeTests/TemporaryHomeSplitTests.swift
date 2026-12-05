@@ -15,7 +15,6 @@
 //
 
 import Foundation
-import SwiftData
 import Testing
 @testable import TravelLog
 
@@ -557,62 +556,6 @@ struct TemporaryHomeSplitTests {
         #expect(CoverageReconciliationQueue.pending(defaults: defaults).isEmpty)
     }
 
-    @Test("Automatic acts on the tapped row only: a same-id twin the user set on another trip keeps its category and setting, and once the tapped row is gone the twin never stands in")
-    func automaticLeavesASameIDTwinAsTheUserSetIt() async throws {
-        let container = try TestSupport.makeInMemoryContainer()
-        let ctx = ModelContext(container)
-        seedAthens(ctx)
-        stay(ctx, Self.athens, 0.2, 9.4, .home)
-        let first = stay(ctx, Self.vienna, 10.2, 11.8, .destination)
-        let tapped = stay(ctx, Self.brno, 12.2, 12.6, .transit)
-        tapped.userOverridden = true
-        let last = stay(ctx, Self.vienna, 13.2, 14.8, .destination)
-        stay(ctx, Self.athens, 16.2, 29.4, .home)
-        trip(ctx, [first, tapped, last]).userEdited = true
-        let otherFirst = stay(ctx, Self.vienna, 30.2, 31.8, .destination)
-        let twin = stay(ctx, Self.brno, 32.2, 32.6, .transit)
-        twin.id = tapped.id
-        twin.userOverridden = true
-        let otherLast = stay(ctx, Self.vienna, 33.2, 34.8, .destination)
-        stay(ctx, Self.athens, 36.2, 40, .home)
-        let other = trip(ctx, [otherFirst, twin, otherLast])
-        other.userEdited = true
-        try ctx.save()
-        let stayID = tapped.id
-        let tappedIdentifier = tapped.persistentModelID
-        let twinIdentifier = twin.persistentModelID
-        let otherID = other.id
-        let classifier = await makeClassifier(container)
-        func row(_ identifier: PersistentIdentifier) throws -> Stay? {
-            try ModelContext(container).fetch(FetchDescriptor<Stay>(predicate: #Predicate { $0.id == stayID }))
-                .first { $0.persistentModelID == identifier }
-        }
-        func reset() async -> Bool {
-            await classifier.resetStayToAutomatic(
-                stayID: stayID, stayIdentifier: tappedIdentifier, gate: PipelineGate(forTesting: ()),
-                stage: { _ in }, drain: {})
-        }
-        func expectTwinAsTheUserSetIt() throws {
-            let kept = try #require(try row(twinIdentifier))
-            #expect(kept.userOverridden)
-            #expect(kept.category == .transit)
-            #expect(kept.trip?.id == otherID)
-        }
-
-        #expect(await reset())
-        let judged = try #require(try row(tappedIdentifier))
-        #expect(!judged.userOverridden)
-        #expect(judged.category != .unclassified)
-        try expectTwinAsTheUserSetIt()
-
-        let deleting = ModelContext(container)
-        deleting.delete(try #require(try deleting.fetch(FetchDescriptor<Stay>(
-            predicate: #Predicate { $0.id == stayID })).first { $0.persistentModelID == tappedIdentifier }))
-        try deleting.save()
-        #expect(await !reset())
-        try expectTwinAsTheUserSetIt()
-    }
-
     @Test("Automatic whose save fails changes nothing and queues nothing, and says so")
     func failedAutomaticChangesNothing() async throws {
         let container = try TestSupport.makeInMemoryContainer()
@@ -794,13 +737,6 @@ struct TemporaryHomeSplitTests {
         kept.customName = "Erasmus week"
         let row = temporaryHome(ctx, until: 100)
         row.addKeptTrip(kept.id)
-        // A second copy of the declaration, as a second device leaves it: the keep counts from either.
-        let twin = TemporaryHome(label: "Erasmus", latitude: Self.brussels.lat,
-                                 longitude: Self.brussels.lon, startedAt: date(10),
-                                 endedAt: date(100))
-        twin.id = row.id
-        twin.timeZoneIdentifier = "GMT"
-        ctx.insert(twin)
         let loose = stay(ctx, Self.brussels, 30.2, 31.8, .destination)
         try ctx.save()
         let keptID = kept.id
@@ -1108,135 +1044,6 @@ struct TemporaryHomeSplitTests {
         #expect(DissolvedTripQueue.load(from: directory).map(\.id) == [other.id])
     }
 
-    @Test("two trip rows sharing an id that the covering splits leave one archive holding both rows' stays and the name one of them carried, and no trip with that id")
-    func uuidTwinsShareOneArchive() async throws {
-        let container = try TestSupport.makeInMemoryContainer()
-        let ctx = ModelContext(container)
-        seedAthens(ctx)
-        stay(ctx, Self.athens, 0.2, 9.4, .home)
-        let first = [stay(ctx, Self.brussels, 10.2, 12.8, .destination),
-                     stay(ctx, Self.ieper, 13.2, 13.8, .destination)]
-        let second = [stay(ctx, Self.bedburg, 14.2, 14.8, .destination)]
-        stay(ctx, Self.athens, 16.2, 20, .home)
-        let named = trip(ctx, first)
-        let twin = trip(ctx, second)
-        twin.id = named.id
-        twin.customName = "Erasmus"
-        let row = temporaryHome(ctx, until: 100)
-        try ctx.save()
-        let id = named.id
-
-        let classifier = await makeClassifier(container)
-        let box = SplitRecordBox()
-        await classifier.setDissolvedRecordSink { try box.append($0) }
-        #expect(await reconcile(classifier, row.id).isSettled)
-        #expect(box.split.count == 1)
-        let record = try #require(box.split.first)
-        #expect(record.id == id)
-        #expect(Set(record.stays.map(\.id)) == Set((first + second).map(\.id)))
-        #expect(record.customName == "Erasmus")
-        #expect(try trips(withID: id, container).isEmpty)
-    }
-
-    @Test("two trip rows sharing an id with different names and different stays leave one archive that keeps every name: the row holding the most stays gives the trip's name and the other is kept beside it, through the queue's file and its title scrubbing; Keep as One Trip puts the trip back under the first")
-    func uuidTwinNamesAreAllKept() async throws {
-        let container = try TestSupport.makeInMemoryContainer()
-        let ctx = ModelContext(container)
-        seedAthens(ctx)
-        stay(ctx, Self.athens, 0.2, 9.4, .home)
-        let first = [stay(ctx, Self.brussels, 10.2, 12.8, .destination),
-                     stay(ctx, Self.ieper, 13.2, 13.8, .destination)]
-        let second = [stay(ctx, Self.bedburg, 14.2, 14.8, .destination)]
-        stay(ctx, Self.athens, 16.2, 20, .home)
-        let named = trip(ctx, first)
-        named.customName = "Erasmus"
-        let twin = trip(ctx, second)
-        twin.id = named.id
-        twin.customName = "Bedburg weekend"
-        let row = temporaryHome(ctx, until: 100)
-        try ctx.save()
-        let id = named.id
-
-        let classifier = await makeClassifier(container)
-        let box = SplitRecordBox()
-        await classifier.setDissolvedRecordSink { try box.append($0) }
-        #expect(await reconcile(classifier, row.id).isSettled)
-        #expect(box.split.count == 1)
-        let record = try #require(box.split.first)
-        #expect(Set(record.stays.map(\.id)) == Set((first + second).map(\.id)))
-        #expect(record.customName == "Erasmus")
-        #expect(record.otherCustomNames == ["Bedburg weekend"])
-        let decoded = try JSONDecoder().decode(
-            DissolvedTripRecord.self, from: try JSONEncoder().encode(record))
-        #expect(decoded.otherCustomNames == ["Bedburg weekend"])
-        #expect(record.removingGeneratedTitleArtifacts().otherCustomNames == ["Bedburg weekend"])
-
-        #expect(await classifier.keepSplitTripWhole(record, pinnedTripIDs: []) == .kept)
-        let back = try trips(withID: id, container)
-        #expect(back.count == 1)
-        #expect(back.first?.customName == "Erasmus")
-        #expect(Set((back.first?.stays ?? []).map(\.id)) == Set((first + second).map(\.id)))
-    }
-
-    /// A named trip to the base with a side trip to Ieper whose stay is two
-    /// physical rows of one stay, as sync can leave it; `copySet` makes the
-    /// second row one the user set.
-    private func seedStayTwins(
-        _ container: ModelContainer, copySet: Bool
-    ) throws -> (row: UUID, trip: UUID, stays: [UUID]) {
-        let ctx = ModelContext(container)
-        seedAthens(ctx)
-        stay(ctx, Self.athens, 0.2, 9.4, .home)
-        let first = stay(ctx, Self.brussels, 10.2, 12.8, .destination)
-        let side = stay(ctx, Self.ieper, 13.2, 13.8, .destination)
-        let copy = stay(ctx, Self.ieper, 13.2, 13.8, .destination)
-        copy.id = side.id
-        copy.userOverridden = copySet
-        let last = stay(ctx, Self.brussels, 14.2, 15.8, .destination)
-        stay(ctx, Self.athens, 20.2, 25, .home)
-        let named = trip(ctx, [first, side, copy, last])
-        named.customName = "Erasmus"
-        let row = temporaryHome(ctx, until: 100)
-        try ctx.save()
-        return (row.id, named.id, [first.id, side.id, last.id])
-    }
-
-    @Test("two physical rows of one stay on a trip the covering splits are one stay in its archive; once the store keeps one row, Keep as One Trip puts the trip back")
-    func stayTwinsAreOneArchivedStay() async throws {
-        let container = try TestSupport.makeInMemoryContainer()
-        let (row, id, stays) = try seedStayTwins(container, copySet: false)
-        let classifier = await makeClassifier(container)
-        let box = SplitRecordBox()
-        await classifier.setDissolvedRecordSink { try box.append($0) }
-        #expect(await reconcile(classifier, row).isSettled)
-        let record = try #require(box.split.first)
-        #expect(record.stays.map(\.id) == stays)
-
-        // The store converges on one row of the stay.
-        let ctx = ModelContext(container)
-        let twinID = stays[1]
-        let rows = try ctx.fetch(FetchDescriptor<Stay>(predicate: #Predicate { $0.id == twinID }))
-        #expect(rows.count == 2)
-        ctx.delete(try #require(rows.last))
-        try ctx.save()
-        #expect(await classifier.keepSplitTripWhole(record, pinnedTripIDs: []) == .kept)
-        #expect(try membership(container)[id] == Set(stays))
-    }
-
-    @Test("two physical rows of one stay set differently cannot be one stay in an archive: the unit fails before anything changes and archives nothing")
-    func conflictingStayTwinsFailTheUnit() async throws {
-        let container = try TestSupport.makeInMemoryContainer()
-        let (row, id, _) = try seedStayTwins(container, copySet: true)
-        let classifier = await makeClassifier(container)
-        let box = SplitRecordBox()
-        await classifier.setDissolvedRecordSink { try box.append($0) }
-        let before = try storeState(container)
-        #expect(await reconcile(classifier, row) == .failed)
-        #expect(try storeState(container) == before)
-        #expect(box.records.isEmpty)
-        #expect(try trips(withID: id, container).count == 1)
-    }
-
     @Test("an archive that Keep as One Trip or Forget removed stays removed when the classifier's parked records are drained and appended, as healing's belt does",
           arguments: [false, true])
     func drainNeverBringsBackARemovedArchive(forget: Bool) async throws {
@@ -1427,11 +1234,6 @@ struct TemporaryHomeSplitTests {
         semester.aiGeneratedTitle = "Semester in Brussels"
         ctx.insert(HiddenPhoto(localIdentifier: "asset-1", tripID: semester.id))
         let row = temporaryHome(ctx)
-        // A second copy of the declaration: a keep is written on every row.
-        let twin = TemporaryHome(label: "Erasmus", latitude: Self.brussels.lat,
-                                 longitude: Self.brussels.lon, startedAt: date(10))
-        twin.id = row.id
-        ctx.insert(twin)
         try ctx.save()
         return (row.id, semester.id)
     }
@@ -1483,7 +1285,7 @@ struct TemporaryHomeSplitTests {
         let read = ModelContext(container)
         #expect(try read.fetch(FetchDescriptor<HiddenPhoto>()).map(\.tripID) == [split.tripID])
         let rows = try read.fetch(FetchDescriptor<TemporaryHome>())
-        #expect(rows.count == 2)
+        #expect(rows.count == 1)
         for row in rows { #expect(row.keptTripIDSet == [split.tripID]) }
 
         let kept = try storeState(container)
@@ -2137,41 +1939,6 @@ struct TemporaryHomeSplitTests {
         }
     }
 
-    @Test("duplicate archived hides produce one inherited row per logical photo, so normal dedup does not block an untouched Keep")
-    func duplicateArchivedHidesDoNotBlockKeep() async throws {
-        let container = try TestSupport.makeInMemoryContainer()
-        let (rowID, tripID) = try seedSemesterTrip(container)
-        let ctx = ModelContext(container)
-        let original = try #require(try ctx.fetch(FetchDescriptor<HiddenPhoto>()).first)
-        original.cloudIdentifier = "same-cloud-photo"
-        let twin = HiddenPhoto(localIdentifier: original.localIdentifier, tripID: tripID)
-        twin.id = original.id
-        twin.hiddenAt = original.hiddenAt
-        twin.cloudIdentifier = original.cloudIdentifier
-        ctx.insert(twin)
-        try ctx.save()
-        let classifier = await makeClassifier(container)
-        let box = SplitRecordBox()
-        await classifier.setDissolvedRecordSink { try box.append($0) }
-        #expect(await reconcile(classifier, rowID).isSettled)
-        let record = try #require(box.split.first)
-        #expect(record.photoAnnotations?.count == 2)
-        let copied = try ModelContext(container).fetch(FetchDescriptor<HiddenPhoto>())
-        #expect(copied.count == 1)
-        #expect(record.postSplitHolders?.first?.inheritedHiddenPhotoIDs == copied.map(\.id))
-        #expect(await PhotoAnnotationDeduplicator.deduplicateAll(modelContainer: container))
-        #expect(try ModelContext(container).fetch(FetchDescriptor<HiddenPhoto>()).map(\.id) == copied.map(\.id))
-        #expect(await classifier.keepSplitTripWhole(record, pinnedTripIDs: []) == .kept)
-        let returned = try ModelContext(container).fetch(FetchDescriptor<HiddenPhoto>())
-        #expect(!returned.isEmpty)
-        #expect(returned.allSatisfy {
-            $0.id == original.id && $0.tripID == tripID
-                && $0.localIdentifier == original.localIdentifier
-                && $0.cloudIdentifier == "same-cloud-photo"
-        })
-        #expect(try trips(withID: tripID, container).count == 1)
-    }
-
     @Test("a photo hidden twice on the original, once before its cloud id was known, is one inherited row per piece, so cloud-id backfill and dedup do not block an untouched Keep, which restores every archived row; with the other hide synced from another device, the photo's archived pin carries its cloud id",
           arguments: [false, true])
     func backfilledDuplicateHideDoesNotBlockKeep(otherDevice: Bool) async throws {
@@ -2294,35 +2061,6 @@ struct TemporaryHomeSplitTests {
         await TripDeduplicator.rekeyCarriedFavourites(
             modelContainer: split.container, defaults: defaults, pins: pins)
         #expect(pins.pinnedIDs == [split.tripID])
-    }
-
-    @Test("Keep removes inherited copies when all populated piece twins go, and logs the piece as carried onto the kept trip; it preserves them, and carries nothing, when an unrelated populated twin survives", arguments: [false, true])
-    func keepCleansInheritedRowsWithPopulatedTwins(survives: Bool) async throws {
-        let split = try await makeSplit(overriddenSide: false)
-        let (defaults, suite) = try makeDefaults()
-        defer { defaults.removePersistentDomain(forName: suite) }
-        let ctx = ModelContext(split.container)
-        let piece = try pieceHolding(split.ieper, split.container)
-        let twinMember: Stay
-        if survives {
-            twinMember = stay(ctx, Self.vienna, 50.2, 50.8, .destination)
-        } else {
-            let baseID = split.base[0]
-            twinMember = try #require(try ctx.fetch(FetchDescriptor<Stay>(
-                predicate: #Predicate { $0.id == baseID })).first)
-            for row in try ctx.fetch(FetchDescriptor<TemporaryHome>()) { row.removedAt = date(30) }
-        }
-        let twin = trip(ctx, [twinMember])
-        twin.id = piece.id
-        try ctx.save()
-        #expect(await split.classifier.keepSplitTripWhole(
-            split.record, pinnedTripIDs: [], defaults: UserDefaults(suiteName: suite)!) == .kept)
-        let rows = try ModelContext(split.container).fetch(FetchDescriptor<HiddenPhoto>())
-        #expect(rows.count == (survives ? 2 : 1))
-        #expect(Set(rows.map(\.tripID)) == (survives ? [split.tripID, piece.id] : [split.tripID]))
-        #expect(try trips(withID: piece.id, split.container).count == (survives ? 1 : 0))
-        if survives { #expect(try stayRow(twinMember.id, split.container).trip?.id == piece.id) }
-        #expect(TripDeduplicator.carriedWinners(defaults: defaults)[piece.id] == (survives ? nil : split.tripID))
     }
 
     nonisolated enum LaterWork: String, CaseIterable, Sendable {
@@ -2506,29 +2244,17 @@ struct TemporaryHomeSplitTests {
         #expect(try storeState(fixture.container) == before)
     }
 
-    @Test("Keep as One Trip keeps the archive when a recorded stay is missing or has a twin row, and changes nothing")
-    func missingOrAmbiguousStaysKeepTheRecord() async throws {
+    @Test("Keep as One Trip keeps the archive when a recorded stay is missing, and changes nothing")
+    func missingStaysKeepTheRecord() async throws {
         let split = try await makeSplit()
         let container = split.container
         let ctx = ModelContext(container)
-        let twinOf = try stayRow(split.base[1], container)
-        let twin = Stay(
-            startTime: twinOf.startTime, endTime: twinOf.endTime,
-            centroidLatitude: twinOf.centroidLatitude, centroidLongitude: twinOf.centroidLongitude,
-            h3IndexRes6: "S", pingCount: 2, distanceFromHomeKm: 0, pingIDs: [])
-        twin.id = twinOf.id
-        ctx.insert(twin)
-        try ctx.save()
-        var before = try storeState(container)
-        #expect(await split.classifier.keepSplitTripWhole(split.record, pinnedTripIDs: []) == .staysAmbiguous)
-        #expect(try storeState(container) == before)
-
         let missingID = split.base[0]
         for stay in try ctx.fetch(FetchDescriptor<Stay>(predicate: #Predicate { $0.id == missingID })) {
             ctx.delete(stay)
         }
         try ctx.save()
-        before = try storeState(container)
+        let before = try storeState(container)
         #expect(await split.classifier.keepSplitTripWhole(split.record, pinnedTripIDs: []) == .staysMissing)
         #expect(try storeState(container) == before)
     }

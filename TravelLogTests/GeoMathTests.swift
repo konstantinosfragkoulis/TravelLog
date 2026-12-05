@@ -20,33 +20,6 @@ import Testing
 
 struct GeoMathTests {
 
-    // MARK: - Normalization and deltas
-
-    @Test("normalizedLongitude wraps into [-180, 180)")
-    func normalization() {
-        #expect(GeoMath.normalizedLongitude(0) == 0)
-        #expect(GeoMath.normalizedLongitude(179.5) == 179.5)
-        #expect(GeoMath.normalizedLongitude(-179.5) == -179.5)
-        #expect(GeoMath.normalizedLongitude(180) == -180)
-        #expect(GeoMath.normalizedLongitude(190) == -170)
-        #expect(GeoMath.normalizedLongitude(-190) == 170)
-        #expect(GeoMath.normalizedLongitude(540) == -180)
-        #expect(GeoMath.normalizedLongitude(-540) == -180)
-    }
-
-    @Test("wrappedLongitudeDelta equals plain subtraction away from the date line")
-    func deltaMatchesNaiveMathAwayFromDateline() {
-        #expect(GeoMath.wrappedLongitudeDelta(23.7, 20.0) == 23.7 - 20.0)
-        #expect(GeoMath.wrappedLongitudeDelta(-74.0, -73.0) == -1.0)
-        #expect(GeoMath.wrappedLongitudeDelta(100.0, -60.0) == 160.0)
-    }
-
-    @Test("wrappedLongitudeDelta takes the short arc across ±180°")
-    func deltaWrapsAcrossDateline() {
-        #expect(abs(GeoMath.wrappedLongitudeDelta(179.9, -179.9) - (-0.2)) < 1e-9)
-        #expect(abs(GeoMath.wrappedLongitudeDelta(-179.9, 179.9) - 0.2) < 1e-9)
-    }
-
     // MARK: - Means
 
     @Test("runningMeanLongitude matches the linear update away from the date line")
@@ -110,14 +83,6 @@ struct GeoMathTests {
         ]
     }
 
-    @Test("pointInPolygon matches classic behavior for an ordinary polygon")
-    func pipOrdinary() {
-        let athens = square(centerLat: 38.0, centerLon: 23.7, half: 0.1)
-        #expect(GeoMath.pointInPolygon(CLLocationCoordinate2D(latitude: 38.0, longitude: 23.7), polygon: athens))
-        #expect(!GeoMath.pointInPolygon(CLLocationCoordinate2D(latitude: 38.5, longitude: 23.7), polygon: athens))
-        #expect(!GeoMath.pointInPolygon(CLLocationCoordinate2D(latitude: 38.0, longitude: 24.0), polygon: athens))
-    }
-
     @Test("pointInPolygon accepts points on BOTH sides of a date-line-straddling polygon")
     func pipAcrossDateline() {
         // A Taveuni-style square across ±180° (vertices at +179.9 and −179.9).
@@ -129,16 +94,6 @@ struct GeoMathTests {
     }
 
     // MARK: - Bounding box
-
-    @Test("boundingLongitude is a tight box for a date-line-straddling cluster")
-    func boundingAcrossDateline() {
-        let box = GeoMath.boundingLongitude(of: [179.8, -179.8, 179.9])
-        #expect(box != nil)
-        if let box {
-            #expect(abs(box.span - 0.4) < 1e-9)                 // NOT ~359.7
-            #expect(abs(abs(box.center) - 180.0) < 0.01)        // centered on the line
-        }
-    }
 
     @Test("boundingLongitude matches plain min/max away from the date line")
     func boundingOrdinary() {

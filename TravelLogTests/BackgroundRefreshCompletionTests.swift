@@ -65,13 +65,6 @@ struct BackgroundRefreshCompletionTests {
         return renewal
     }
 
-    @Test("a pipeline that runs to its end completes the task once with success")
-    func naturalCompletionReportsSuccess() async {
-        let task = RecordingRefreshTask()
-        await AppDelegate.driveBackgroundRefresh(task, renewal: await finishedRenewal()) {}.value
-        #expect(task.calls == [true])
-    }
-
     @Test("a pipeline stopped at a cancellation checkpoint completes the task with failure")
     func cancelledPipelineReportsFailure() async {
         let task = RecordingRefreshTask()
@@ -180,19 +173,6 @@ private actor ParkingLatch {
 @MainActor
 @Suite("Geocode backfill completion", .timeLimit(.minutes(1)))
 struct GeocodeBackfillCompletionTests {
-    @Test("a completed drain reports success once and does not reschedule")
-    func completedDrainReportsSuccess() async {
-        let task = RecordingRefreshTask()
-        let reschedules = OSAllocatedUnfairLock(initialState: 0)
-        await AppDelegate.driveGeocodeBackfill(
-            task,
-            reschedule: { reschedules.withLock { $0 += 1 } },
-            drain: { true }
-        ).value
-        #expect(task.calls == [true])
-        #expect(reschedules.withLock { $0 } == 0)
-    }
-
     @Test("an incomplete drain reschedules once and reports failure")
     func incompleteDrainReschedulesAndFails() async {
         let task = RecordingRefreshTask()

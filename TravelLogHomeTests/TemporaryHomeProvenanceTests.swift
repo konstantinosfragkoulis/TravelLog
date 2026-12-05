@@ -12,7 +12,6 @@
 //
 
 import Foundation
-import SwiftData
 import Testing
 @testable import TravelLog
 
@@ -23,19 +22,19 @@ private struct ProvenanceInjectedError: Error {}
 struct TemporaryHomeProvenanceTests {
 
     private typealias Place = (lat: Double, lon: Double)
-    private static let athens: Place = (38.0, 23.8)
-    private static let brussels: Place = (50.8911, 4.3161)
+    private static let placeville: Place = (35.816, 23.8)
+    private static let elara: Place = (46.541, 2.469)
     /// About 13 km north of the real home's pin: outside its measured area (the
     /// 10 km square), inside its declared 25 km circle. No city boundary.
-    private static let village: Place = (38.113, 23.778)
+    private static let village: Place = (35.929, 23.949)
     /// About 260 m east of the village: a second 1 km area over the first.
-    private static let villageEast: Place = (38.113, 23.781)
-    /// About 50 km north of Brussels.
-    private static let outing: Place = (51.3411, 4.3158)
-    /// Outside the Brussels urban centre.
-    private static let airport: Place = (50.90, 4.48)
+    private static let villageEast: Place = (35.929, 23.952)
+    /// About 50 km north of Port Elara.
+    private static let outing: Place = (46.991, 2.469)
+    /// Outside the Port Elara urban centre.
+    private static let airport: Place = (46.55, 2.619)
     /// About 16 km east of the real home's pin.
-    private static let nearAthens: Place = (38.0, 23.99)
+    private static let nearAthens: Place = (35.816, 24.155)
 
     private typealias Outcome = TripClassifier.TemporaryHomeReconciliationOutcome
     private static let nothing = Outcome.committed(
@@ -60,12 +59,12 @@ struct TemporaryHomeProvenanceTests {
         TemporaryHomeFixture.trip(ctx, stays, complete: true)
     }
 
-    /// The real home in Athens since long before the fixture, with a home stay on day 0.
+    /// The real home in Placeville since long before the fixture, with a home stay on day 0.
     @discardableResult
     private func seedAthens(_ ctx: ModelContext) -> Home {
-        let home = TemporaryHomeFixture.realHome(ctx, "Athens", at: Self.athens)
+        let home = TemporaryHomeFixture.realHome(ctx, "Placeville", at: Self.placeville)
         home.startedAt = date(-1000)
-        stay(ctx, Self.athens, day: 0, .home)
+        stay(ctx, Self.placeville, day: 0, .home)
         return home
     }
 
@@ -80,7 +79,7 @@ struct TemporaryHomeProvenanceTests {
 
     private func makeClassifier(_ container: ModelContainer) async -> TripClassifier {
         await TemporaryHomeFixture.classifier(
-            container, squares: [(1, Self.athens), (2, Self.brussels)],
+            container, squares: [(1, Self.placeville), (2, Self.elara)],
             discs: [Self.village, Self.villageEast])
     }
 
@@ -134,13 +133,13 @@ struct TemporaryHomeProvenanceTests {
         let container = try TestSupport.makeInMemoryContainer()
         let ctx = ModelContext(container)
         seedAthens(ctx)
-        let semester = temporaryHome(ctx, at: Self.brussels, from: 10)
+        let semester = temporaryHome(ctx, at: Self.elara, from: 10)
         // A stretch at home declared as a temporary home too: the real home claims it.
-        temporaryHome(ctx, at: Self.athens, from: 40)
-        let during = stay(ctx, Self.brussels, day: 20)
-        let atHome = stay(ctx, Self.athens, day: 50)
-        let before = stay(ctx, Self.brussels, day: 5)
-        stay(ctx, Self.athens, day: 7, .home)
+        temporaryHome(ctx, at: Self.placeville, from: 40)
+        let during = stay(ctx, Self.elara, day: 20)
+        let atHome = stay(ctx, Self.placeville, day: 50)
+        let before = stay(ctx, Self.elara, day: 5)
+        stay(ctx, Self.placeville, day: 7, .home)
         try ctx.save()
 
         await ordinaryPass(await makeClassifier(container))
@@ -160,13 +159,13 @@ struct TemporaryHomeProvenanceTests {
         let container = try TestSupport.makeInMemoryContainer()
         let ctx = ModelContext(container)
         seedAthens(ctx)
-        let later = temporaryHome(ctx, at: Self.brussels, from: 10)
-        let earlier = temporaryHome(ctx, at: Self.brussels, from: 8)
+        let later = temporaryHome(ctx, at: Self.elara, from: 10)
+        let earlier = temporaryHome(ctx, at: Self.elara, from: 8)
         let tiedLow = temporaryHome(ctx, at: Self.village, from: 10)
         let tiedHigh = temporaryHome(ctx, at: Self.villageEast, from: 10)
         tiedLow.id = try #require(UUID(uuidString: "00000000-0000-0000-0000-000000000001"))
         tiedHigh.id = try #require(UUID(uuidString: "FFFFFFFF-0000-0000-0000-000000000001"))
-        let atTheBase = stay(ctx, Self.brussels, day: 20)
+        let atTheBase = stay(ctx, Self.elara, day: 20)
         let atTheVillage = stay(ctx, Self.villageEast, day: 30)
         try ctx.save()
 
@@ -179,10 +178,10 @@ struct TemporaryHomeProvenanceTests {
             [HomeAnchor(later), HomeAnchor(earlier)]).map { TripClassifier.HomeRing($0) }
         #expect(canonical.map(\.homeID) == [earlier.id, later.id])
         #expect(TripClassifier.temporaryOwner(
-            stayStart: date(20), latitude: Self.brussels.lat, longitude: Self.brussels.lon,
+            stayStart: date(20), latitude: Self.elara.lat, longitude: Self.elara.lon,
             rings: rings) == later.id)
         #expect(TripClassifier.temporaryOwner(
-            stayStart: date(20), latitude: Self.brussels.lat, longitude: Self.brussels.lon,
+            stayStart: date(20), latitude: Self.elara.lat, longitude: Self.elara.lon,
             rings: canonical) == earlier.id)
     }
 
@@ -191,11 +190,11 @@ struct TemporaryHomeProvenanceTests {
         let container = try TestSupport.makeInMemoryContainer()
         let ctx = ModelContext(container)
         seedAthens(ctx)
-        let atHome = stay(ctx, Self.athens, day: 1)
+        let atHome = stay(ctx, Self.placeville, day: 1)
         // Before the real home's record: the prehistory pass claims it.
-        let prehistory = stay(ctx, Self.athens, day: -2000)
-        stay(ctx, Self.brussels, day: 3, days: 2)
-        stay(ctx, Self.athens, day: 6, .unclassified)
+        let prehistory = stay(ctx, Self.placeville, day: -2000)
+        stay(ctx, Self.elara, day: 3, days: 2)
+        stay(ctx, Self.placeville, day: 6, .unclassified)
         try ctx.save()
 
         let classifier = await makeClassifier(container)
@@ -213,7 +212,7 @@ struct TemporaryHomeProvenanceTests {
         let container = try TestSupport.makeInMemoryContainer()
         let ctx = ModelContext(container)
         seedAthens(ctx)
-        let semester = temporaryHome(ctx, at: Self.brussels, from: 10)
+        let semester = temporaryHome(ctx, at: Self.elara, from: 10)
         let semesterID = semester.id
         let nearHome = stay(ctx, Self.nearAthens, day: 8, .destination)
         let homeTrip = trip(ctx, [nearHome])
@@ -250,51 +249,6 @@ struct TemporaryHomeProvenanceTests {
 
     // Owners were keyed by stay id, so
     // the later cluster's temporary home overwrote the earlier one's.
-    @Test("This Wasn't a Trip records each physical row's own temporary home when two rows share one stay id at two temporary homes, and removing one of them frees only its row")
-    func demotionRecordsTheOwnerPerPhysicalRow() async throws {
-        let container = try TestSupport.makeInMemoryContainer()
-        let ctx = ModelContext(container)
-        seedAthens(ctx)
-        let vienna: Place = (48.1764, 16.2938)
-        let brusselsID = temporaryHome(ctx, at: Self.brussels, from: 10).id
-        let viennaID = temporaryHome(ctx, at: vienna, from: 10).id
-        let atBrussels = stay(ctx, Self.brussels, day: 20, .destination)
-        let atVienna = stay(ctx, vienna, day: 20, .destination)
-        atVienna.id = atBrussels.id
-        let journey = trip(ctx, [atBrussels, atVienna])
-        try ctx.save()
-        let (brusselsRow, viennaRow) = (atBrussels.persistentModelID, atVienna.persistentModelID)
-        func physical(_ row: PersistentIdentifier) throws -> Stay {
-            try #require(try rows(atBrussels.id, container).first { $0.persistentModelID == row })
-        }
-
-        let classifier = await makeClassifier(container)
-        await classifier.primeShapeForTesting(
-            latitude: vienna.lat, longitude: vienna.lon,
-            shape: TemporaryHomeFixture.squareShape(id: 3, around: vienna))
-        #expect(await classifier.demoteTripToHomeArea(
-            tripID: journey.id, tripIdentifier: journey.persistentModelID)
-            == .demoted(tripName: journey.displayName))
-        for (row, owner) in [(brusselsRow, brusselsID), (viennaRow, viennaID)] {
-            let demoted = try physical(row)
-            #expect(demoted.category == .home)
-            #expect(demoted.userOverridden)
-            #expect(demoted.temporaryHomeID == owner)
-        }
-
-        try markRemoved(viennaID, container)
-        #expect(await reconcile(classifier, viennaID)
-                == .committed(stamped: 0, freed: 1, rebuiltTrips: 0, protectedTrips: 0))
-        let freed = try physical(viennaRow)
-        #expect(freed.category == .unclassified)
-        #expect(freed.temporaryHomeID == nil)
-        #expect(!freed.userOverridden)
-        let left = try physical(brusselsRow)
-        #expect(left.category == .home)
-        #expect(left.temporaryHomeID == brusselsID)
-        #expect(try corrections(container).map(\.homeID) == [brusselsID])
-    }
-
     // MARK: - What a unit may release
 
     @Test("a stay the ordinary pass made home while a pin move was still owed records the moved temporary home, so its removal frees it, while an older home stay at the same spot that records none stays home")
@@ -303,7 +257,7 @@ struct TemporaryHomeProvenanceTests {
         let ctx = ModelContext(container)
         seedAthens(ctx)
         let legacy = stay(ctx, Self.village, day: 2, .home)
-        let id = temporaryHome(ctx, at: Self.brussels, from: 10).id
+        let id = temporaryHome(ctx, at: Self.elara, from: 10).id
         try ctx.save()
 
         // The pin moves to the village; its reconciliation fails a required read.
@@ -336,7 +290,7 @@ struct TemporaryHomeProvenanceTests {
         #expect(try stored(legacy.id, container).category == .home)
     }
 
-    @Test("an ordinary pass whose save fails leaves the stay it stamped unclassified and recording nothing, its same-id twin at the real home keeps its own state, and a later removal frees neither")
+    @Test("an ordinary pass whose save fails leaves the stay it stamped unclassified and recording nothing, a home stay at the real home keeps its own state, and a later removal frees neither")
     func rolledBackStampLeavesNoProvenance() async throws {
         let container = try TestSupport.makeInMemoryContainer()
         let ctx = ModelContext(container)
@@ -344,63 +298,29 @@ struct TemporaryHomeProvenanceTests {
         let legacy = stay(ctx, Self.village, day: 2, .home)
         let id = temporaryHome(ctx, at: Self.village, from: 10).id
         let live = stay(ctx, Self.village, day: 20)
-        // A copy of the same stay id at the real home, home by the real ring.
-        let twin = stay(ctx, Self.athens, day: 20, .home)
-        twin.id = live.id
+        // A stay at the same time at the real home, home by the real ring.
+        let atHome = stay(ctx, Self.placeville, day: 20, .home)
         try ctx.save()
 
         let classifier = await makeClassifier(container)
         _ = await classifier.classifyAndAssembleTripsReportingChangesWithGates(
             maxStaysPerCall: nil, gate: PipelineGate(forTesting: ()),
             beforeSave: { throw ProvenanceInjectedError() })
-        func copies() throws -> (village: Stay, athens: Stay) {
-            let found = try rows(live.id, container)
-            try #require(found.count == 2)
-            let village = try #require(found.first { $0.centroidLatitude == Self.village.lat })
-            let athens = try #require(found.first { $0.centroidLatitude == Self.athens.lat })
-            return (village, athens)
+        func copies() throws -> (village: Stay, placeville: Stay) {
+            (try stored(live.id, container), try stored(atHome.id, container))
         }
         var state = try copies()
         #expect(state.village.category == .unclassified)
         #expect(state.village.temporaryHomeID == nil)
-        #expect(state.athens.category == .home)
-        #expect(state.athens.temporaryHomeID == nil)
+        #expect(state.placeville.category == .home)
+        #expect(state.placeville.temporaryHomeID == nil)
 
         try markRemoved(id, container)
         #expect(await reconcile(await makeClassifier(container), id) == Self.nothing)
         state = try copies()
         #expect(state.village.category == .unclassified)
-        #expect(state.athens.category == .home)
+        #expect(state.placeville.category == .home)
         #expect(try stored(legacy.id, container).category == .home)
-    }
-
-    @Test("of two rows with one temporary home's id and different dates, only the stays the winning row made home are freed when both move their start")
-    func temporaryHomeTwinsFreeOnlyWhatTheWinnerStamped() async throws {
-        let container = try TestSupport.makeInMemoryContainer()
-        let ctx = ModelContext(container)
-        seedAthens(ctx)
-        let winner = temporaryHome(ctx, at: Self.brussels, from: 5)
-        winner.modifiedAt = date(50)
-        let loser = temporaryHome(ctx, at: Self.brussels, from: 1)
-        loser.id = winner.id
-        loser.modifiedAt = date(40)
-        let id = winner.id
-        let older = stay(ctx, Self.brussels, day: 2, .home)
-        let beforeTheWinner = stay(ctx, Self.brussels, day: 3)
-        let insideBoth = stay(ctx, Self.brussels, day: 7)
-        try ctx.save()
-
-        #expect(await reconcile(await makeClassifier(container), id)
-                == .committed(stamped: 1, freed: 0, rebuiltTrips: 0, protectedTrips: 0))
-        #expect(try stored(insideBoth.id, container).temporaryHomeID == id)
-        #expect(try stored(beforeTheWinner.id, container).category == .unclassified)
-
-        try editRows(id, container) { $0.startedAt = date(10) }
-        #expect(await reconcile(await makeClassifier(container), id)
-                == .committed(stamped: 0, freed: 1, rebuiltTrips: 0, protectedTrips: 0))
-        #expect(try stored(insideBoth.id, container).category == .unclassified)
-        #expect(try stored(beforeTheWinner.id, container).category == .unclassified)
-        #expect(try stored(older.id, container).category == .home)
     }
 
     @Test("two temporary homes over one place, removed in either order: the stay they share stays home after the first removal, recording the one left, and is freed once, at the last",
@@ -409,9 +329,9 @@ struct TemporaryHomeProvenanceTests {
         let container = try TestSupport.makeInMemoryContainer()
         let ctx = ModelContext(container)
         seedAthens(ctx)
-        let a = temporaryHome(ctx, at: Self.brussels, from: 10).id
-        let b = temporaryHome(ctx, at: Self.brussels, from: 10).id
-        let shared = stay(ctx, Self.brussels, day: 20)
+        let a = temporaryHome(ctx, at: Self.elara, from: 10).id
+        let b = temporaryHome(ctx, at: Self.elara, from: 10).id
+        let shared = stay(ctx, Self.elara, day: 20)
         try ctx.save()
         #expect(await reconcile(await makeClassifier(container), a)
                 == .committed(stamped: 1, freed: 0, rebuiltTrips: 0, protectedTrips: 0))
@@ -441,11 +361,11 @@ struct TemporaryHomeProvenanceTests {
         let container = try TestSupport.makeInMemoryContainer()
         let ctx = ModelContext(container)
         seedAthens(ctx)
-        let id = temporaryHome(ctx, at: Self.brussels, from: 10).id
+        let id = temporaryHome(ctx, at: Self.elara, from: 10).id
         for offset in 0..<16 {
-            stay(ctx, Self.brussels, day: 20 + Double(offset), days: 0.5, source: .photoImport)
+            stay(ctx, Self.elara, day: 20 + Double(offset), days: 0.5, source: .photoImport)
         }
-        let live = stay(ctx, Self.brussels, day: 40)
+        let live = stay(ctx, Self.elara, day: 40)
         try ctx.save()
         #expect(await reconcile(await makeClassifier(container), id)
                 == .committed(stamped: 17, freed: 0, rebuiltTrips: 0, protectedTrips: 0))
@@ -496,10 +416,10 @@ struct TemporaryHomeProvenanceTests {
         let container = try TestSupport.makeInMemoryContainer()
         let ctx = ModelContext(container)
         seedAthens(ctx)
-        let a = temporaryHome(ctx, at: Self.brussels, from: 10).id
-        let b = temporaryHome(ctx, at: Self.brussels, from: 15).id
-        let onlyA = stay(ctx, Self.brussels, day: 12)
-        let both = stay(ctx, Self.brussels, day: 30)
+        let a = temporaryHome(ctx, at: Self.elara, from: 10).id
+        let b = temporaryHome(ctx, at: Self.elara, from: 15).id
+        let onlyA = stay(ctx, Self.elara, day: 12)
+        let both = stay(ctx, Self.elara, day: 30)
         try ctx.save()
         #expect(await reconcile(await makeClassifier(container), a)
                 == .committed(stamped: 2, freed: 0, rebuiltTrips: 0, protectedTrips: 0))
@@ -551,7 +471,7 @@ struct TemporaryHomeProvenanceTests {
     func realClaimDoesNotBlockRequiredTemporaryHandoff() async throws {
         let container = try TestSupport.makeInMemoryContainer()
         let ctx = ModelContext(container)
-        let athens = seedAthens(ctx)
+        let placeville = seedAthens(ctx)
         let legacy = stay(ctx, Self.village, day: 2, .home)
         let a = temporaryHome(ctx, at: Self.village, from: 10).id
         let shared = stay(ctx, Self.village, day: 30)
@@ -564,17 +484,17 @@ struct TemporaryHomeProvenanceTests {
         let later = ModelContext(container)
         let correction = HomeAreaOverride(
             kind: .include, centerLatitude: Self.village.lat, centerLongitude: Self.village.lon,
-            radiusKm: 1, homeID: athens.id)
+            radiusKm: 1, homeID: placeville.id)
         later.insert(correction)
         let b = temporaryHome(later, at: Self.village, from: 15).id
         try later.save()
         let correctionID = correction.id
         #expect(await reconcile(await makeClassifier(container), b) == Self.nothing)
 
-        // The first one's pin moves to Brussels. Nothing moves; the hand is saved.
+        // The first one's pin moves to Port Elara. Nothing moves; the hand is saved.
         try editRows(a, container) { row in
-            row.latitude = Self.brussels.lat
-            row.longitude = Self.brussels.lon
+            row.latitude = Self.elara.lat
+            row.longitude = Self.elara.lon
         }
         let classifier = await makeClassifier(container)
         await classifier.failNextReconciliationSaveForTesting()
@@ -609,13 +529,13 @@ struct TemporaryHomeProvenanceTests {
         let container = try TestSupport.makeInMemoryContainer()
         let ctx = ModelContext(container)
         seedAthens(ctx)
-        let a = temporaryHome(ctx, at: Self.brussels, from: 10).id
-        let days = [20.0, 40, 60, 80].map { stay(ctx, Self.brussels, day: $0).id }
+        let a = temporaryHome(ctx, at: Self.elara, from: 10).id
+        let days = [20.0, 40, 60, 80].map { stay(ctx, Self.elara, day: $0).id }
         try ctx.save()
         #expect(await reconcile(await makeClassifier(container), a)
                 == .committed(stamped: 4, freed: 0, rebuiltTrips: 0, protectedTrips: 0))
         let second = ModelContext(container)
-        let b = temporaryHome(second, at: Self.brussels, from: 50).id
+        let b = temporaryHome(second, at: Self.elara, from: 50).id
         try second.save()
         #expect(await reconcile(await makeClassifier(container), b) == Self.nothing)
 

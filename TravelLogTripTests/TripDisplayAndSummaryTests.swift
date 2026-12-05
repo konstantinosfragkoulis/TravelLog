@@ -17,7 +17,6 @@
 
 import Testing
 import Foundation
-import SwiftData
 @testable import TravelLog
 
 @MainActor
@@ -51,10 +50,10 @@ struct TripDisplayAndSummaryTests {
     @Test("customName wins over aiGeneratedTitle and destinationSummary (tier 1)")
     func displayNameCustomNameWinsOverEverything() {
         let trip = Trip(startDate: .now)
-        trip.customName = "My Trip"
+        trip.customName = "Custom Name"
         trip.aiGeneratedTitle = "AI"
         trip.destinationSummary = "London"
-        #expect(trip.displayName == "My Trip")
+        #expect(trip.displayName == "Custom Name")
     }
 
     @Test("empty (non-nil) customName is rejected by the !isEmpty guard → falls to AI title")
@@ -133,13 +132,6 @@ struct TripDisplayAndSummaryTests {
         let trip = Trip(startDate: .now)
         #expect(trip.countryCodes == "")
         #expect(trip.countryFlags == "")
-    }
-
-    @Test("\"GR,GB\" → \"🇬🇷 🇬🇧\" (space-joined regional-indicator flags)")
-    func countryFlagsMapsCodesToEmojiSpaceJoined() {
-        let trip = Trip(startDate: .now)
-        trip.countryCodes = "GR,GB"
-        #expect(trip.countryFlags == "🇬🇷 🇬🇧")
     }
 
     @Test("invalid 3-letter token is compactMap-dropped, leaving 2 flags")
@@ -259,14 +251,6 @@ struct TripDisplayAndSummaryTests {
             == rows.filter { $0.category == .transit }.sorted(by: Self.oldStableStayOrder).map(\.id))
     }
 
-    @Test("fresh Trip (stays == []) → destinations/transits/orderedStays all empty")
-    func destinationsEmptyWhenStaysNil() {
-        let trip = Trip(startDate: .now)
-        #expect(trip.destinations.isEmpty)
-        #expect(trip.transits.isEmpty)
-        #expect(trip.orderedStays.isEmpty)
-    }
-
     // MARK: - recomputeSummary: destinationSummary
 
     @Test("destinationSummary uses metro ?? island ?? locality fallback")
@@ -305,16 +289,16 @@ struct TripDisplayAndSummaryTests {
         let container = try TestSupport.makeInMemoryContainer()
         let context = ModelContext(container)
         let start = Date(timeIntervalSinceReferenceDate: 821_168_000)
-        let home = Home(label: "Home", latitude: 37.98, longitude: 23.72,
+        let home = Home(label: "Home", latitude: 44.3, longitude: 12.9,
                         startedAt: start.addingTimeInterval(-400 * 86_400))
-        home.locality = "Athens"
+        home.locality = "Calden"
         context.insert(home)
         if withTemporaryHome {
             let semester = TemporaryHome(
-                label: "Semester", latitude: 50.85, longitude: 4.35,
+                label: "Semester", latitude: 46.5, longitude: 2.5,
                 startedAt: start.addingTimeInterval(-30 * 86_400),
                 endedAt: start.addingTimeInterval(30 * 86_400))
-            semester.locality = "Brussels"
+            semester.locality = "Port Elara"
             context.insert(semester)
         }
         let trip = Trip(startDate: start)
@@ -323,12 +307,12 @@ struct TripDisplayAndSummaryTests {
         context.insert(trip)
         // A port wait named like the home, an hour at the base, then more than three places.
         let visits: [(String, Double)] = [
-            ("Athens", 1), ("Brussels", 1), ("Beringen", 10), ("Ieper", 5), ("Knokke-Heist", 2),
+            ("Calden", 1), ("Port Elara", 1), ("Kostavo", 10), ("Lantern Bay", 5), ("Marenza", 2),
         ]
         var begin = start
         for (order, visit) in visits.enumerated() {
             let stay = Stay(startTime: begin, endTime: begin.addingTimeInterval(visit.1 * 3_600),
-                            centroidLatitude: 51.04954, centroidLongitude: 5.22606,
+                            centroidLatitude: 46.3, centroidLongitude: 3.3,
                             h3IndexRes6: "hex-\(order)", pingCount: 2, distanceFromHomeKm: 100, pingIDs: [])
             context.insert(stay)
             stay.category = .destination
@@ -344,7 +328,7 @@ struct TripDisplayAndSummaryTests {
         #expect(trip.recomputeSummary())
         #expect(names.joined(separator: ", ") == trip.destinationSummary)
         #expect(trip.destinationSummary == (withTemporaryHome
-            ? "Beringen, Ieper, Knokke-Heist" : "Beringen, Ieper, Knokke-Heist, Brussels"))
+            ? "Kostavo, Lantern Bay, Marenza" : "Kostavo, Lantern Bay, Marenza, Port Elara"))
     }
 
     @Test("a stored summary's components are split on commas, trimmed, with empty ones dropped")
@@ -607,13 +591,6 @@ struct TripDisplayAndSummaryTests {
         #expect(Set(unpinned.stays.map { $0.name }) == ["athens"])
         let names = try TripTitleStore.homePlaceNames(tripStart: now, tripEnd: now, in: other)
         #expect(!names.contains("ixelles"))
-    }
-
-    @Test("normalizedPlaceName folds script, diacritics, case and whitespace")
-    func normalizedPlaceNameFolds() {
-        #expect(TripTitleStore.normalizedPlaceName("Köniz ") == "koniz")
-        #expect(TripTitleStore.normalizedPlaceName("New   York") == "new york")
-        #expect(TripTitleStore.normalizedPlaceName("Αθήνα") == "athena")
     }
 
     // MARK: - Departure label

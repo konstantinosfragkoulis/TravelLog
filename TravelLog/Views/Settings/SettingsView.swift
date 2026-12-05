@@ -6,7 +6,6 @@
 //
 
 import SwiftUI
-import SwiftData
 import CoreLocation
 import UIKit
 import UserNotifications
@@ -47,8 +46,10 @@ struct SettingsView: View {
     @AppStorage(AppDelegate.lastCloudKitErrorKey) private var lastCloudKitError = ""
     /// Seconds since the reference date; 0 means no successful sync recorded.
     @AppStorage(AppDelegate.lastSuccessfulCloudSyncAtKey) private var lastSuccessfulCloudSyncAt: Double = 0
-    @State private var showRestartAlert = false
-    @State private var pendingSyncToggleValue = false
+    /// Starts and stops sync on the switch; its phase and record lists drive
+    /// the rows under it.
+    private var cloudSync: CloudSyncController { .shared }
+    @State private var showAdoptAccountConfirmation = false
     @State private var showPrivacyPolicy = false
 
     @AppStorage(NotificationService.countryWelcomeEnabledKey) private var countryWelcomeEnabled = false
@@ -128,17 +129,23 @@ struct SettingsView: View {
         } message: { message in
             Text(message)
         }
-        .alert("Restart Required", isPresented: $showRestartAlert) {
-            Button("OK") {
-                iCloudSyncEnabled = pendingSyncToggleValue
+        .confirmationDialog(
+            String(
+                localized: "settings.icloud.adopt-account.title",
+                defaultValue: "Sync with this iCloud account?",
+                comment: "Title of the confirmation before Travel Log syncs with a different iCloud account than before."),
+            isPresented: $showAdoptAccountConfirmation,
+            titleVisibility: .visible
+        ) {
+            Button(adoptAccountButtonTitle) {
+                Task { await cloudSync.adoptCurrentAccount() }
             }
             Button("Cancel", role: .cancel) {}
         } message: {
-            if pendingSyncToggleValue {
-                Text("Enabling iCloud sync requires closing and reopening the app. Your data will begin syncing after you relaunch.")
-            } else {
-                Text("Disabling iCloud sync requires closing and reopening the app. Your data will remain on this device.")
-            }
+            Text(String(
+                localized: "settings.icloud.adopt-account.message",
+                defaultValue: "Your travel data on this device will be uploaded to the iCloud account you are signed in to now. The other account keeps its copy.",
+                comment: "Message of the confirmation before Travel Log syncs with a different iCloud account than before."))
         }
         .alert(
             String(
@@ -165,9 +172,16 @@ struct SettingsView: View {
     private var iCloudSyncStatus: AppDelegate.ICloudSyncStatus {
         AppDelegate.iCloudSyncStatus(
             preference: iCloudSyncEnabled,
-            syncsThisLaunch: AppDelegate.storeSyncsWithCloudThisLaunch,
+            phase: cloudSync.phase,
             lastSyncedAt: lastSuccessfulCloudSyncAt > 0
                 ? Date(timeIntervalSinceReferenceDate: lastSuccessfulCloudSyncAt) : nil)
+    }
+
+    private var adoptAccountButtonTitle: String {
+        String(
+            localized: "settings.icloud.adopt-account.action",
+            defaultValue: "Sync With This Account",
+            comment: "Settings button, and its confirmation button, that makes Travel Log sync with the iCloud account signed in now.")
     }
 
     @ViewBuilder
@@ -175,16 +189,6 @@ struct SettingsView: View {
         switch iCloudSyncStatus {
         case .off:
             EmptyView()
-        case .startsNextLaunch:
-            iCloudSyncStatusText(String(
-                localized: "settings.icloud.status.starts-next-launch",
-                defaultValue: "iCloud Sync starts after you close Travel Log and open it again.",
-                comment: "Settings note under the iCloud Sync toggle when sync is on but this launch opened without iCloud."))
-        case .stopsNextLaunch:
-            iCloudSyncStatusText(String(
-                localized: "settings.icloud.status.stops-next-launch",
-                defaultValue: "iCloud Sync stops after you close Travel Log and open it again.",
-                comment: "Settings note under the iCloud Sync toggle when sync is off but this launch still syncs."))
         case .waitingForFirstSync:
             iCloudSyncStatusText(String(
                 localized: "settings.icloud.status.waiting",
@@ -196,6 +200,72 @@ struct SettingsView: View {
                     localized: "settings.icloud.status.last-synced",
                     defaultValue: "Last synced \(Self.lastSyncedPhrase(date, now: context.date))",
                     comment: "Settings note under the iCloud Sync toggle; the argument is a relative time such as \"5 minutes ago\"."))
+            }
+        case .signedOut:
+            iCloudSyncStatusText(String(
+                localized: "settings.icloud.status.signed-out",
+                defaultValue: "Sign in to iCloud to sync.",
+                comment: "Settings note under the iCloud Sync toggle when the device has no iCloud account."))
+        case .accountChanged:
+            iCloudSyncStatusText(String(
+                localized: "settings.icloud.status.account-changed",
+                defaultValue: "You are signed in to a different iCloud account than the one Travel Log synced with.",
+                comment: "Settings note under the iCloud Sync toggle when another iCloud account is signed in; sync waits for confirmation."))
+            Button(adoptAccountButtonTitle) {
+                showAdoptAccountConfirmation = true
+            }
+        case .quotaExceeded:
+            iCloudSyncStatusText(String(
+                localized: "settings.icloud.status.quota-exceeded",
+                defaultValue: "Your iCloud storage is full. Changes stay on this device until there is space.",
+                comment: "Settings note under the iCloud Sync toggle when iCloud storage is full."))
+        case .zonePurged:
+            iCloudSyncStatusText(String(
+                localized: "settings.icloud.status.zone-purged",
+                defaultValue: "Your Travel Log data was deleted from iCloud, so iCloud Sync turned off.",
+                comment: "Settings note under the iCloud Sync toggle after the user deleted the app's iCloud data."))
+        }
+    }
+
+    /// Rows that stay on this device: too large to sync, or written by a
+    /// newer version of the app. Record names, like the error detail above.
+    @ViewBuilder
+    private var iCloudUnsyncedRecordRows: some View {
+        if !cloudSync.oversizedRecordNames.isEmpty {
+            iCloudRecordList(
+                title: String(
+                    localized: "settings.icloud.oversized.title",
+                    defaultValue: "Too large to sync:",
+                    comment: "Settings heading above the list of items too large for iCloud; they stay on this device."),
+                names: cloudSync.oversizedRecordNames)
+        }
+        if !cloudSync.recordsNeedingUpdate.isEmpty {
+            iCloudRecordList(
+                title: String(
+                    localized: "settings.icloud.needs-update.title",
+                    defaultValue: "Update Travel Log to sync:",
+                    comment: "Settings heading above the list of iCloud items saved by a newer version of Travel Log."),
+                names: cloudSync.recordsNeedingUpdate)
+        }
+    }
+
+    private static let iCloudRecordListLimit = 10
+
+    private func iCloudRecordList(title: String, names: Set<String>) -> some View {
+        let sorted = names.sorted()
+        return VStack(alignment: .leading, spacing: 4) {
+            Text(title)
+                .font(.caption.bold())
+                .foregroundStyle(AppTheme.attention)
+            ForEach(sorted.prefix(Self.iCloudRecordListLimit), id: \.self) { name in
+                Text(verbatim: name)
+                    .font(.caption2.monospaced())
+                    .foregroundStyle(.secondary)
+            }
+            if sorted.count > Self.iCloudRecordListLimit {
+                Text(verbatim: "+\((sorted.count - Self.iCloudRecordListLimit).formatted())")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
             }
         }
     }
@@ -220,18 +290,14 @@ struct SettingsView: View {
                 SettingsTileLabel("Tracking Status", systemImage: "location", meaning: .record)
             }
 
-            Toggle(isOn: Binding(
-                get: { iCloudSyncEnabled },
-                set: { newValue in
-                    pendingSyncToggleValue = newValue
-                    showRestartAlert = true
-                }
-            )) {
+            // The engine follows the switch in this process.
+            Toggle(isOn: $iCloudSyncEnabled) {
                 SettingsTileLabel("iCloud Sync", systemImage: "icloud", meaning: .record)
             }
             .tint(.green)
 
             iCloudSyncStatusRow
+            iCloudUnsyncedRecordRows
 
             if !lastCloudKitError.isEmpty {
                 VStack(alignment: .leading, spacing: 4) {
@@ -519,7 +585,6 @@ struct SettingsView: View {
     @ViewBuilder
     private var memoriesSection: some View {
         Section {
-            // One entry per year: retained same-id twins share an identity.
             ForEach(YearWrapped.presented(yearWrappedEntries), id: \.year) { entry in
                 Button {
                     WrappedPresenter.shared.requestYear(entry.year)

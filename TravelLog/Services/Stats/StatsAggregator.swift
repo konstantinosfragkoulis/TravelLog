@@ -4,7 +4,6 @@
 //
 
 import Foundation
-import SwiftData
 import CoreLocation
 import os
 
@@ -274,13 +273,10 @@ nonisolated enum StatsAggregator {
     ] }
 
     /// Own the worker so a superseded view refresh also stops its work.
-    /// `importPingRevision`: `StoreChangeTracker.revision(for: importPingChanges)`
-    /// read before the call, so an unchanged import-ping surplus is reused.
     static func load(
         container: ModelContainer,
         now: Date = .now,
         calendar: Calendar = .current,
-        importPingRevision: Int? = nil,
         checkCancellation: @escaping @Sendable () throws -> Void = {}
     ) async throws -> Aggregates {
         try Task.checkCancellation()
@@ -290,16 +286,14 @@ nonisolated enum StatsAggregator {
         let worker = Task.detached(priority: .userInitiated) {
             #if DEBUG
             return try $readFailureForTesting.withValue(readFailure) {
-                try compute(container: container, now: now, calendar: calendar,
-                            importPingRevision: importPingRevision) {
+                try compute(container: container, now: now, calendar: calendar) {
                     try Task.checkCancellation()
                     try checkCancellation()
                     try Task.checkCancellation()
                 }
             }
             #else
-            return try compute(container: container, now: now, calendar: calendar,
-                               importPingRevision: importPingRevision) {
+            return try compute(container: container, now: now, calendar: calendar) {
                 try Task.checkCancellation()
                 try checkCancellation()
                 try Task.checkCancellation()
@@ -320,7 +314,6 @@ nonisolated enum StatsAggregator {
         now: Date = .now,
         usingProjection: Bool = true,
         calendar: Calendar = .current,
-        importPingRevision: Int? = nil,
         checkCancellation: () throws -> Void = Task.checkCancellation
     ) throws -> Aggregates {
         try checkCancellation()
@@ -378,6 +371,9 @@ nonisolated enum StatsAggregator {
             }
         )
         if usingProjection { visitedDescriptor.propertiesToFetch = aggregateStayProperties }
+        // The newest logged change before the stay reads: unchanged after
+        // them, they all saw one state of the store.
+        let staysReadToken = try? context.newestChangeToken()
         let visitedStays = try fetching(.visited) { try context.fetch(visitedDescriptor) }
         var transitDescriptor = FetchDescriptor<Stay>(
             predicate: #Predicate { $0.categoryRaw == "transit" }
@@ -421,9 +417,7 @@ nonisolated enum StatsAggregator {
         }
 
         let totalPings = try counting(.pingCount) {
-            try context.fetchCount(FetchDescriptor<LocationPing>()) - importPingTwinSurplus(
-                in: context, container: container, revision: importPingRevision,
-                checkCancellation: checkCancellation)
+            try context.fetchCount(FetchDescriptor<LocationPing>())
         }
         let totalStays = try counting(.stayCount) { try context.fetchCount(FetchDescriptor<Stay>()) }
 
@@ -449,7 +443,20 @@ nonisolated enum StatsAggregator {
         let departedStayIDs = Set(try fetching(.visits) { Array(try Visit.departedStayIDs(in: context)) })
         // The map's and the widget's read of the fixes in the air, so the
         // three hex counts hide the same cells.
-        let airborneStayIDs = Set(try fetching(.airborne) { Array(try HexVisibility.airborneStayIDs(in: context)) })
+        // The three category reads hold every stay when their rows add up to
+        // the stay count (no other category exists), no read failed and no
+        // change landed between the reads (a stay moving between categories
+        // could be read twice and another missed): the fixes in the air and
+        // the trips' spans are then picked from them rather than read again
+        // (a scan per flight window, a read per trip).
+        let allStays: [Stay]? = !degraded
+            && visitedStays.count + transitStays.count + unclassifiedStays.count == totalStays
+            && staysReadToken != nil && (try? context.newestChangeToken()) == staysReadToken
+            ? visitedStays + transitStays + unclassifiedStays : nil
+        let airborneStayIDs = Set(try fetching(.airborne) {
+            Array(try allStays.map { try HexVisibility.airborneStayIDs(in: context, allStays: $0) }
+                ?? HexVisibility.airborneStayIDs(in: context))
+        })
 
         // Each row's fields are read once; every reduction below works on values.
         // Copies check cancellation per row, as the model-read passes did.
@@ -475,6 +482,7 @@ nonisolated enum StatsAggregator {
                 return CollectionsAggregator.StayRow($0)
             },
             tripSpans: tripSpans,
+            spansFrom: allStays.map { (stays: $0, context: context, token: staysReadToken) },
             trips: trips,
             hexVisits: hexVisits,
             totalPings: totalPings,
@@ -524,63 +532,6 @@ nonisolated enum StatsAggregator {
         let latitude: Double
         let longitude: Double
         let radiusKm: Double
-    }
-
-    /// Extra physical rows among photo, Timeline and GPX pings that share a
-    /// UUID: two restores of one backup keep equal-rank twins
-    /// (`PhotoImportPingDeduplicator`), and Passport counts each ping once.
-    /// Reads projected ids in batches, checking cancellation as it goes.
-    static func importPingTwinSurplus(
-        in context: ModelContext, checkCancellation: () throws -> Void = {}
-    ) throws -> Int {
-        var descriptor = FetchDescriptor<LocationPing>(predicate: #Predicate {
-            $0.sourceRaw == "photoImport" || $0.sourceRaw == "timelineImport"
-                || $0.sourceRaw == "gpxImport"
-        })
-        descriptor.propertiesToFetch = [\.id]
-        var seen = Set<UUID>()
-        var surplus = 0
-        var visited = 0
-        try checkCancellation()
-        try context.enumerate(descriptor, batchSize: importPingBatchSize) { ping in
-            visited += 1
-            if visited % importPingBatchSize == 0 { try checkCancellation() }
-            if !seen.insert(ping.id).inserted { surplus += 1 }
-        }
-        return surplus
-    }
-
-    private static let importPingBatchSize = 2_000
-
-    /// The store changes that can move the import-ping surplus. Live pings
-    /// are never import pings, but every writer that inserts or deletes
-    /// import pings declares `.locationPing` or `.stay` (or `.all`).
-    static let importPingChanges: StoreChange = [.locationPing, .stay]
-
-    /// The last surplus this process counted: its container and the
-    /// `StoreChangeTracker.revision(for: importPingChanges)` it was read at.
-    private static let importPingSurplusCache =
-        OSAllocatedUnfairLock<(container: ObjectIdentifier, revision: Int, surplus: Int)?>(initialState: nil)
-
-    /// `importPingTwinSurplus`, reused while `revision` (captured before the
-    /// compute) has not moved: a Stats refresh for a trip edit, a day change
-    /// or a reappearance no longer scans every import ping again. A store
-    /// writer bumps the tracker after it saves, so a count read at a revision
-    /// never reflects less than that revision's store. Nil never caches.
-    static func importPingTwinSurplus(
-        in context: ModelContext, container: ModelContainer, revision: Int?,
-        checkCancellation: () throws -> Void
-    ) throws -> Int {
-        let key = ObjectIdentifier(container)
-        if let revision, let cached = importPingSurplusCache.withLock({ $0 }),
-           cached.container == key, cached.revision == revision {
-            return cached.surplus
-        }
-        let surplus = try importPingTwinSurplus(in: context, checkCancellation: checkCancellation)
-        if let revision {
-            importPingSurplusCache.withLock { $0 = (key, revision, surplus) }
-        }
-        return surplus
     }
 
     /// Active-home country codes drive present-tense home badges and exploration pins.
@@ -707,6 +658,7 @@ nonisolated enum StatsAggregator {
         unclassified unclassifiedStays: [CollectionsAggregator.Endpoint],
         unclassifiedFlightRows: [CollectionsAggregator.StayRow],
         tripSpans: [TravelDays.Span]?,
+        spansFrom reads: (stays: [Stay], context: ModelContext, token: StoreChangeToken?)? = nil,
         trips: [Trip],
         hexVisits: [HexVisit],
         totalPings: Int,
@@ -757,9 +709,9 @@ nonisolated enum StatsAggregator {
             },
             realHexes: realHexes
         )
-        // Every hex counter counts cells, not rows: `HexVisitDeduplicator`
-        // keeps ambiguous same-cell groups. A cell's first visit is its
-        // earliest row's, and it counts once in each country its rows carry.
+        // Every hex counter counts distinct cells (the store holds one row
+        // per cell). A cell's first visit is its earliest row's, and it
+        // counts once in each country its rows carry.
         var firstVisitByCell: [String: Date] = [:]
         var countryCells: [String: (name: String?, cells: Set<String>)] = [:]
         for hexVisit in hexVisits {
@@ -836,7 +788,17 @@ nonisolated enum StatsAggregator {
         // boundary walk per trip (the ledger's when it ran) also serves the
         // year ledger and Passport durations.
         try checkCancellation()
-        let spans = try tripSpans ?? TravelDays.spans(trips: trips, checkCancellation: checkCancellation)
+        // Without them, the trips' spans come from the stays already read
+        // (`reads`), picked where each trip's stays would be read, and only
+        // while no change has landed since those reads; else each trip's
+        // stays are read.
+        var spansFromReads: [TravelDays.Span]?
+        if tripSpans == nil, let reads, let token = reads.token,
+           (try? reads.context.newestChangeToken()) == token {
+            spansFromReads = try TravelDays.spans(trips: trips, allStays: reads.stays, checkCancellation: checkCancellation)
+        }
+        let spans = try tripSpans ?? spansFromReads
+            ?? TravelDays.spans(trips: trips, checkCancellation: checkCancellation)
         // Aligned with `completedTrips`: the same filter over the same order.
         let completedSpans = zip(trips, spans).compactMap { trip, span in trip.isComplete ? span : nil }
         let days = try awayLedger?.travelling ?? TravelDays.labels(
@@ -1454,8 +1416,7 @@ nonisolated enum StatsAggregator {
 
         summary.countries = uniqueCountries(
             visitedCodes: visitedStays.map { $0.isoCountryCode }, completedTrips: completedTrips)
-        // Distinct ids, as the stats widget counts: same-UUID twins are one trip.
-        summary.trips = Set(completedTrips.map(\.id)).count
+        summary.trips = completedTrips.count
         try checkRead(.lifetimeTravelDays)
         let travelling = try TravelDays.labels(
             container: container, now: now, fallbackZone: calendar.timeZone,
@@ -1577,8 +1538,7 @@ nonisolated enum StatsAggregator {
         now: Date = .now
     ) -> YearSummary {
         var summary = YearSummary(year: year)
-        // Distinct ids, as the stats widget counts: same-UUID twins are one trip.
-        summary.trips = Set(completedTrips.map(\.id)).count
+        summary.trips = completedTrips.count
         summary.daysAbroad = dayCount ?? TravelDays.count(
             TravelDays.labels(trips: dayTrips ?? completedTrips, now: now,
                               fallbackZone: calendar.timeZone),
@@ -1805,8 +1765,7 @@ nonisolated enum StatsAggregator {
         }
         data.cities = try cities.count(thresholdKm: 25, checkCancellation: checkCancellation)
         try checkCancellation()
-        // Distinct ids, as the stats widget counts: same-UUID twins are one trip.
-        data.trips = Set(completedTrips.map(\.id)).count
+        data.trips = completedTrips.count
         data.daysAbroad = totals.awayDaysTotal ?? totals.travelDaysTotal ?? 0
         // Zero stays nil so an empty passport still equals `PassportData()`.
         if let staying = totals.stayingDaysTotal, staying > 0 {

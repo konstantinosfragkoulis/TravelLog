@@ -129,7 +129,10 @@ actor SpotlightIndexer {
     /// a token that does not describe what was actually donated.
     private var refreshPassState = RefreshPassState()
 
-    private static let tokenKey = "spotlightDonatedToken_v1"
+    /// v2: the store moved to SQLite with unique trip ids, and a row that
+    /// shared its UUID was once donated as "UUID~token". The new key holds no
+    /// token on first launch, so everything is deleted and donated once.
+    private static let tokenKey = "spotlightDonatedToken_v2"
 
     /// Stable, order-independent digest of the donated content. Internal as
     /// a pure test seam.

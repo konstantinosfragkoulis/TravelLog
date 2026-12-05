@@ -7,8 +7,8 @@
 //  - an unreadable hidden list is never "nothing hidden": no compute, cache,
 //    count or cloud-mapping replacement, and the caller keeps its state;
 //  - a row deleted while its gallery computes returns nothing publishable and
-//    caches nothing, while a live UUID twin still gets the shared snapshot,
-//    and the detail's initial load skips weather once its row is gone;
+//    caches nothing, and the detail's initial load skips weather once its
+//    row is gone;
 //  - bounded invalidation retries, or a superseded compute whose creator row
 //    died, return an uncached best-effort snapshot and notify observers so
 //    they reload under a fresh epoch;
@@ -24,7 +24,6 @@ import Testing
 import Foundation
 import CoreLocation
 import Photos
-import SwiftData
 @testable import TravelLog
 
 private actor OutcomeCounter {
@@ -46,9 +45,8 @@ struct PhotoGalleryOutcomeTests {
     nonisolated private static let start = Date(timeIntervalSince1970: 1_736_694_400)
     nonisolated private static let stayID = UUID(uuidString: "6F1D2C3B-0000-4000-8000-000000000001")!
 
-    private func makeTrip(_ ctx: ModelContext, id: UUID? = nil) throws -> Trip {
+    private func makeTrip(_ ctx: ModelContext) throws -> Trip {
         let trip = Trip(startDate: Self.start)
-        if let id { trip.id = id }
         trip.endDate = Self.start.addingTimeInterval(48 * 3600)
         trip.isComplete = true
         ctx.insert(trip)
@@ -56,7 +54,6 @@ struct PhotoGalleryOutcomeTests {
                         centroidLatitude: 37.9, centroidLongitude: 23.7,
                         h3IndexRes6: "8a1ed8677ffffff", pingCount: 3,
                         distanceFromHomeKm: 200, pingIDs: [])
-        // Twins share the stay identity too, so both rows produce one compute key.
         stay.id = Self.stayID
         stay.category = .destination
         ctx.insert(stay)
@@ -286,52 +283,6 @@ struct PhotoGalleryOutcomeTests {
         #expect(outcome.groups == nil)
         #expect(await counter.count == 1, "a dead row must not recurse into another compute")
         #expect(!service.cachedGroupsExist(for: id))
-    }
-
-    @Test("a deleted twin does not deny the live twin the shared snapshot; a cancelled waiter does not cancel it",
-          .timeLimit(.minutes(1)),
-          arguments: [false, true])
-    func joinersFenceTheirOwnRow(invalidated: Bool) async throws {
-        let container = try TestSupport.makeInMemoryContainer()
-        let ctx = ModelContext(container)
-        let first = try makeTrip(ctx)
-        let twin = try makeTrip(ctx, id: first.id)
-        let service = makeService(container)
-        let started = TestLatch(), finish = TestLatch()
-        let counter = OutcomeCounter()
-        service.computeOverrideForTesting = {
-            _ = await counter.increment()
-            await started.release()
-            await finish.wait()
-            return Self.sentinel("shared")
-        }
-        var admissions: [Bool] = []
-        service.singleFlightAdmissionForTesting = { admissions.append($0) }
-
-        let creator = Task { await service.photosForTrip(first) }
-        await started.wait()
-        let joiner = Task { await service.photosForTrip(twin) }
-        let cancelledJoiner = Task { await service.photosForTrip(twin) }
-        while admissions.count < 3 { await Task.yield() }
-        cancelledJoiner.cancel()
-        let token = service.changeToken
-        // An annotation settle or restore invalidates without notifying.
-        if invalidated { service.invalidateCache(for: first.id) }
-        ctx.delete(first)
-        try ctx.save()
-        await finish.release()
-
-        #expect(admissions == [false, true, true])
-        #expect(await creator.value.groups == nil)
-        #expect(await joiner.value.groups?.first?.stayLocality == "shared",
-                "the live twin keeps the best-effort snapshot")
-        _ = await cancelledJoiner.value
-        #expect((service.changeToken != token) == invalidated,
-                "a superseded snapshot handed to a live twin must schedule its reload; an unsuperseded one must not")
-        #expect(await counter.count == 1)
-        #expect(!service.cachedGroupsExist(for: twin.id), "a dead creator must not cache")
-        #expect(try ModelContext(container).fetchCount(FetchDescriptor<Trip>()) == 1,
-                "deleting one twin must leave the other row")
     }
 
     @Test("the detail's initial load enriches a live trip with the UUID captured before loading")

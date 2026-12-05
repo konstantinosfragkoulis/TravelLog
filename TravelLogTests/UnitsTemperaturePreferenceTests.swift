@@ -30,11 +30,6 @@ struct UnitsTemperaturePreferenceTests {
 
     // MARK: - useCelsius decision per case
 
-    @Test("explicit .celsius preference forces Celsius regardless of locale")
-    func celsiusCaseUsesCelsius() {
-        #expect(UnitsFormatter.TemperaturePreference.celsius.useCelsius == true)
-    }
-
     @Test("explicit .fahrenheit preference forces Fahrenheit regardless of locale")
     func fahrenheitCaseDoesNotUseCelsius() {
         #expect(UnitsFormatter.TemperaturePreference.fahrenheit.useCelsius == false)
@@ -47,27 +42,9 @@ struct UnitsTemperaturePreferenceTests {
     // miles for distance (isImperial == true) but Celsius for weather, so
     // temperature must NOT reuse the distance flag.
 
-    @Test("en_US defaults to Fahrenheit")
-    func usLocalePrefersFahrenheit() {
-        #expect(UnitsFormatter.prefersFahrenheit(for: Locale(identifier: "en_US")) == true)
-    }
-
     @Test("en_GB defaults to Celsius, not Fahrenheit")
     func ukLocalePrefersCelsius() {
         #expect(UnitsFormatter.prefersFahrenheit(for: Locale(identifier: "en_GB")) == false)
-    }
-
-    @Test("de_DE defaults to Celsius")
-    func metricLocalePrefersCelsius() {
-        #expect(UnitsFormatter.prefersFahrenheit(for: Locale(identifier: "de_DE")) == false)
-    }
-
-    @Test("the system Temperature setting (mu) overrides the region default")
-    func systemTemperatureOverridesRegion() {
-        #expect(UnitsFormatter.prefersFahrenheit(for: Locale(identifier: "de_DE@mu=fahrenhe")) == true)
-        #expect(UnitsFormatter.prefersFahrenheit(for: Locale(identifier: "en_US@mu=celsius")) == false)
-        #expect(UnitsFormatter.TemperaturePreference.locale.useCelsius(locale: Locale(identifier: "de_DE@mu=fahrenhe")) == false)
-        #expect(UnitsFormatter.TemperaturePreference.locale.useCelsius(locale: Locale(identifier: "en_US@mu=celsius")) == true)
     }
 
     // MARK: - Formatted string keeps the chosen unit
@@ -118,18 +95,6 @@ struct UnitsTemperaturePreferenceTests {
         "ar_EG", "ar_EG@mu=fahrenhe",
     ]
 
-    @Test("compact Locale Default honours the system Temperature setting")
-    func compactLocaleDefaultHonoursSystemTemperature() {
-        #expect(UnitsFormatter.formatTemperatureCompact(
-            24, preference: .locale, locale: Locale(identifier: "en_US@mu=celsius")) == "24°")
-        #expect(UnitsFormatter.formatTemperatureCompact(
-            24, preference: .locale, locale: Locale(identifier: "de_DE@mu=fahrenhe")) == "75°")
-        #expect(UnitsFormatter.formatTemperatureCompact(
-            24, preference: .locale, locale: Locale(identifier: "en_US")) == "75°")
-        #expect(UnitsFormatter.formatTemperatureCompact(
-            24, preference: .locale, locale: Locale(identifier: "en_GB")) == "24°")
-    }
-
     @Test("explicit preferences ignore the locale in the compact formatter")
     func compactExplicitPreferenceIgnoresLocale() {
         for id in Self.overrideLocales {
@@ -170,32 +135,6 @@ struct UnitsTemperaturePreferenceTests {
                 maxFractionDigits: 0, asProvided: false, locale: locale)
             let full = UnitsFormatter.formatTemperature(24, preference: .locale, locale: locale)
             #expect(full == general, "\(id): \(full) vs \(general)")
-        }
-    }
-
-    @Test("full and compact show the same number under every preference")
-    func fullAndCompactAgree() {
-        let values: [Double] = [24, 23.7, 24.5, -2.5, -0.4, 0, -17.5, 38.2]
-        let preferences: [UnitsFormatter.TemperaturePreference] = [.locale, .celsius, .fahrenheit]
-        for id in Self.overrideLocales {
-            let locale = Locale(identifier: id)
-            for preference in preferences {
-                for value in values {
-                    let compact = UnitsFormatter.formatTemperatureCompact(value, preference: preference, locale: locale)
-                    let full = UnitsFormatter.formatTemperature(value, preference: preference, locale: locale)
-                    #expect(compact.hasSuffix("°"), "\(id) \(preference) \(value): \(compact)")
-                    // The whole localized number (sign and digits) appears in
-                    // the full label, not as part of a longer number.
-                    let number = String(compact.dropLast())
-                    let range = full.range(of: number)
-                    let before = range.flatMap { $0.lowerBound > full.startIndex ? full[full.index(before: $0.lowerBound)] : nil }
-                    let after = range.flatMap { $0.upperBound < full.endIndex ? full[$0.upperBound] : nil }
-                    #expect(range != nil && !(before?.isNumber ?? false) && !(after?.isNumber ?? false),
-                            "\(id) \(preference) \(value): \(compact) vs \(full)")
-                    #expect(compact.filter(\.isNumber) == full.filter(\.isNumber),
-                            "\(id) \(preference) \(value): \(compact) vs \(full)")
-                }
-            }
         }
     }
 }

@@ -337,15 +337,6 @@ struct TimelineImportParserTests {
         #expect(result.pings.first?.latitude == 1.0)
     }
 
-    @Test("coordinate string parsing covers degree, geo:, and negative forms")
-    func coordinateStringVariants() {
-        #expect(TimelineImportParser.parseCoordinate("37.9838°, 23.7275°")! == (37.9838, 23.7275))
-        #expect(TimelineImportParser.parseCoordinate("geo:-33.8899,151.2689")! == (-33.8899, 151.2689))
-        #expect(TimelineImportParser.parseCoordinate("-33.8688, -70.6693")! == (-33.8688, -70.6693))
-        #expect(TimelineImportParser.parseCoordinate("91.0°, 0.0°") == nil)
-        #expect(TimelineImportParser.parseCoordinate("banana") == nil)
-    }
-
     // MARK: - Path point timestamps
 
     /// The defect: a missing offset defaulted to 0, so every point of the

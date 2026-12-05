@@ -4,7 +4,6 @@
 //
 
 import Foundation
-import SwiftData
 import UniformTypeIdentifiers
 
 // MARK: - Backup format (v15)
@@ -58,13 +57,6 @@ import UniformTypeIdentifiers
 ///     hint.
 ///
 /// **Out** (deliberately):
-///   - Physical same-UUID twins: a Trip UUID leaves once (restore keeps the
-///     first entry for an id) as the twin holding every stay of its twins,
-///     or, when none does, as one trip of all their stays in time order,
-///     with its own dates, countries and provenance and no destination
-///     summary, which restore derives against the restored Homes; a
-///     temporary home leaves as the row every reader resolves its id to,
-///     with the kept trips of all its rows.
 ///   - Localized titles that are unusable or not their language's winner
 ///     for the canonical title (the title store's own admission).
 ///   - Derived on restore from restored inputs: `Stay.isAirport` is stamped
@@ -270,8 +262,7 @@ nonisolated struct ExportTemporaryHomeSnapshot: Codable, Sendable, Equatable {
     /// Set on a removed one only.
     var removedAt: Date? = nil
     var coverageRevision: Int = 0
-    /// The kept trips of every row with the id (a keep on a losing twin
-    /// counts too), sorted.
+    /// The kept trips, sorted.
     var keptTripIDs: [UUID] = []
 }
 
@@ -496,10 +487,9 @@ enum TripDataExporter {
     nonisolated static let formatVersion = 15
 
     /// Snapshot `@Model` trips into Sendable value mirrors. Call it on the
-    /// isolation that owns the trips' `ModelContext`. Throws when a merged
-    /// entry's destination summary cannot be read against the Homes.
+    /// isolation that owns the trips' `ModelContext`.
     nonisolated static func makeSnapshots(from trips: [Trip]) throws -> [ExportTripSnapshot] {
-        try collapsingUUIDTwins(trips.map { trip in
+        trips.map { trip in
             ExportTripSnapshot(
                 id: trip.id,
                 startDate: trip.startDate,
@@ -523,129 +513,7 @@ enum TripDataExporter {
                     from: trip.localizedTitles ?? [],
                     canonicalTitle: trip.aiGeneratedTitle,
                     sourceRevision: trip.titleSourceRevision))
-        }, unionSummary: { try unionDestinationSummary(of: $0, among: trips) })
-    }
-
-    /// The destination summary `Trip.recomputeSummary` derives for a merged
-    /// entry, from the physical stays it took (the twin with the most stays
-    /// first, as the merge ranks them) against the store's Homes at its
-    /// dates. A failed Home read throws: a summary keeping home-named places
-    /// would be restored as it stands.
-    nonisolated private static func unionDestinationSummary(
-        of entry: ExportTripSnapshot, among trips: [Trip]
-    ) throws -> String {
-        let twins = trips.enumerated().filter { $0.element.id == entry.id }.sorted { a, b in
-            let aCount = a.element.stays?.count ?? 0, bCount = b.element.stays?.count ?? 0
-            return aCount != bCount ? aCount > bCount : a.offset < b.offset
-        }.map(\.element)
-        var staysByID: [UUID: Stay] = [:]
-        for twin in twins {
-            for stay in twin.orderedStays where staysByID[stay.id] == nil { staysByID[stay.id] = stay }
         }
-        let destinationRaw = StayCategory.destination.rawValue
-        let destinations = entry.stays
-            .filter { $0.categoryRaw == destinationRaw }
-            .compactMap { staysByID[$0.id] }
-        let names = Trip.summaryNames(
-            of: destinations, tripStart: entry.startDate, tripEnd: entry.endDate,
-            in: twins.lazy.compactMap(\.modelContext).first)
-        guard names.homePlacesRead else { throw TripTitleStore.HomePlaceNamesUnreadable() }
-        return names.list.joined(separator: ", ")
-    }
-
-    /// Restore keeps the first entry for a Trip UUID, so physical UUID twins
-    /// (two devices regrouping one journey before sync settled) leave as one
-    /// entry, at the first twin's position: the stays of every twin, each stay
-    /// UUID once, the OR of their edit marks and the first name (the twin with
-    /// the most stays first). Title prose survives only from a twin whose
-    /// membership is that whole union. An entry no twin holds whole is made
-    /// coherent on its own: its stops are numbered in time order, its dates
-    /// span them, its countries and provenance come from them, and its
-    /// destination summary is `unionSummary`'s, derived from them against
-    /// the Homes as `Trip.recomputeSummary` would, so a reader that keeps a
-    /// whole trip's stored summary restores its names. Without one it is left
-    /// empty, and restore derives it against the restored Homes
-    /// (`TripDataImporter.importTrips`). Single rows pass through unchanged.
-    nonisolated static func collapsingUUIDTwins(
-        _ snapshots: [ExportTripSnapshot],
-        unionSummary: ((ExportTripSnapshot) throws -> String)? = nil
-    ) throws -> [ExportTripSnapshot] {
-        var twinsByID: [UUID: [ExportTripSnapshot]] = [:]
-        for snapshot in snapshots { twinsByID[snapshot.id, default: []].append(snapshot) }
-        guard twinsByID.count < snapshots.count else { return snapshots }
-        var emitted = Set<UUID>()
-        var collapsed: [ExportTripSnapshot] = []
-        for snapshot in snapshots where emitted.insert(snapshot.id).inserted {
-            let twins = twinsByID[snapshot.id] ?? [snapshot]
-            collapsed.append(twins.count == 1
-                ? snapshot : try mergedTwins(twins, unionSummary: unionSummary))
-        }
-        return collapsed
-    }
-
-    nonisolated private static func mergedTwins(
-        _ twins: [ExportTripSnapshot],
-        unionSummary: ((ExportTripSnapshot) throws -> String)?
-    ) throws -> ExportTripSnapshot {
-        // The twin with the most stays first; equal counts keep the export order.
-        let ranked = twins.enumerated().sorted { a, b in
-            a.element.stays.count != b.element.stays.count
-                ? a.element.stays.count > b.element.stays.count : a.offset < b.offset
-        }.map(\.element)
-        var seenStayIDs = Set<UUID>()
-        var union: [ExportStaySnapshot] = []
-        for twin in ranked {
-            for stay in twin.stays where seenStayIDs.insert(stay.id).inserted { union.append(stay) }
-        }
-        // A twin holding every stay keeps its own stays, dates and titles.
-        let whole = ranked.first { Set($0.stays.map(\.id)) == seenStayIDs }
-        var merged = whole ?? ranked[0]
-        if whole == nil {
-            // Each twin numbered only its own stops; restore keeps a whole
-            // membership's stored order, so the union is numbered in time order.
-            merged.stays = union.sorted {
-                ($0.startTime, $0.id.uuidString) < ($1.startTime, $1.id.uuidString)
-            }
-            for index in merged.stays.indices { merged.stays[index].orderInTrip = index }
-            let populated = ranked.filter { !$0.stays.isEmpty }
-            let firstStart = merged.stays.map(\.startTime).min()
-            let lastEnd = merged.stays.map(\.endTime).max()
-            merged.startDate = (populated.map(\.startDate) + [firstStart].compactMap { $0 })
-                .min() ?? merged.startDate
-            merged.endDate = merged.endDate.map { end in
-                (populated.compactMap(\.endDate) + [end, lastEnd].compactMap { $0 }).max() ?? end
-            }
-            // The fields `Trip.recomputeSummary` derives from the stays. The
-            // destination names leave out home-area places, so they depend on
-            // the Homes (below).
-            var seenCodes = Set<String>()
-            merged.countryCodes = merged.stays
-                .filter { $0.categoryRaw == StayCategory.destination.rawValue }
-                .compactMap(\.isoCountryCode)
-                .filter { seenCodes.insert($0).inserted }
-                .joined(separator: ",")
-            let sources = Set(merged.stays.map { DataSource.decode($0.sourceRaw) })
-            merged.sourceRaw = sources.count == 1
-                ? (sources.first ?? .liveSLC).rawValue : DataSource.merged.rawValue
-            merged.destinationSummary = ""
-            if let unionSummary { merged.destinationSummary = try unionSummary(merged) }
-            merged.aiGeneratedTitle = nil
-            merged.titleSourceRevision = nil
-            merged.aiGeneratedSummary = nil
-            merged.summaryGeneratedAt = nil
-            merged.summaryGenerationVersion = nil
-            merged.summarySourceRaw = nil
-            merged.localizedTitles = []
-        }
-        let userEdited = twins.contains { $0.userEdited }
-        // As the ghost sweep's carry: an edit of the user's own on any twin
-        // owns the merged trip; the temporary home's mark survives otherwise.
-        let userOwned = twins.contains { $0.userEdited && !$0.keptByTemporaryHome }
-        merged.customName = ranked.lazy.compactMap(\.customName)
-            .first { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
-        merged.userEdited = userEdited
-        merged.keptByTemporaryHome = userEdited && !userOwned
-        return merged
     }
 
     /// Throws when the restore would not bring back a trip as exported, by
@@ -710,30 +578,21 @@ enum TripDataExporter {
             }
     }
 
-    /// Declared temporary homes, era order. Same-id twins (two devices
-    /// importing one backup) export once, as the row every reader resolves
-    /// them to, with the kept trips of every row. A removed id is left out
+    /// Declared temporary homes, era order. A removed one is left out
     /// (`makeRemovedTemporaryHomeSnapshots`).
     nonisolated static func makeTemporaryHomeSnapshots(from rows: [TemporaryHome]) -> [ExportTemporaryHomeSnapshot] {
-        let rowsByID = Dictionary(grouping: rows, by: \.id)
-        return HomeAnchors.collapsingTwins(rows).map {
-            makeTemporaryHomeSnapshot(from: $0, twins: rowsByID[$0.id] ?? [])
-        }
+        HomeAnchors.collapsingTwins(rows).map(makeTemporaryHomeSnapshot(from:))
     }
 
-    /// One entry per removed temporary home, its removed rows ranked like
-    /// twins, era order.
+    /// One entry per removed temporary home, era order.
     nonisolated static func makeRemovedTemporaryHomeSnapshots(
         from rows: [TemporaryHome]
     ) -> [ExportTemporaryHomeSnapshot] {
-        let rowsByID = Dictionary(grouping: rows, by: \.id)
-        return HomeAnchors.removedTwins(rows).map {
-            makeTemporaryHomeSnapshot(from: $0, twins: rowsByID[$0.id] ?? [])
-        }
+        HomeAnchors.removedTwins(rows).map(makeTemporaryHomeSnapshot(from:))
     }
 
     nonisolated private static func makeTemporaryHomeSnapshot(
-        from row: TemporaryHome, twins: [TemporaryHome]
+        from row: TemporaryHome
     ) -> ExportTemporaryHomeSnapshot {
         ExportTemporaryHomeSnapshot(
             id: row.id, label: row.label,
@@ -747,7 +606,7 @@ enum TripDataExporter {
             createdAt: row.createdAt, modifiedAt: row.modifiedAt,
             removedAt: row.removedAt,
             coverageRevision: row.coverageRevision,
-            keptTripIDs: TemporaryHome.keptTripIDs(of: twins)
+            keptTripIDs: row.keptTripIDSet
                 .sorted { $0.uuidString < $1.uuidString })
     }
 
@@ -1033,8 +892,14 @@ enum TripDataExporter {
 /// The export reads the store OFF the main actor, in this actor's context,
 /// and writes the file here: home/routine dwell stays are the majority of all
 /// stays on a long-lived install, and pings outnumber them many times over.
-@ModelActor
-actor ExportSnapshotter {
+actor ExportSnapshotter: ModelActor {
+    nonisolated let modelContainer: ModelContainer
+    let modelContext: ModelContext
+
+    init(modelContainer: ModelContainer) {
+        self.modelContainer = modelContainer
+        modelContext = ModelContext(modelContainer)
+    }
 
     nonisolated struct HomeAreaExport: Sendable {
         var homes: [ExportHomeSnapshot] = []
@@ -1151,6 +1016,9 @@ actor ExportSnapshotter {
             for ping in page { try writer.append(TripDataExporter.makePingSnapshot(from: ping)) }
         }
         try writer.endArray()
+        // A relationship read that failed returned its last-known value:
+        // never publish a backup built from it.
+        if let failure = modelContext.readFailure { throw StoreReadFailure(underlying: failure) }
         try writer.finish()
     }
 

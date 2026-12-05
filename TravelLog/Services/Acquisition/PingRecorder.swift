@@ -6,9 +6,7 @@
 //
 
 import Foundation
-import SwiftData
 import CoreLocation
-import WidgetKit
 import os.log
 
 /// A photo batch could not read the persisted inputs needed for safe replay.
@@ -91,8 +89,15 @@ nonisolated enum PingRetryBufferPolicy {
     }
 }
 
-@ModelActor
-actor PingRecorder {
+actor PingRecorder: ModelActor {
+    nonisolated let modelContainer: ModelContainer
+    let modelContext: ModelContext
+
+    init(modelContainer: ModelContainer) {
+        self.modelContainer = modelContainer
+        modelContext = ModelContext(modelContainer)
+    }
+
     let logger = Logger(subsystem: "com.travellog.app", category: "PingRecorder")
 
     /// Live hex-reentry cursor: count a visit only when the hex changes.
@@ -270,7 +275,6 @@ actor PingRecorder {
             $0.source == .liveSLC
         }
         let durableLiveCursor = lastRecordedH3Index
-        insertedNewHexInBatch = false
         liveHexReadError = nil
         pendingLiveIndexEntries.removeAll(keepingCapacity: true)
         for (offset, candidate) in candidatesToProcess.enumerated() {
@@ -291,19 +295,6 @@ actor PingRecorder {
             try saveLiveChanges()
             publishPendingLiveIndexEntries()
             logger.info("Saved \(candidatesToProcess.count) ping(s) to database.")
-            // Reload widgets only for a NEW hex: hex count is the only widget-visible ping change;
-            // stay/trip-derived counts have separate gated reload sites.
-            // Background SLC batches share a 15-minute slot so a drive cannot burn the budget;
-            // a suppressed reload is owed to the next batch.
-            let decision = AppDelegate.hexWidgetReloadDecision(
-                insertedNewHex: insertedNewHexInBatch,
-                pending: AppDelegate.hexWidgetReloadPending.withLock { $0 },
-                batchIsSLC: attemptedBatchContainsSLC,
-                claimSlot: { AppDelegate.claimHexWidgetReloadSlot() })
-            AppDelegate.hexWidgetReloadPending.withLock { $0 = decision.pending }
-            if decision.reload {
-                WidgetCenter.shared.reloadAllTimelines()
-            }
         } catch {
             // Fail open to the set this unit always declared.
             changes.formUnion([.locationPing, .hexVisit, .stay])
@@ -601,11 +592,6 @@ actor PingRecorder {
         accuracy >= 0 && stored > 0 && accuracy * 2 <= stored
     }
 
-    /// True when the current `processLocations` batch inserted at least one
-    /// brand-new HexVisit row — the signal that gates the widget reload
-    /// (hex count is the only widget-visible value a ping save can change).
-    private var insertedNewHexInBatch = false
-
     /// First HexVisit read failure in the current batch. The batch finishes
     /// (each fix runs its notification check once), then rolls back.
     private var liveHexReadError: Error?
@@ -657,7 +643,6 @@ actor PingRecorder {
                 hexVisit.country = country
                 hexVisit.isoCountryCode = isoCountryCode
                 modelContext.insert(hexVisit)
-                insertedNewHexInBatch = true
             }
         } catch {
             if liveHexReadError == nil { liveHexReadError = error }
@@ -894,7 +879,7 @@ actor PingRecorder {
         return (try? modelContext.fetchCount(descriptor)) ?? 0
     }
 
-    /// Cells, not rows: `HexVisitDeduplicator` keeps ambiguous same-cell groups.
+    /// Distinct cells (the store holds one row per cell).
     func totalHexCount() -> Int {
         var descriptor = FetchDescriptor<HexVisit>()
         descriptor.propertiesToFetch = [\.h3Index]

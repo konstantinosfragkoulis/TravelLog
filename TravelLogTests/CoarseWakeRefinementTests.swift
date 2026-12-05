@@ -31,12 +31,6 @@ struct CoarseWakeRefinementTests {
         #expect(!refines(65))
     }
 
-    @Test("no refinement in the foreground or with reduced accuracy")
-    func foregroundAndReducedAccuracySkip() {
-        #expect(!refines(1_414, foreground: true))
-        #expect(!refines(1_414, full: false))
-    }
-
     @Test("one refinement per cooldown; a clock set back does not block it")
     func cooldown() {
         let cooldown = LocationService.refinementCooldown

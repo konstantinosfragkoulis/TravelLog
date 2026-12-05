@@ -14,7 +14,6 @@
 
 import EventKit
 import Foundation
-import SwiftData
 import Testing
 import os
 @testable import TravelLog
@@ -239,82 +238,6 @@ struct TransitInfererRepassRevalidationTests {
 
         #expect(outcome.upgraded == 0)
         try expectUntouched(container, leg.target)
-    }
-
-    // MARK: - UUID twins
-
-    /// Twin B shares the target's UUID but sits ten days later with no
-    /// predecessor inside the seven-day lookback, so it is never a candidate.
-    private func addTwin(_ container: ModelContainer, of target: UUID) throws {
-        let ctx = ModelContext(container)
-        let twin = Self.makeStay(ctx, lat: 35.0, lon: -40.0,
-                                 start: Self.utc(2025, 6, 11, 12), end: Self.utc(2025, 6, 11, 18),
-                                 transit: .unknown, km: 9999)
-        twin.id = target
-        try ctx.save()
-    }
-
-    @Test("the evaluated physical row is the one upgraded, never its UUID twin")
-    func evaluatedTwinIsUpgraded() async throws {
-        try #require(AirportDetector.shared.airportCount > 0, "bundled airports.json failed to load")
-        let container = try TestSupport.makeInMemoryContainer()
-        let leg = try athAmsLeg(container)
-        try addTwin(container, of: leg.target)
-
-        let outcome = await runGeometry(container) {}
-
-        #expect(outcome.upgraded == 1)
-        let rows = try stored(container, leg.target)
-        #expect(rows.count == 2)
-        let evaluated = try #require(rows.first { $0.startTime == Self.targetStart })
-        let twin = try #require(rows.first { $0.startTime != Self.targetStart })
-        #expect(evaluated.transitFromPreviousRaw == TransitMode.flight.rawValue)
-        #expect(twin.transitFromPreviousRaw == TransitMode.unknown.rawValue)
-        #expect(twin.distanceFromPreviousKm == 9999)
-    }
-
-    @Test("deleting the evaluated row before the apply does not upgrade its surviving twin")
-    func deletedTargetDoesNotFallBackToTwin() async throws {
-        try #require(AirportDetector.shared.airportCount > 0, "bundled airports.json failed to load")
-        let container = try TestSupport.makeInMemoryContainer()
-        let leg = try athAmsLeg(container)
-        try addTwin(container, of: leg.target)
-        let targetStart = Self.targetStart
-
-        let outcome = await runGeometry(container) {
-            Self.edit(container) { ctx, rows in
-                for row in rows where row.startTime == targetStart { ctx.delete(row) }
-            }
-        }
-
-        #expect(outcome.upgraded == 0)
-        let rows = try stored(container, leg.target)
-        #expect(rows.count == 1)
-        #expect(rows.first?.transitFromPreviousRaw == TransitMode.unknown.rawValue)
-        #expect(rows.first?.distanceFromPreviousKm == 9999)
-    }
-
-    @Test("UUID twins co-timed at a batch boundary are each scanned")
-    func twinsAtBoundaryAreEachScanned() async throws {
-        let container = try TestSupport.makeInMemoryContainer()
-        let ctx = ModelContext(container)
-        let shared = UUID()
-        let start = Self.utc(2025, 6, 1, 12)
-        for _ in 0..<3 {
-            let row = Self.makeStay(ctx, lat: 37.9838, lon: 23.7275,
-                                    start: start, end: start.addingTimeInterval(1800),
-                                    transit: .unknown, km: nil)
-            row.id = shared
-        }
-        try ctx.save()
-
-        let inferer = TransitInferer(modelContainer: container)
-        let result = await inferer.reinferUnknownLegsGeometryBatch(
-            from: .start, batchSize: 2, gate: PipelineGate(forTesting: ()))
-
-        // All three physical rows, not two: tie dedup is by physical identity.
-        #expect(result.scanned == 3)
-        #expect(!result.failed)
     }
 
     // MARK: - Bounded apply

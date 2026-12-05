@@ -59,7 +59,6 @@
 //
 
 import Foundation
-import SwiftData
 import CoreLocation
 
 nonisolated enum CollectionsAggregator {
@@ -849,6 +848,27 @@ nonisolated enum CollectionsAggregator {
         let lon: Double
     }
 
+    /// The positions of stays sorted by start, then by `uuidString`, ties
+    /// kept in input order: the stable sort of (start, uuidString) pairs,
+    /// over indices. A UUID's big-endian bytes order exactly as its
+    /// uppercase hex string does (digits before letters, dashes in fixed
+    /// places), so no string is built.
+    static func startOrder(starts: [Date], ids: [UUID]) -> [Int] {
+        let keys = ids.map(uuidOrderKey)
+        return starts.indices.sorted {
+            if starts[$0] != starts[$1] { return starts[$0] < starts[$1] }
+            return keys[$0] < keys[$1]
+        }
+    }
+
+    /// `id.uuidString`'s order as two integers.
+    static func uuidOrderKey(_ id: UUID) -> (UInt64, UInt64) {
+        withUnsafeBytes(of: id.uuid) {
+            (UInt64(bigEndian: $0.loadUnaligned(as: UInt64.self)),
+             UInt64(bigEndian: $0.loadUnaligned(fromByteOffset: 8, as: UInt64.self)))
+        }
+    }
+
     // MARK: - Tunables
 
     /// Widest endpoint window that may still claim an overnight flight.
@@ -969,12 +989,7 @@ nonisolated enum CollectionsAggregator {
         try checkCancellation()
         // Deterministic base order: (startTime, id) — the same tiebreak
         // discipline as every other aggregate in this codebase.
-        let byStart = rows.map { (row: $0, start: $0.startTime, id: $0.id.uuidString) }
-            .sorted {
-                if $0.start != $1.start { return $0.start < $1.start }
-                return $0.id < $1.id
-            }
-            .map { $0.row }
+        let byStart = startOrder(starts: rows.map(\.startTime), ids: rows.map(\.id)).map { rows[$0] }
 
         // Per-aggregation memo: each stay's centroid is resolved up to three
         // times (as a leg's arrival, as the next leg's predecessor, and again

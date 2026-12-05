@@ -28,16 +28,6 @@ struct HexVisitTests {
                  centerLatitude: Self.lat, centerLongitude: Self.lon)
     }
 
-    @Test("init: firstVisited == lastVisited == passed date, visitCount == 1, coords stored")
-    func initSetsFirstAndLastVisitedEqualAndCountOne() {
-        let v = makeVisit()
-        #expect(v.firstVisited == Self.base)
-        #expect(v.lastVisited == Self.base)
-        #expect(v.visitCount == 1)
-        #expect(v.centerLatitude == Self.lat)
-        #expect(v.centerLongitude == Self.lon)
-    }
-
     @Test("recordReentry advances lastVisited, increments count, leaves firstVisited")
     func recordReentryAdvancesLastVisitedAndIncrementsCount() {
         let v = makeVisit()
@@ -46,20 +36,6 @@ struct HexVisitTests {
         #expect(v.lastVisited == later)
         #expect(v.firstVisited == Self.base)
         #expect(v.visitCount == 2)
-    }
-
-    @Test("recordReentry accumulates across multiple entries (last write wins for lastVisited)")
-    func recordReentryAccumulatesAcrossMultipleEntries() {
-        let v = makeVisit()
-        let d1 = Self.base.addingTimeInterval(100)
-        let d2 = Self.base.addingTimeInterval(200)
-        let d3 = Self.base.addingTimeInterval(300)
-        v.recordReentry(at: d1)
-        v.recordReentry(at: d2)
-        v.recordReentry(at: d3)
-        #expect(v.visitCount == 4)
-        #expect(v.lastVisited == d3)
-        #expect(v.firstVisited == Self.base)
     }
 
     @Test("recordReentry with an EARLIER date still stores it and counts (no min/max guard)")

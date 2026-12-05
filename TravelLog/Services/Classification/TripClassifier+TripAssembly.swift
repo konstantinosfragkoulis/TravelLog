@@ -7,9 +7,7 @@
 
 import Foundation
 import CryptoKit
-import SwiftData
 import CoreLocation
-import WidgetKit
 import os.log
 
 extension TripClassifier {
@@ -672,7 +670,7 @@ extension TripClassifier {
                 }
             }
             stampDistancesFromDepartureHome(
-                group, homeStays: homeStays, homeRings: shapedHomeRings)
+                group, homeStays: homeStays, homeRings: shapedHomeRings, homeStarts: gapEvidence.homeStarts)
             closeTrip(trip, boundaries: homeBoundaries)
             createdTrips.append((trip: trip, stayIDs: stayIDs))
             newTripsCreated += 1
@@ -694,9 +692,16 @@ extension TripClassifier {
                     entry.trip.aiGeneratedTitle = kept.canonicalTitle
                     entry.trip.titleSourceRevision = kept.sourceRevision
                     if kept.sourceTripID != entry.trip.id {
+                        // Ids are unique per table: a variant id a live row
+                        // still holds leaves the copy a fresh id.
+                        let variantIDs = kept.variants.map(\.id)
+                        let taken = variantIDs.isEmpty ? [] : Set(try modelContext.fetch(
+                            FetchDescriptor<TripTitleVariant>(predicate: #Predicate {
+                                variantIDs.contains($0.id)
+                            })).map(\.id))
                         for value in kept.variants {
                             modelContext.insert(TripTitleVariant(
-                                id: value.id,
+                                id: taken.contains(value.id) ? UUID() : value.id,
                                 languageTag: value.languageTag,
                                 title: value.title,
                                 sourceTitle: value.sourceTitle,
@@ -808,7 +813,7 @@ extension TripClassifier {
     /// home stay a person is living in, after the last trip, moves none of it.
     struct HistoricalBoundaryScan {
         /// The store's history before the scan's reads: a commit after it is unseen.
-        var token: DefaultHistoryToken?
+        var token: StoreChangeToken?
         /// The retroactive boundaries within `extents` (`retroactiveBoundaryDigest`).
         var boundaries: SHA256.Digest
         /// The spans of the completed trips in `membership`.
@@ -1016,11 +1021,11 @@ extension TripClassifier {
     /// Without a claimed preceding home stay, use closestHomeDistanceKm at the trip start for one shared anchor era.
     /// Write only changed values because same-value setters dirty CloudKit rows; completed stays retain their stamps.
     func stampDistancesFromDepartureHome(
-        _ group: [Stay], homeStays: [Stay], homeRings: [HomeRing]
+        _ group: [Stay], homeStays: [Stay], homeRings: [HomeRing], homeStarts: [Date]? = nil
     ) {
         guard let first = group.first else { return }
         let anchor = Self.departureHomeAnchor(
-            tripStart: first.startTime, homeStays: homeStays, homeRings: homeRings)
+            tripStart: first.startTime, homeStays: homeStays, homeRings: homeRings, homeStarts: homeStarts)
         let windows = Self.homeWindows(homeRings)
         for stay in group {
             let km = Self.departureDistanceKm(
@@ -1062,12 +1067,16 @@ extension TripClassifier {
     /// What `TripGapJudge` reads beside a gap's two stays, gathered once per pass.
     struct TripGapEvidence {
         let homeStays: [Stay]
+        /// `homeStays`' start times when they are in ascending order, for
+        /// `departureHomeAnchor`'s binary search; nil otherwise.
+        let homeStarts: [Date]?
         let homeRings: [HomeRing]
         let homeWindows: [StayClusterer.HomeWindow]
         let boundaries: HomeBoundaryIndex
 
         init(homeStays: [Stay], homeRings: [HomeRing], boundaries: HomeBoundaryIndex) {
             self.homeStays = homeStays
+            self.homeStarts = TripClassifier.ascendingStarts(homeStays)
             self.homeRings = homeRings
             self.homeWindows = TripClassifier.homeWindows(homeRings)
             self.boundaries = boundaries
@@ -1093,7 +1102,8 @@ extension TripClassifier {
               evidence.boundaries.hasStart(atOrAfter: last.endTime) else { return [group] }
         var pieces: [[Stay]] = [[group[0]]]
         var anchor = Self.departureHomeAnchor(
-            tripStart: group[0].startTime, homeStays: evidence.homeStays, homeRings: evidence.homeRings)
+            tripStart: group[0].startTime, homeStays: evidence.homeStays, homeRings: evidence.homeRings,
+            homeStarts: evidence.homeStarts)
         for stay in group.dropFirst() {
             let piece = pieces[pieces.count - 1]
             let verdict = Self.gap(after: piece[piece.count - 1], before: stay, isInside: keptWhole)
@@ -1104,7 +1114,8 @@ extension TripClassifier {
             if verdict == .separateTrips {
                 pieces.append([stay])
                 anchor = Self.departureHomeAnchor(
-                    tripStart: stay.startTime, homeStays: evidence.homeStays, homeRings: evidence.homeRings)
+                    tripStart: stay.startTime, homeStays: evidence.homeStays, homeRings: evidence.homeRings,
+                    homeStarts: evidence.homeStarts)
             } else {
                 pieces[pieces.count - 1].append(stay)
             }
@@ -1132,6 +1143,38 @@ extension TripClassifier {
             after: side(earlier, at: earlier.endTime), before: side(later, at: later.startTime))
     }
 
+    /// The start times of `homeStays` when they are in ascending order (as
+    /// assembly fetches them), nil otherwise.
+    nonisolated static func ascendingStarts(_ homeStays: [Stay]) -> [Date]? {
+        let starts = homeStays.map(\.startTime)
+        return zip(starts, starts.dropFirst()).allSatisfy { $0 <= $1 } ? starts : nil
+    }
+
+    /// The stay `filter { $0.startTime < tripStart }.max(by: (startTime, id.uuidString))`
+    /// picks, found by binary search: `starts` is `sortedHomeStays`' start times, ascending.
+    /// The latest start before `tripStart` ends the prefix; among the stays sharing it the
+    /// largest id string wins, and on a full tie the earliest, as `max(by:)` keeps it.
+    nonisolated static func lastHomeStay(
+        before tripStart: Date, sortedHomeStays: [Stay], starts: [Date]
+    ) -> Stay? {
+        var lo = 0, hi = starts.count
+        while lo < hi {
+            let mid = (lo + hi) / 2
+            if starts[mid] < tripStart { lo = mid + 1 } else { hi = mid }
+        }
+        guard lo > 0 else { return nil }
+        let latest = starts[lo - 1]
+        var index = lo - 1
+        var best = sortedHomeStays[index]
+        var bestKey = best.id.uuidString
+        while index > 0, starts[index - 1] == latest {
+            index -= 1
+            let key = sortedHomeStays[index].id.uuidString
+            if key >= bestKey { best = sortedHomeStays[index]; bestKey = key }
+        }
+        return best
+    }
+
     /// The centre of the ring that contained the last `.home` stay before
     /// `tripStart`, evaluated at that stay's own time with the same geometry
     /// as `matchesHome` (measured membership when attached, the declared
@@ -1139,14 +1182,21 @@ extension TripClassifier {
     /// stay records as its owner wins while it still claims the stay, the one
     /// the trip's header names (`departurePlaceName`); otherwise the nearest
     /// centre wins. Nil when there is no such stay or no ring claims it.
+    /// `homeStarts`, when given, is `ascendingStarts(homeStays)`: the pick is
+    /// then a binary search instead of a scan of every home stay.
     /// Pure; test seam.
     nonisolated static func departureHomeAnchor(
-        tripStart: Date, homeStays: [Stay], homeRings: [HomeRing]
+        tripStart: Date, homeStays: [Stay], homeRings: [HomeRing], homeStarts: [Date]? = nil
     ) -> (latitude: Double, longitude: Double)? {
-        guard let departure = homeStays
-            .filter({ $0.startTime < tripStart })
-            .max(by: { ($0.startTime, $0.id.uuidString) < ($1.startTime, $1.id.uuidString) })
-        else { return nil }
+        let picked: Stay?
+        if let homeStarts {
+            picked = lastHomeStay(before: tripStart, sortedHomeStays: homeStays, starts: homeStarts)
+        } else {
+            picked = homeStays
+                .filter({ $0.startTime < tripStart })
+                .max(by: { ($0.startTime, $0.id.uuidString) < ($1.startTime, $1.id.uuidString) })
+        }
+        guard let departure = picked else { return nil }
         let location = CLLocation(
             latitude: departure.centroidLatitude, longitude: departure.centroidLongitude)
         let recordedOwner = departure.temporaryHomeID

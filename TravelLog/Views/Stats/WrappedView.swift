@@ -4,7 +4,6 @@
 //
 
 import SwiftUI
-import SwiftData
 import CoreTransferable
 import UniformTypeIdentifiers
 
@@ -12,16 +11,15 @@ import UniformTypeIdentifiers
 /// the view.
 ///
 /// `WrappedView` renders from this snapshot instead of holding the live
-/// `@Model` reference: `YearWrappedDeduplicator`
-/// (launch + CloudKit remote-push call sites) can hard-delete the presented
-/// row mid-display when a same-year duplicate syncs in, and a live reference
-/// would mix stats decoded from the old row with card gating read off the
-/// swapped survivor — or fault a deleted model outright. `RootView`
-/// re-resolves by year on every body pass and re-keys the view via `.id`, so
-/// a dedup swap rebuilds the whole view from the survivor.
+/// `@Model` reference: the presented row can be deleted mid-display (a
+/// synced delete, Delete All Data, a regenerate), and a live reference
+/// would mix stats decoded from the old row with card gating read off its
+/// replacement — or fault a deleted model outright. `RootView` re-resolves
+/// by year on every body pass and re-keys the view via `.id`, so a replaced
+/// row rebuilds the whole view.
 ///
-/// A row's content can also change in place under the same id: dedup
-/// absorption copies newer content onto the survivor, and the calendar
+/// A row's content can also change in place under the same id: sync merges
+/// another device's newer generation into it, and the calendar
 /// privacy scrub rewrites names and drops stored prose. Each rebuild takes a
 /// fresh snapshot, and `WrappedView` derives everything from it, so an open
 /// recap follows those rewrites instead of rendering or sharing old values.
@@ -316,7 +314,7 @@ struct WrappedView: View {
 
     /// Stamp `viewedAt` by re-resolving the row(s) by year instead of
     /// writing through the captured reference — the presented row may have
-    /// been hard-deleted by `YearWrappedDeduplicator` since construction.
+    /// been deleted or replaced since construction.
     /// Only unseen same-year rows are stamped;
     /// existing first-view dates are preserved. Once content was revealed,
     /// dismissal cancellation deliberately does not skip this small write,

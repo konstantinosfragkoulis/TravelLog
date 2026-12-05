@@ -10,11 +10,16 @@
 
 import CoreLocation
 import Foundation
-import SwiftData
 import os.log
 
-@ModelActor
-actor SharedTripStore {
+actor SharedTripStore: ModelActor {
+    nonisolated let modelContainer: ModelContainer
+    let modelContext: ModelContext
+
+    init(modelContainer: ModelContainer) {
+        self.modelContainer = modelContainer
+        modelContext = ModelContext(modelContainer)
+    }
 
     private var logger: Logger { Logger(subsystem: "com.travellog.app", category: "SharedTripStore") }
 

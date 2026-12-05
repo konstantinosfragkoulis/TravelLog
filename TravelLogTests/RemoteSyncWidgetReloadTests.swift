@@ -2,15 +2,13 @@
 //  RemoteSyncWidgetReloadTests.swift
 //  TravelLogTests
 //
-//  Pins the background new-hex widget reload throttle: a drive enters a new
-//  hex every few minutes and each SLC wake used to reload every timeline,
-//  which spent WidgetKit's daily budget mid-trip. Foreground batches and
-//  completed CloudKit imports still reload without a throttle.
+//  Pins the CloudKit sync diagnostics and the post-import maintenance pass
+//  ordering. (The new-hex widget reload throttle tests went with the widget
+//  snapshot writer, which throttles its own background hex reloads.)
 //
 
 import Testing
 import Foundation
-import CoreData
 @testable import TravelLog
 
 private actor MaintenancePassRecorder {
@@ -44,56 +42,6 @@ private actor MaintenancePassLatch {
 
 struct RemoteSyncWidgetReloadTests {
 
-    @Test("first reload is always due; repeats gate on the min interval")
-    func throttleRule() {
-        let t0 = Date(timeIntervalSinceReferenceDate: 0)
-        let interval = AppDelegate.hexWidgetReloadMinInterval
-
-        #expect(AppDelegate.widgetReloadDue(last: nil, now: t0, minInterval: interval))
-        #expect(!AppDelegate.widgetReloadDue(
-            last: t0, now: t0.addingTimeInterval(interval - 1), minInterval: interval))
-        #expect(AppDelegate.widgetReloadDue(
-            last: t0, now: t0.addingTimeInterval(interval), minInterval: interval))
-        // A clock that runs BACKWARDS (restored backup, manual clock change)
-        // must not reload — the rule is `>=`, never absolute-difference.
-        #expect(!AppDelegate.widgetReloadDue(
-            last: t0, now: t0.addingTimeInterval(-1), minInterval: interval))
-    }
-
-    @Test("the hex slot is due first, gates an immediate repeat, and is due again after the interval")
-    func hexSlotClaims() {
-        // The slot is process-global and other suites claim it with the real
-        // clock, so reset before and after and use a far-future clock that a
-        // concurrent real-time claim cannot outrun.
-        AppDelegate.resetWidgetReloadSlotsForTesting()
-        defer { AppDelegate.resetWidgetReloadSlotsForTesting() }
-        let t0 = Date.now.addingTimeInterval(10 * 365 * 24 * 3600)
-        let interval = AppDelegate.hexWidgetReloadMinInterval
-
-        #expect(AppDelegate.claimHexWidgetReloadSlot(now: t0))
-        #expect(!AppDelegate.claimHexWidgetReloadSlot(now: t0.addingTimeInterval(1)))
-        #expect(AppDelegate.claimHexWidgetReloadSlot(now: t0.addingTimeInterval(interval)))
-    }
-
-    @Test("a suppressed new-hex reload is owed to the next batch")
-    func suppressedReloadIsOwed() {
-        typealias D = AppDelegate
-        // Nothing new and nothing owed: no reload.
-        #expect(D.hexWidgetReloadDecision(insertedNewHex: false, pending: false, batchIsSLC: true, claimSlot: { true }) == (false, false))
-        // Foreground batches reload at once, including an owed one without a new hex.
-        #expect(D.hexWidgetReloadDecision(insertedNewHex: true, pending: false, batchIsSLC: false, claimSlot: { false }) == (true, false))
-        #expect(D.hexWidgetReloadDecision(insertedNewHex: false, pending: true, batchIsSLC: false, claimSlot: { false }) == (true, false))
-        // Background batches wait for the slot and carry the debt meanwhile.
-        #expect(D.hexWidgetReloadDecision(insertedNewHex: true, pending: false, batchIsSLC: true, claimSlot: { false }) == (false, true))
-        #expect(D.hexWidgetReloadDecision(insertedNewHex: false, pending: true, batchIsSLC: true, claimSlot: { false }) == (false, true))
-        #expect(D.hexWidgetReloadDecision(insertedNewHex: false, pending: true, batchIsSLC: true, claimSlot: { true }) == (true, false))
-    }
-
-    @Test("the shipped interval bounds staleness at 15 minutes")
-    func shippedInterval() {
-        #expect(AppDelegate.hexWidgetReloadMinInterval == 15 * 60)
-    }
-
     @Test("title maintenance waits for a successful completed CloudKit import")
     func completedImportGate() {
         let finished = Date(timeIntervalSinceReferenceDate: 100)
@@ -114,13 +62,12 @@ struct RemoteSyncWidgetReloadTests {
             succeeded: true, iCloudEnabled: false))
     }
 
-    @Test("only completed CloudKit imports and exports change the sync diagnostic; deferrals do not")
+    @Test("only completed CloudKit imports and exports change the sync diagnostic; retried failures do not")
     func syncDiagnosticGate() {
         let finished = Date(timeIntervalSinceReferenceDate: 100)
         let failure = NSError(domain: "CKErrorDomain", code: 4)
-        let deferral = NSError(
-            domain: NSCocoaErrorDomain, code: AppDelegate.cloudKitRequestDeferredErrorCode)
-        func change(_ type: NSPersistentCloudKitContainer.EventType, _ end: Date?,
+        let deferral = CloudSyncFailure(description: "network unavailable", isRetryable: true)
+        func change(_ type: CloudSyncEventType, _ end: Date?,
                     _ succeeded: Bool, _ error: Error?) -> AppDelegate.CloudKitSyncDiagnosticChange {
             AppDelegate.cloudKitSyncDiagnosticChange(
                 eventType: type, endDate: end, succeeded: succeeded, error: error)
@@ -141,9 +88,8 @@ struct RemoteSyncWidgetReloadTests {
         defer { defaults.removePersistentDomain(forName: suite) }
         let finished = Date(timeIntervalSinceReferenceDate: 100)
         let failure = NSError(domain: "CKErrorDomain", code: 4)
-        let deferral = NSError(
-            domain: NSCocoaErrorDomain, code: AppDelegate.cloudKitRequestDeferredErrorCode)
-        func apply(_ type: NSPersistentCloudKitContainer.EventType, _ succeeded: Bool, _ error: Error?) {
+        let deferral = CloudSyncFailure(description: "network unavailable", isRetryable: true)
+        func apply(_ type: CloudSyncEventType, _ succeeded: Bool, _ error: Error?) {
             AppDelegate.applyCloudKitSyncDiagnostic(
                 eventType: type, endDate: finished, succeeded: succeeded,
                 error: error, defaults: defaults)
@@ -170,17 +116,30 @@ struct RemoteSyncWidgetReloadTests {
         #expect(message == "setup failed")
     }
 
-    @Test("Settings says when sync waits for a relaunch, then when it last synced")
+    @Test("Settings follows the engine's phase under the switch")
+    @MainActor
     func iCloudSyncStatus() {
         let synced = Date(timeIntervalSinceReferenceDate: 100)
-        func status(_ preference: Bool, _ syncs: Bool, _ last: Date?) -> AppDelegate.ICloudSyncStatus {
-            AppDelegate.iCloudSyncStatus(preference: preference, syncsThisLaunch: syncs, lastSyncedAt: last)
+        let later = Date(timeIntervalSinceReferenceDate: 200)
+        func status(
+            _ preference: Bool, _ phase: CloudSyncController.Phase, _ last: Date?
+        ) -> AppDelegate.ICloudSyncStatus {
+            AppDelegate.iCloudSyncStatus(preference: preference, phase: phase, lastSyncedAt: last)
         }
-        #expect(status(false, false, synced) == .off)
-        #expect(status(true, false, synced) == .startsNextLaunch)
-        #expect(status(false, true, synced) == .stopsNextLaunch)
-        #expect(status(true, true, nil) == .waitingForFirstSync)
-        #expect(status(true, true, synced) == .lastSynced(synced))
+        // Switch off: nothing, unless the user deleted the iCloud data.
+        #expect(status(false, .off, synced) == .off)
+        #expect(status(false, .synced(synced), synced) == .off)
+        #expect(status(false, .zonePurged, synced) == .zonePurged)
+        // Starting: the stored stamp stands, else waiting.
+        #expect(status(true, .off, synced) == .lastSynced(synced))
+        #expect(status(true, .off, nil) == .waitingForFirstSync)
+        // A new account scope waits for its first fetch whatever the stamp says.
+        #expect(status(true, .waitingForFirstSync, synced) == .waitingForFirstSync)
+        #expect(status(true, .synced(later), synced) == .lastSynced(later))
+        #expect(status(true, .synced(synced), later) == .lastSynced(later))
+        #expect(status(true, .signedOut, synced) == .signedOut)
+        #expect(status(true, .accountChanged, synced) == .accountChanged)
+        #expect(status(true, .quotaExceeded, synced) == .quotaExceeded)
     }
 
     @Test("a successful import or export stamps the last sync; a failure or deferral does not")
@@ -189,7 +148,7 @@ struct RemoteSyncWidgetReloadTests {
         let defaults = UserDefaults(suiteName: suite)!
         defer { defaults.removePersistentDomain(forName: suite) }
         let finished = Date(timeIntervalSinceReferenceDate: 200)
-        func apply(_ type: NSPersistentCloudKitContainer.EventType, _ succeeded: Bool) {
+        func apply(_ type: CloudSyncEventType, _ succeeded: Bool) {
             AppDelegate.applyCloudKitSyncDiagnostic(
                 eventType: type, endDate: finished, succeeded: succeeded,
                 error: succeeded ? nil : NSError(domain: "CKErrorDomain", code: 4), defaults: defaults)

@@ -5,7 +5,6 @@
 
 import CoreLocation
 import Foundation
-import SwiftData
 
 /// Stored leg distances belong to exact geometry: a stay's
 /// `distanceFromPreviousKm` is measured from its predecessor's centroid to

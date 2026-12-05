@@ -8,7 +8,6 @@
 import SwiftUI
 import TipKit
 import UIKit
-import SwiftData
 import WidgetKit
 import os.log
 
@@ -726,11 +725,10 @@ struct TripsListView: View {
     /// leave the user on the Trips tab.
     private func applyPendingTripRoute() {
         guard let id = TripsTabRouter.shared.requestedTripID else { return }
-        let row = TripsTabRouter.shared.requestedTripRow
         TripsTabRouter.shared.clearTripRequest()
         let descriptor = FetchDescriptor<Trip>(predicate: #Predicate { $0.id == id })
         guard let rows = try? modelContext.fetch(descriptor),
-              let trip = TripEntityFetcher.resolve(TripEntityID(tripID: id, row: row), among: rows) else { return }
+              let trip = TripEntityFetcher.resolve(TripEntityID(tripID: id), among: rows) else { return }
         // Alone on the list: the request already returned the stack to it.
         TripsTabRouter.shared.showRequestedTrip(trip)
     }

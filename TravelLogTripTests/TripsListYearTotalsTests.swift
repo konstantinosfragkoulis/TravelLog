@@ -1,7 +1,6 @@
 import Testing
 import Foundation
 import CoreGraphics
-import SwiftData
 @testable import TravelLog
 
 /// The Trips list's flag rows and year headers: honest year totals, the

@@ -2,7 +2,6 @@
 import Photos
 import UIKit
 import CoreLocation
-import SwiftData
 import os.log
 
 /// Sendable envelope for a bare `[PHAsset]` crossing the detached-compute
@@ -32,7 +31,7 @@ nonisolated struct StaySnapshot: Sendable, Hashable {
 }
 
 /// The cache key and both detached computations read the same immutable input.
-/// Stays retain physical multiplicity and the grouping sort's equal-order ties.
+/// Stays retain the grouping sort's equal-order ties.
 nonisolated struct TripPhotoSnapshot: Hashable, Sendable {
     let startDate: Date
     let endDate: Date?
@@ -204,12 +203,8 @@ extension PhotoService {
             groups[stayID, default: []].append(asset)
         }
 
-        // CloudKit twins can share one UUID; emit each bucket once so the gallery
-        // total equals `computePhotoCount` for the same inputs.
-        var emitted = Set<UUID>()
         return sortedStays.compactMap { stay in
-            guard emitted.insert(stay.id).inserted,
-                  let stayAssets = groups[stay.id], !stayAssets.isEmpty else { return nil }
+            guard let stayAssets = groups[stay.id], !stayAssets.isEmpty else { return nil }
             return StayPhotos(
                 stayID: stay.id,
                 stayLocality: stay.locality,

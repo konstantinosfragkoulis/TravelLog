@@ -15,7 +15,6 @@
 
 import Testing
 import Foundation
-import SwiftData
 import CoreGraphics
 @testable import TravelLog
 

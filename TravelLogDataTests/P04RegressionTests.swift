@@ -8,7 +8,6 @@
 //
 
 import Foundation
-import SwiftData
 import Testing
 @testable import TravelLog
 
@@ -54,7 +53,7 @@ struct P04RegressionTests {
                 return .init(moved: 0, failed: probe.fails)
             },
             drainParked: { [] }, classify: { true }, generateTitles: {},
-            coverage: { [] }, bumpChanges: {}, reloadWidgets: {})
+            coverage: { [] }, bumpChanges: {})
     }
 
     @Test("a heal whose input moves back to the stamped value before its pass stamps stays owed: the next run heals and stamps")
@@ -296,103 +295,6 @@ struct P04RegressionTests {
         #expect(try ModelContext(container).fetch(FetchDescriptor<TemporaryHome>()).count == 1)
         #expect(try ModelContext(container).fetch(FetchDescriptor<Trip>()).allSatisfy(\.userEdited))
         #expect(CoverageReconciliationQueue.pending(defaults: defaults).count == 1)
-    }
-
-    // MARK: - SET-001: a Settings edit writes every current same-id twin
-
-    private func homePayload(
-        _ id: UUID, at place: (lat: Double, lon: Double), radiusKm: Double = 25
-    ) -> HomeSavePayload {
-        HomeSavePayload(
-            target: .edit(id), label: "Home", latitude: place.lat, longitude: place.lon,
-            radiusKm: radiusKm, locality: nil, administrativeArea: nil, country: nil,
-            isoCountryCode: nil, endingExistingHomes: false, shownActiveHomeIDs: [],
-            now: date(day: 50))
-    }
-
-    /// Two physical rows of one Home id, as two devices restoring one backup leave them.
-    private func homeTwins(_ ctx: ModelContext) throws -> UUID {
-        let first = Home(label: "Home", latitude: Self.home.lat, longitude: Self.home.lon,
-                         radiusKm: 25, startedAt: date(day: 0))
-        let twin = Home(label: "Home", latitude: Self.home.lat, longitude: Self.home.lon,
-                        radiusKm: 25, startedAt: date(day: 0))
-        twin.id = first.id
-        ctx.insert(first)
-        ctx.insert(twin)
-        try ctx.save()
-        return first.id
-    }
-
-    @Test("moving a Home with a same-id twin past 1 km ends every twin and versions one successor; no old row stays current")
-    func homeMoveEndsEveryTwin() throws {
-        let (defaults, suite) = try makeDefaults()
-        defer { defaults.removePersistentDomain(forName: suite) }
-        let container = try TestSupport.makeInMemoryContainer()
-        let id = try homeTwins(ModelContext(container))
-        let result = HomeSaveWorker.apply(
-            homePayload(id, at: (Self.home.lat + 0.1, Self.home.lon)),
-            context: ModelContext(container), pendingDefaults: defaults)
-        #expect(!result.failed)
-        let homes = try ModelContext(container).fetch(FetchDescriptor<Home>())
-        let old = homes.filter { $0.id == id }
-        #expect(old.count == 2)
-        #expect(old.allSatisfy { $0.endedAt == date(day: 50) })
-        let current = homes.filter(\.isCurrent)
-        #expect(current.count == 1)
-        #expect(current.first?.id != id)
-        #expect(current.first?.latitude == Self.home.lat + 0.1)
-    }
-
-    @Test("a small Home edit with a same-id twin updates every twin in place and reconciles once")
-    func homeMinorEditUpdatesEveryTwin() throws {
-        let (defaults, suite) = try makeDefaults()
-        defer { defaults.removePersistentDomain(forName: suite) }
-        let container = try TestSupport.makeInMemoryContainer()
-        let id = try homeTwins(ModelContext(container))
-        let result = HomeSaveWorker.apply(
-            homePayload(id, at: (Self.home.lat, Self.home.lon), radiusKm: 5),
-            context: ModelContext(container), pendingDefaults: defaults)
-        #expect(result.reconcileHomeID == id)
-        let homes = try ModelContext(container).fetch(FetchDescriptor<Home>())
-        #expect(homes.count == 2)
-        #expect(homes.allSatisfy { $0.id == id && $0.radiusKm == 5 && $0.isCurrent })
-    }
-
-    @Test("moving a routine place with a same-id twin past 500 m ends every twin; a small edit updates every twin")
-    func routineEditWritesEveryTwin() throws {
-        let (defaults, suite) = try makeDefaults()
-        defer { defaults.removePersistentDomain(forName: suite) }
-        let container = try TestSupport.makeInMemoryContainer()
-        let ctx = ModelContext(container)
-        let first = RoutinePlace(label: "Gym", latitude: Self.village.lat, longitude: Self.village.lon,
-                                 radiusMeters: 300, startedAt: date(day: 0))
-        let twin = RoutinePlace(label: "Gym", latitude: Self.village.lat, longitude: Self.village.lon,
-                                radiusMeters: 300, startedAt: date(day: 0))
-        twin.id = first.id
-        ctx.insert(first)
-        ctx.insert(twin)
-        try ctx.save()
-        let id = first.id
-        func payload(_ lat: Double, radius: Double) -> RoutinePlaceSavePayload {
-            RoutinePlaceSavePayload(target: .edit(id), label: "Gym", latitude: lat,
-                                    longitude: Self.village.lon, radiusMeters: radius,
-                                    now: date(day: 50))
-        }
-
-        let minor = RoutinePlaceSaveWorker.apply(
-            payload(Self.village.lat, radius: 100), context: ModelContext(container),
-            pendingDefaults: defaults)
-        #expect(minor.reconcileID == id)
-        var rows = try ModelContext(container).fetch(FetchDescriptor<RoutinePlace>())
-        #expect(rows.count == 2 && rows.allSatisfy { $0.radiusMeters == 100 && $0.isCurrent })
-
-        _ = RoutinePlaceSaveWorker.apply(
-            payload(Self.village.lat + 0.02, radius: 100), context: ModelContext(container),
-            pendingDefaults: defaults)
-        rows = try ModelContext(container).fetch(FetchDescriptor<RoutinePlace>())
-        #expect(rows.filter { $0.id == id }.allSatisfy { $0.endedAt == date(day: 50) })
-        #expect(rows.filter(\.isCurrent).count == 1)
-        #expect(rows.filter(\.isCurrent).first?.id != id)
     }
 
     // MARK: - SET-004: a failed active-home read never skips Keep Both / Replace

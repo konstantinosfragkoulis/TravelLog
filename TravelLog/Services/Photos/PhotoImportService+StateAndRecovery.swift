@@ -7,7 +7,6 @@ import BackgroundTasks
 import CoreLocation
 import Foundation
 import Photos
-import SwiftData
 import UIKit
 import WidgetKit
 import os.log
@@ -56,14 +55,10 @@ struct PhotoImportStateSnapshot: Sendable, Equatable {
         return selectState(from: rows)
     }
 
-    /// Keep the smallest logical UUID. Equal-UUID twins use the smallest
-    /// persistent identifier within this store; this is not a cross-device key.
+    /// The state row (one per store: sync keeps it a singleton); the
+    /// smallest UUID if a store ever holds more.
     nonisolated static func selectState(from rows: [PhotoImportState]) -> PhotoImportState? {
-        rows.filter { !$0.isDeleted }.min {
-            $0.id == $1.id
-                ? $0.persistentModelID < $1.persistentModelID
-                : $0.id.uuidString < $1.id.uuidString
-        }
+        rows.filter { !$0.isDeleted }.min { $0.id.uuidString < $1.id.uuidString }
     }
 
     /// Fraction in [0, 1]. Returns 0 if `totalAssetCount` hasn't been
@@ -168,7 +163,7 @@ extension PhotoImportError {
 }
 
 /// Device-local write-ahead record for the one photo-import batch in flight.
-/// This file is beside the local SwiftData store, never synchronized by CloudKit.
+/// This file is beside the local store (`ModelConfiguration.url`), never synchronized.
 /// The saved state row is a progress mirror; only the originating device may
 /// recover it from this journal. Existing sessions without a journal retain
 /// their historical counters because those cannot safely be reconstructed.

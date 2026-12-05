@@ -6,7 +6,7 @@
 //  dedup key (tripID | (cloudIdentifier ?? localIdentifier); cloud id wins so
 //  the same iCloud photo collides cross-device, but per-trip so the same photo
 //  in two trips is kept separately), the keep-oldest-by-(timestamp, id.uuidString)
-//  survivor rule (retaining exact-rank physical twins), hidden/pinned independence, order-independence + run-twice
+//  survivor rule, hidden/pinned independence, order-independence + run-twice
 //  idempotence, and the orphan sweep (delete rows whose Trip is gone, but only
 //  past the grace period that guards CloudKit out-of-order Trip arrival).
 //  Live multi-device sync is out of scope.
@@ -18,7 +18,6 @@
 
 import Testing
 import Foundation
-import SwiftData
 @testable import TravelLog
 
 @MainActor
@@ -263,51 +262,10 @@ struct PhotoAnnotationDeduplicatorTests {
         #expect(sA.id == sB.id)
     }
 
-    @Test("hidden and pinned keep every exact-rank winning physical twin, delete lower-ranked twins, and stay stable in either insertion order",
-          arguments: [false, true])
-    func exactRankPhysicalTwinsSurvive(reverseInsertion: Bool) async throws {
+    @Test("local fallback, cloud, empty-cloud, delimiter and trip-scoped keys keep their rows apart")
+    func annotationKeyBoundariesKeepRowsApart() async throws {
         let container = try TestSupport.makeInMemoryContainer()
         let ctx = ModelContext(container)
-        let id = UUID(uuidString: "00000000-0000-0000-0000-000000000001")!
-        let higherID = UUID(uuidString: "00000000-0000-0000-0000-000000000002")!
-        let first = utc(2026, 1, 1)
-        let later = utc(2026, 1, 2)
-        // Local identifiers differ across replicas; the cloud identifier groups
-        // them. Only the first two rows share the winning synced rank.
-        let cases = [
-            ("winning-a", id, first), ("winning-b", id, first),
-            ("later-a", id, later), ("later-b", id, later),
-            ("higher-id-a", higherID, first), ("higher-id-b", higherID, first)
-        ]
-        var hidden: [HiddenPhoto] = []
-        var pinned: [PinnedPhoto] = []
-        for (local, rowID, date) in cases {
-            let h = makeHidden(trip: Self.tripA, local: local, cloud: "same-cloud-photo", hiddenAt: date)
-            let p = makePinned(trip: Self.tripA, local: local, cloud: "same-cloud-photo", pinnedAt: date)
-            h.id = rowID
-            p.id = rowID
-            hidden.append(h)
-            pinned.append(p)
-        }
-        for h in reverseInsertion ? Array(hidden.reversed()) : hidden { ctx.insert(h) }
-        for p in reverseInsertion ? Array(pinned.reversed()) : pinned { ctx.insert(p) }
-        try ctx.save()
-        let hiddenWinners = Set(hidden.prefix(2).map(\.persistentModelID))
-        let pinnedWinners = Set(pinned.prefix(2).map(\.persistentModelID))
-        #expect(hiddenWinners.count == 2 && pinnedWinners.count == 2)
-
-        for _ in 0..<2 {
-            #expect(await PhotoAnnotationDeduplicator.deduplicateAll(modelContainer: container))
-            #expect(Set(try fetchHidden(container).map(\.persistentModelID)) == hiddenWinners)
-            #expect(Set(try fetchPinned(container).map(\.persistentModelID)) == pinnedWinners)
-        }
-    }
-
-    @Test("a shared annotation UUID does not change local fallback, cloud, empty-cloud, delimiter or trip-scoped grouping")
-    func physicalTwinsRetainAnnotationKeyBoundaries() async throws {
-        let container = try TestSupport.makeInMemoryContainer()
-        let ctx = ModelContext(container)
-        let id = UUID()
         let fields: [(trip: UUID, local: String, cloud: String?)] = [
             (Self.tripA, "legacy-a", nil), (Self.tripA, "legacy-b", nil),
             (Self.tripA, "device-a", "cloud-a"), (Self.tripA, "device-a", "cloud-b"),
@@ -317,13 +275,10 @@ struct PhotoAnnotationDeduplicatorTests {
         var hidden: [HiddenPhoto] = []
         var pinned: [PinnedPhoto] = []
         for (index, field) in fields.enumerated() {
-            // Distinct timestamps ensure a broken logical key would delete a
-            // row; a blanket same-UUID exemption cannot satisfy the prior test.
+            // Distinct timestamps ensure a broken logical key would delete a row.
             let date = utc(2026, 1, 1).addingTimeInterval(TimeInterval(index))
             let h = makeHidden(trip: field.trip, local: field.local, cloud: field.cloud, hiddenAt: date)
             let p = makePinned(trip: field.trip, local: field.local, cloud: field.cloud, pinnedAt: date)
-            h.id = id
-            p.id = id
             ctx.insert(h)
             ctx.insert(p)
             hidden.append(h)
@@ -485,9 +440,7 @@ struct PhotoAnnotationDeduplicatorTests {
         #expect(try fetchHidden(container).count == 1)
         #expect(try fetchPinned(container).count == 1)
 
-        defaults.set(
-            Self.orphanBase.addingTimeInterval(24 * 3600 + 60),
-            forKey: AppDelegate.lastSuccessfulCloudImportAtKey)
+        defaults.stampCloudImport(endedAt: Self.orphanBase.addingTimeInterval(24 * 3600 + 60))
         await PhotoAnnotationDeduplicator.removeOrphans(modelContainer: container, now: Self.pastGrace, defaults: defaults)
         #expect(try fetchHidden(container).isEmpty)
         #expect(try fetchPinned(container).isEmpty)

@@ -11,7 +11,6 @@
 //
 
 import Foundation
-import SwiftData
 import Testing
 @testable import TravelLog
 
@@ -351,27 +350,6 @@ extension ReconciliationDrainTests.CoverageReconciliationTests {
         #expect(await CoverageReconciliationQueue.drainIfNeeded(defaults: defaults, stages: stages))
         #expect(log.events.isEmpty)
         #expect(defaults.object(forKey: CoverageReconciliationQueue.pendingKey) == nil)
-    }
-
-    @Test("a late physical twin of a stamped stay, the same UUID at another place, changes the evidence and is reconciled again")
-    func removalDiscoveryRestagesForALatePhysicalTwin() async throws {
-        let (defaults, suite) = try temporaryHomeDefaults()
-        defer { defaults.removePersistentDomain(forName: suite) }
-        let (container, removedID) = try removalStore()
-        let first = try insertRemovalStay(
-            in: container, temporaryHomeID: removedID, day: 100, latitude: 38, longitude: 23.8)
-        let log = TemporaryHomeDrainLog()
-        let stages = removalStages(log, container: container)
-        #expect(await CoverageReconciliationQueue.drainIfNeeded(defaults: defaults, stages: stages))
-        let settled = try #require(CoverageReconciliationQueue.removalHints(defaults: defaults)[removedID])
-
-        // The same stay as another device stamped it, at Brussels.
-        try insertRemovalStay(in: container, temporaryHomeID: removedID, day: 100, id: first.id)
-        log.events = []
-        #expect(await CoverageReconciliationQueue.drainIfNeeded(defaults: defaults, stages: stages))
-        #expect(log.events.first == "temporary")
-        let after = try #require(CoverageReconciliationQueue.removalHints(defaults: defaults)[removedID])
-        #expect(after.digest != settled.digest)
     }
 
     @Test("a correction keyed to a removed temporary home is work on its own: it arrives with no stay and is reconciled")

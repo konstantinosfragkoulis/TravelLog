@@ -1,5 +1,4 @@
 import Foundation
-import SwiftData
 import Testing
 @testable import TravelLog
 
@@ -180,21 +179,19 @@ struct TravelDaysTests {
             now: now, fallbackZone: zone, checkCancellation: {}).count == 3)
     }
 
-    @Test("file-backed boundary projections match full rows, including zones, ties, legacy rows and UUID twins")
+    @Test("file-backed boundary projections match full rows, including zones, ties and legacy rows")
     func projectedBoundaryParity() throws {
         let container = try TestSupport.makeInMemoryContainer()
         let context = ModelContext(container)
         let west = trip(context, start: date(2025, 1, 1, hour: 6), end: date(2025, 1, 2, hour: 7),
                         firstZone: "America/Los_Angeles", lastZone: "America/Los_Angeles")
-        let twin = trip(context, start: date(2025, 6, 1), end: date(2025, 6, 2),
-                        firstZone: "Pacific/Kiritimati", lastZone: "Pacific/Pago_Pago")
-        twin.id = west.id // physical parents must not share their boundary zones
-        // Same logical id and start instant, but different first-label years.
+        trip(context, start: date(2025, 6, 1), end: date(2025, 6, 2),
+             firstZone: "Pacific/Kiritimati", lastZone: "Pacific/Pago_Pago")
+        // The same start instant, but different first-label years.
         let newYearEast = trip(context, start: date(2025, 1, 1, hour: 6), end: date(2025, 1, 1, hour: 7),
                                firstZone: "Pacific/Kiritimati", lastZone: "Pacific/Kiritimati")
         let newYearWest = trip(context, start: newYearEast.startDate, end: newYearEast.endDate,
                                firstZone: "America/Los_Angeles", lastZone: "America/Los_Angeles")
-        newYearWest.id = newYearEast.id
         newYearEast.countryCodes = "KI"
         newYearWest.countryCodes = "US"
         trip(context, start: date(2024, 12, 30), end: date(2025, 1, 3))
@@ -320,6 +317,10 @@ struct TravelDaysTests {
         // the relationship lists the tied stays in.
         for firstZone in [east, west] {
             for lastZone in [east, west] {
+                // The fixed ids move between two live rows from one pass to
+                // the next; `id` is unique, so step through fresh ids first.
+                for row in openings + closings { row.id = UUID() }
+                try context.save()
                 for row in openings {
                     row.id = UUID(uuidString: row.timeZoneIdentifier == firstZone
                                   ? "00000000-0000-0000-0000-000000000001" : "FFFFFFFF-0000-0000-0000-000000000001")!
@@ -419,7 +420,7 @@ struct TravelDaysTests {
         }
     }
 
-    @Test("one span walk per trip gives every consumer's boundaries: labels and durations, twins, ties and empty trips")
+    @Test("one span walk per trip gives every consumer's boundaries: labels and durations, ties and empty trips")
     func sharedSpansMatchPerConsumerWalks() throws {
         let context = ModelContext(try TestSupport.makeInMemoryContainer())
         func add(_ start: Date, _ end: Date, _ zone: String?, id: UUID, to parent: Trip) {
@@ -434,12 +435,10 @@ struct TravelDaysTests {
                         firstZone: "Pacific/Kiritimati", lastZone: "Pacific/Pago_Pago")
         let opening = try #require(tied.stays?.first { $0.timeZoneIdentifier == "Pacific/Kiritimati" })
         let closing = try #require(tied.stays?.first { $0.timeZoneIdentifier == "Pacific/Pago_Pago" })
-        // A UUID twin of the opening stay a minute later (an exact twin tie
-        // follows the relationship's order, pinned above on explicit arrays),
-        // and a closing stay tied on the instant with the smallest id, which
-        // takes the last boundary.
+        // A copy of the opening stay a minute later, and a closing stay tied
+        // on the instant with the smallest id, which takes the last boundary.
         add(opening.startTime.addingTimeInterval(60), opening.endTime.addingTimeInterval(60),
-            "Asia/Tokyo", id: opening.id, to: tied)
+            "Asia/Tokyo", id: UUID(), to: tied)
         add(closing.startTime, closing.endTime, "Europe/Athens",
             id: UUID(uuidString: "00000000-0000-0000-0000-000000000001")!, to: tied)
         let ongoing = trip(context, start: date(2025, 2, 1), end: nil, firstZone: nil, lastZone: "Asia/Tokyo")

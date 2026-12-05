@@ -25,7 +25,6 @@
 
 import Testing
 import Foundation
-import SwiftData
 @testable import TravelLog
 
 @MainActor
@@ -33,9 +32,7 @@ struct DataWipeTests {
 
     @Test("every schema entity is accounted for: wiped or a documented survivor")
     func schemaEntitiesAreAllAccounted() {
-        let schemaNames = Set(
-            Schema(versionedSchema: CurrentTravelLogSchema.self).entities.map(\.name)
-        )
+        let schemaNames = Set(StoreModelTypes.all.map { $0.entityName })
         let wipedNames = Set(DataWipe.wipedModelTypes.map { String(describing: $0) })
         let survivors = DataWipe.survivingEntityNames
 
@@ -81,18 +78,18 @@ struct DataWipeTests {
             trip: trip))
         let stay = Stay(
             startTime: base, endTime: base.addingTimeInterval(3_600),
-            centroidLatitude: 37.98, centroidLongitude: 23.72,
-            h3IndexRes6: "861f19507ffffff", pingCount: 1,
+            centroidLatitude: 44.30, centroidLongitude: 12.90,
+            h3IndexRes6: "861ea3857ffffff", pingCount: 1,
             distanceFromHomeKm: 40, pingIDs: [])
         stay.category = .destination
         stay.trip = trip
         ctx.insert(stay)
         ctx.insert(LocationPing(
-            timestamp: base, latitude: 37.98, longitude: 23.72,
-            horizontalAccuracy: 30, h3IndexRes6: "861f19507ffffff", source: .liveSLC))
+            timestamp: base, latitude: 44.30, longitude: 12.90,
+            horizontalAccuracy: 30, h3IndexRes6: "861ea3857ffffff", source: .liveSLC))
         ctx.insert(HexVisit(
-            h3Index: "861f19507ffffff", firstVisited: base,
-            centerLatitude: 37.98, centerLongitude: 23.72))
+            h3Index: "861ea3857ffffff", firstVisited: base,
+            centerLatitude: 44.30, centerLongitude: 12.90))
         ctx.insert(HiddenPhoto(localIdentifier: "asset-1", tripID: trip.id))
         ctx.insert(PinnedPhoto(localIdentifier: "asset-2", tripID: trip.id))
         ctx.insert(PhotoImportState(originDeviceID: "device-A"))
@@ -101,26 +98,26 @@ struct DataWipeTests {
             eventExternalIdentifier: "ext-1", eventLocalIdentifier: "loc-1",
             title: "Cephalonia", startDate: base, endDate: base.addingTimeInterval(86_400),
             isAllDay: false, locationText: nil))
-        let home = Home(label: "Home", latitude: 37.98, longitude: 23.72,
+        let home = Home(label: "Home", latitude: 44.30, longitude: 12.90,
                         radiusKm: 25, startedAt: base)
         ctx.insert(home)
         ctx.insert(HomeAreaOverride(
-            kind: .include, centerLatitude: 38.0067, centerLongitude: 23.6872,
+            kind: .include, centerLatitude: 44.31, centerLongitude: 12.92,
             radiusKm: 1, homeID: home.id))
         ctx.insert(Visit(
             arrivalDate: base, departureDate: base.addingTimeInterval(3_600),
-            latitude: 37.98, longitude: 23.72, horizontalAccuracy: 30,
+            latitude: 44.30, longitude: 12.90, horizontalAccuracy: 30,
             receivedAt: base.addingTimeInterval(3_600)))
-        ctx.insert(RoutinePlace(label: "Office", latitude: 37.9867, longitude: 23.6672))
+        ctx.insert(RoutinePlace(label: "Office", latitude: 44.29, longitude: 12.88))
         let temporaryHome = TemporaryHome(
-            label: "Erasmus", latitude: 50.85, longitude: 4.35, startedAt: base)
+            label: "Semester", latitude: 46.50, longitude: 2.50, startedAt: base)
         let keptTripID = trip.id
         temporaryHome.coverageRevision = 3
         temporaryHome.addKeptTrip(keptTripID)
         ctx.insert(temporaryHome)
         // A correction keyed to the temporary home is travel-derived: wiped.
         ctx.insert(HomeAreaOverride(
-            kind: .include, centerLatitude: 51.0291, centerLongitude: 4.1001,
+            kind: .include, centerLatitude: 46.55, centerLongitude: 2.45,
             radiusKm: 1, homeID: temporaryHome.id))
         try ctx.save()
 
@@ -202,13 +199,10 @@ struct DataWipeTests {
         let ctx = ModelContext(container)
         let base = Date(timeIntervalSinceReferenceDate: 886 * 86_400)
         let removedAt = base.addingTimeInterval(30 * 86_400)
-        let live = TemporaryHome(label: "Erasmus", latitude: 50.85, longitude: 4.35, startedAt: base)
-        let removed = TemporaryHome(label: "Old flat", latitude: 38.6736, longitude: -9.1561, startedAt: base)
+        let live = TemporaryHome(label: "Semester", latitude: 46.50, longitude: 2.50, startedAt: base)
+        let removed = TemporaryHome(label: "Old flat", latitude: 45.10, longitude: 3.10, startedAt: base)
         removed.removedAt = removedAt
-        // A same-id twin of the removed one, live: still hidden after the wipe.
-        let twin = TemporaryHome(label: "Old flat", latitude: 38.6736, longitude: -9.1561, startedAt: base)
-        twin.id = removed.id
-        for row in [live, removed, twin] { ctx.insert(row) }
+        for row in [live, removed] { ctx.insert(row) }
         ctx.insert(Trip(startDate: base))
         try ctx.save()
         let hints = [removed.id.uuidString: ["digest": "abc", "at": 1.0] as [String: Any]]
@@ -224,7 +218,7 @@ struct DataWipeTests {
         #expect(succeeded == commits)
         let fresh = ModelContext(container)
         let rows = try fresh.fetch(FetchDescriptor<TemporaryHome>())
-        #expect(rows.count == 3)
+        #expect(rows.count == 2)
         #expect(rows.filter { $0.id == removed.id }.compactMap(\.removedAt) == [removedAt])
         #expect(try HomeAnchors.temporaryHomes(in: fresh).map(\.id) == [live.id])
         #expect(try fresh.fetchCount(FetchDescriptor<Trip>()) == (commits ? 0 : 1))
@@ -251,7 +245,7 @@ struct DataWipeTests {
         let container = try TestSupport.makeInMemoryContainer()
         let ctx = ModelContext(container)
         let live = TemporaryHome(
-            label: "Erasmus", latitude: 50.85, longitude: 4.35,
+            label: "Semester", latitude: 46.50, longitude: 2.50,
             startedAt: Date(timeIntervalSinceReferenceDate: 886 * 86_400))
         ctx.insert(live)
         try ctx.save()
@@ -286,6 +280,44 @@ struct DataWipeTests {
         #expect(DataWipe.execute(container: container, defaults: defaults))
     }
 
+    /// An earlier build's SwiftData store stays on disk until the move to
+    /// the SQLite store is confirmed, so a wipe of the new database
+    /// never removes or rewrites it, even when it sits in the same directory.
+    @Test("a committed wipe leaves an earlier build's SwiftData store files beside the database byte-identical")
+    func wipeKeepsLegacyStoreFiles() throws {
+        let suiteName = "DataWipeTests-\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suiteName))
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("legacy-wipe-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let legacy: [(name: String, bytes: Data)] = [
+            ("TravelLog.store", Data("LEGACY-MAIN".utf8)),
+            ("TravelLog.store-wal", Data("LEGACY-WAL".utf8)),
+            ("TravelLog.store-shm", Data("LEGACY-SHM".utf8)),
+            ("TravelLog.store.photo-import-checkpoint.json", Data("LEGACY-JOURNAL".utf8)),
+        ]
+        for file in legacy {
+            try file.bytes.write(to: directory.appendingPathComponent(file.name))
+        }
+
+        let container = try ModelContainer(
+            for: TestSupport.schema,
+            configurations: ModelConfiguration(
+                url: directory.appendingPathComponent("TravelLog.sqlite"), cloudKitDatabase: .none))
+        let context = ModelContext(container)
+        context.insert(Trip(startDate: Date(timeIntervalSinceReferenceDate: 0)))
+        try context.save()
+
+        #expect(DataWipe.execute(container: container, defaults: defaults, sideEffects: .isolated))
+        #expect(try ModelContext(container).fetchCount(FetchDescriptor<Trip>()) == 0)
+        for file in legacy {
+            let url = directory.appendingPathComponent(file.name)
+            #expect(FileManager.default.contents(atPath: url.path) == file.bytes, "\(file.name) changed")
+        }
+    }
+
     @Test("a failed wipe save rolls back every pending deletion")
     func failedSaveCannotLeakWipeIntoLaterSave() throws {
         let suiteName = "DataWipeTests-\(UUID().uuidString)"
@@ -303,7 +335,7 @@ struct DataWipeTests {
             languageTag: "de", title: "Noch da",
             sourceTitle: "Still Here", trip: trip))
         let home = Home(
-            label: "Home", latitude: 37.98, longitude: 23.72,
+            label: "Home", latitude: 44.30, longitude: 12.90,
             radiusKm: 25, startedAt: .now)
         context.insert(home)
         try context.save()
@@ -347,7 +379,7 @@ struct DataWipeTests {
         let context = container.mainContext
         context.insert(Trip(startDate: .now))
         let home = Home(
-            label: "Home", latitude: 37.98, longitude: 23.72,
+            label: "Home", latitude: 44.30, longitude: 12.90,
             radiusKm: 25, startedAt: .now)
         context.insert(home)
         try context.save()

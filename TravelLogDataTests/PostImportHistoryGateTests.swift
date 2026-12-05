@@ -2,10 +2,10 @@
 //  PostImportHistoryGateTests.swift
 //  TravelLogTests
 //
-//  Pins the persistent-history check that lets the completed-import pass
-//  skip when no authored row landed since the last completed pass. Every
+//  Pins the change-log check that lets the completed-import pass skip when
+//  no remote-origin row landed since the last completed pass. Every
 //  uncertain state (no token, undecodable token, another schema, another
-//  store file, a detected backup restore, pending ghost or orphan
+//  store file, a token ahead of the log, a detected backup restore, pending ghost or orphan
 //  observations, a non-persistent store)
 //  must run the full pass. Each test owns its store and a throwaway defaults
 //  suite, so nothing touches process-global state.
@@ -13,7 +13,6 @@
 
 import Testing
 import Foundation
-import SwiftData
 @testable import TravelLog
 
 /// Resolves Application Support to a throwaway directory, so the restore
@@ -44,9 +43,10 @@ struct PostImportHistoryGateTests {
         return (defaults, suite)
     }
 
-    private func saveTrip(in container: ModelContainer, author: String? = nil) throws {
+    /// `remote` stamps the save the way the sync engine's apply does.
+    private func saveTrip(in container: ModelContainer, remote: Bool = false) throws {
         let context = ModelContext(container)
-        context.author = author
+        if remote { context.changeOrigin = StoreChangeRecord.remote }
         context.insert(Trip(startDate: Date(timeIntervalSinceReferenceDate: 0)))
         try context.save()
     }
@@ -60,13 +60,13 @@ struct PostImportHistoryGateTests {
             fileManager: fileManager)
     }
 
-    private func recordNewest(_ container: ModelContainer, _ defaults: UserDefaults) throws -> DefaultHistoryToken {
+    private func recordNewest(_ container: ModelContainer, _ defaults: UserDefaults) throws -> StoreChangeToken {
         let newest = try #require(AppDelegate.newestHistoryToken(in: ModelContext(container)))
         AppDelegate.recordPostImportHistoryToken(newest, fullPassAt: .now, defaults: defaults)
         return newest
     }
 
-    @Test("a missing token runs the pass and returns the newest history token")
+    @Test("a missing token runs the pass and returns the newest change token")
     func missingTokenRunsAndReturnsNewest() throws {
         let container = try TestSupport.makeInMemoryContainer()
         let (defaults, suite) = try makeDefaults()
@@ -76,7 +76,10 @@ struct PostImportHistoryGateTests {
 
         let result = check(container, defaults)
         #expect(result.mustRun)
-        let all = try ModelContext(container).fetchHistory(HistoryDescriptor<DefaultHistoryTransaction>())
+        let probe = ModelContext(container)
+        let start = StoreChangeToken(store: try probe.newestChangeToken().store, seq: 0)
+        let all = try probe.changes(after: start)
+        #expect(all.count == 2)
         let newest = try #require(all.map(\.token).max())
         #expect(result.latest == newest)
         #expect(AppDelegate.newestHistoryToken(in: ModelContext(container)) == newest)
@@ -98,14 +101,14 @@ struct PostImportHistoryGateTests {
         #expect(latest > stored)
     }
 
-    @Test("an import-authored save after the token runs the pass")
-    func importAuthoredSaveRuns() throws {
+    @Test("a remote-origin save after the token runs the pass")
+    func remoteSaveRuns() throws {
         let container = try TestSupport.makeInMemoryContainer()
         let (defaults, suite) = try makeDefaults()
         defer { defaults.removePersistentDomain(forName: suite) }
         try saveTrip(in: container)
         _ = try recordNewest(container, defaults)
-        try saveTrip(in: container, author: "NSCloudKitMirroringDelegate.import")
+        try saveTrip(in: container, remote: true)
 
         #expect(check(container, defaults).mustRun)
     }
@@ -117,7 +120,7 @@ struct PostImportHistoryGateTests {
         defer { defaults.removePersistentDomain(forName: suite) }
         try saveTrip(in: container)
         _ = try recordNewest(container, defaults)
-        try saveTrip(in: container, author: "NSCloudKitMirroringDelegate.import")
+        try saveTrip(in: container, remote: true)
         let imported = check(container, defaults)
         #expect(imported.mustRun)
 
@@ -128,7 +131,7 @@ struct PostImportHistoryGateTests {
                 return .init(moved: 0, failed: false)
             },
             drainParked: { [] }, classify: { true }, generateTitles: {},
-            coverage: { [] }, bumpChanges: {}, reloadWidgets: {}))
+            coverage: { [] }, bumpChanges: {}))
         #expect(!completed)
         AppDelegate.finishPostImportPass(imported, completed: completed, defaults: defaults)
         #expect(defaults.data(forKey: AppDelegate.postImportHistoryTokenKey) == nil)
@@ -145,15 +148,15 @@ struct PostImportHistoryGateTests {
         #expect(!check(container, defaults).mustRun)
     }
 
-    @Test("a reset-authored delete after the token runs the pass")
-    func resetAuthoredDeleteRuns() throws {
+    @Test("a remote-origin delete after the token runs the pass")
+    func remoteDeleteRuns() throws {
         let container = try TestSupport.makeInMemoryContainer()
         let (defaults, suite) = try makeDefaults()
         defer { defaults.removePersistentDomain(forName: suite) }
         try saveTrip(in: container)
         _ = try recordNewest(container, defaults)
         let context = ModelContext(container)
-        context.author = "NSCloudKitMirroringDelegate.reset"
+        context.changeOrigin = StoreChangeRecord.remote
         for trip in try context.fetch(FetchDescriptor<Trip>()) { context.delete(trip) }
         try context.save()
 
@@ -180,7 +183,7 @@ struct PostImportHistoryGateTests {
         defer { defaults.removePersistentDomain(forName: suite) }
         try saveTrip(in: container)
         defaults.set(Data("x".utf8), forKey: AppDelegate.postImportHistoryTokenKey)
-        defaults.set(CurrentTravelLogSchema.versionIdentifier.description,
+        defaults.set(AppDelegate.postImportHistorySchema,
                      forKey: AppDelegate.postImportHistorySchemaKey)
 
         #expect(check(container, defaults).mustRun)
@@ -210,7 +213,7 @@ struct PostImportHistoryGateTests {
         let newest = try #require(AppDelegate.newestHistoryToken(in: ModelContext(container)))
         AppDelegate.recordPostImportHistoryToken(newest, fullPassAt: stamped, defaults: defaults)
         try saveTrip(in: container)
-        func check(at now: Date) -> (mustRun: Bool, latest: DefaultHistoryToken?) {
+        func check(at now: Date) -> (mustRun: Bool, latest: StoreChangeToken?) {
             AppDelegate.postImportHistoryCheck(
                 modelContainer: container, defaults: defaults, isPersistentStore: true, now: now)
         }
@@ -246,7 +249,7 @@ struct PostImportHistoryGateTests {
 
         // A small import every five hours runs a completed pass scoped to its rows.
         for hours in stride(from: 5.0, through: 20, by: 5) {
-            try saveTrip(in: container, author: "NSCloudKitMirroringDelegate.import")
+            try saveTrip(in: container, remote: true)
             let now = stamped.addingTimeInterval(hours * 3_600)
             let scoped = window(at: now)
             #expect(scoped.mustRun)
@@ -255,28 +258,38 @@ struct PostImportHistoryGateTests {
             #expect(defaults.object(forKey: AppDelegate.postImportLastFullPassAtKey) as? Date == stamped)
         }
 
-        try saveTrip(in: container, author: "NSCloudKitMirroringDelegate.import")
+        try saveTrip(in: container, remote: true)
         let daily = window(at: stamped.addingTimeInterval(25 * 3_600))
         #expect(daily.mustRun)
         #expect(daily.titleRepairScope == .all, "the day's first import after the backstop is due checks every titled trip")
     }
 
-    @Test("a token ahead of the store's own history runs the pass")
+    @Test("a token ahead of the store's own change log runs the pass")
     func tokenAheadOfHistoryRuns() throws {
         let container = try TestSupport.makeInMemoryContainer()
         let (defaults, suite) = try makeDefaults()
         defer { defaults.removePersistentDomain(forName: suite) }
         try saveTrip(in: container)
         let newest = try recordNewest(container, defaults)
-        let store = try #require(newest.tokenValue?.keys.first)
-        let value = try #require(newest.tokenValue?[store])
-        // Same store identifier, a transaction this file has not reached yet.
-        // This covers only the window before the file's own history passes the
+        // Same store identifier, a change this file has not reached yet.
+        // This covers only the window before the file's own log passes the
         // stored value; a backup restore is covered by the restore sentinel.
-        let json = try #require(String(data: JSONEncoder().encode(newest), encoding: .utf8))
-        let ahead = json.replacingOccurrences(of: ":\(value)", with: ":\(value + 100)")
-        try #require(ahead != json)
-        defaults.set(Data(ahead.utf8), forKey: AppDelegate.postImportHistoryTokenKey)
+        let ahead = StoreChangeToken(store: newest.store, seq: newest.seq + 100)
+        defaults.set(try JSONEncoder().encode(ahead), forKey: AppDelegate.postImportHistoryTokenKey)
+        try saveTrip(in: container)
+
+        #expect(check(container, defaults).mustRun)
+    }
+
+    @Test("a token older than the pruned change log runs the pass")
+    func prunedTokenRuns() throws {
+        let container = try TestSupport.makeInMemoryContainer()
+        let (defaults, suite) = try makeDefaults()
+        defer { defaults.removePersistentDomain(forName: suite) }
+        try saveTrip(in: container)
+        _ = try recordNewest(container, defaults)
+        try saveTrip(in: container)
+        try container.pruneChanges(through: ModelContext(container).newestChangeToken())
         try saveTrip(in: container)
 
         #expect(check(container, defaults).mustRun)

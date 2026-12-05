@@ -12,7 +12,6 @@
 
 import Foundation
 import os
-import SwiftData
 import Testing
 @testable import TravelLog
 
@@ -212,31 +211,6 @@ struct GeocodeDrainOutcomeTests {
         let rows = try ModelContext(container).fetch(FetchDescriptor<HexVisit>())
         #expect(rows.filter { $0.isoCountryCode == "GR" }.count == 50)
         #expect(rows.filter { $0.isoCountryCode == nil }.count == 10)
-    }
-
-    @Test("physical HexVisit twins selected by different gaps are both healed")
-    func hexHealHealsPhysicalTwins() async throws {
-        let container = try TestSupport.makeInMemoryContainer()
-        let context = ModelContext(container)
-        let shared = UUID()
-        // One twin misses only its ISO code, the other also misses its country.
-        insertISOMissingHex(context, key: "hex-a", id: shared)
-        let twin = HexVisit(h3Index: "hex-a", firstVisited: .distantPast,
-            centerLatitude: Self.athensLatitude, centerLongitude: Self.athensLongitude)
-        twin.id = shared
-        twin.locality = "Athens"
-        context.insert(twin)
-        try context.save()
-
-        let recorder = PingRecorder(modelContainer: container)
-        let outcome = await GeocodeResolver.TestHook.$resolve.withValue({ _, _ in nil }) {
-            await recorder.backfillHexVisitCountries(gate: PipelineGate(forTesting: ()))
-        }
-
-        #expect(outcome == PingRecorder.HexHealOutcome(healed: 2, completed: true))
-        let rows = try ModelContext(container).fetch(FetchDescriptor<HexVisit>())
-        #expect(rows.count == 2)
-        #expect(rows.allSatisfy { $0.country == "Greece" && $0.isoCountryCode == "GR" })
     }
 
     @Test("a drain with nothing to do dirties no trip")
@@ -602,27 +576,6 @@ struct GeocodeDrainOutcomeTests {
         #expect(resolutions.withLock { $0 } == 121)
         #expect(await probe.observations.count == 4, "one unit for the one eligible stay")
     }
-
-    @Test("physical stay twins sharing a UUID are attempted independently")
-    func stayTwinsAreAttemptedIndependently() async throws {
-        let container = try TestSupport.makeInMemoryContainer()
-        let context = ModelContext(container)
-        let first = try insertStay(context)
-        let second = try insertStay(context, start: Self.base.addingTimeInterval(7_200))
-        second.id = first.id
-        try context.save()
-
-        let recorder = PingRecorder(modelContainer: container)
-        let answer = Self.athens
-        let completed = await GeocodeResolver.TestHook.$resolve.withValue({ _, _ in answer }) {
-            await recorder.retryAllFailedGeocodingGated(gate: PipelineGate(forTesting: ()))
-        }
-
-        #expect(completed)
-        let stays = try ModelContext(container).fetch(FetchDescriptor<Stay>())
-        #expect(stays.count == 2)
-        #expect(stays.allSatisfy { $0.locality == "Athens" })
-    }
 }
 
 // MARK: - Geocode progress is a change, not a state
@@ -701,19 +654,6 @@ extension GeocodeDrainOutcomeTests {
         let result = stayOutcome(current: current, country: "Greece", iso: "GR", settled: true)
         #expect(result == .progressed(PingRecorder.StayPlaceFields(
             locality: nil, country: "Greece", isoCountryCode: "GR", administrativeArea: nil
-        )))
-    }
-
-    @Test("A later locality hit counts as progress")
-    func lateLocalityHitIsProgress() {
-        let current = PingRecorder.StayPlaceFields(
-            locality: nil, country: "Greece", isoCountryCode: "GR", administrativeArea: nil
-        )
-        let result = stayOutcome(
-            current: current, locality: "Kontakaíika", country: "Greece", iso: "GR", settled: true
-        )
-        #expect(result == .progressed(PingRecorder.StayPlaceFields(
-            locality: "Kontakaíika", country: "Greece", isoCountryCode: "GR", administrativeArea: nil
         )))
     }
 

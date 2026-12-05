@@ -14,7 +14,6 @@
 
 import Foundation
 import os.log
-import SwiftData
 import UserNotifications
 
 enum DataWipe {
@@ -57,7 +56,7 @@ enum DataWipe {
     /// Entities that deliberately SURVIVE the wipe: the user's own setup,
     /// not travel history. A temporary home is one of the user's homes; an
     /// active one wiped mid-stay would silently start a giant trip. Removed
-    /// ones survive too, so a backup or a twin cannot bring them back.
+    /// ones survive too, so a backup or another device cannot bring them back.
     nonisolated static let survivingEntityNames: Set<String> = [
         "Home", "RoutinePlace", "TemporaryHome",
     ]
@@ -74,15 +73,11 @@ enum DataWipe {
     /// The temporary-home acknowledgements are cleared after the commit too:
     /// they schedule work about the old store, so a failure to clear them
     /// only replays a unit and is logged, not reported.
-    /// After the commit it also retires this device's obsolete pre-App-Group
-    /// store family, only when the open persistent store is positively a
-    /// different file; a failed or unproven removal keeps a durable marker
-    /// that the next successful persistent open retries.
     /// The app's notifications go too, pending and delivered (country names,
     /// days away, the recap reminder), with the travel-notification state and
     /// recap latches and the dismissals that name deleted trips and stays.
-    /// Alert preferences stay. Synced favourites and backup-import fences
-    /// also stay, since they are shared with devices that were not wiped.
+    /// Alert preferences stay. Synced favourites also stay, since they are
+    /// shared with devices that were not wiped.
     /// The Calendar thin-history probe state goes; the calendar selection
     /// (the user's consent scope) stays.
     ///
@@ -213,13 +208,6 @@ enum DataWipe {
             logger.error("Delete All Data could not clear the import checkpoint journal: \(error.localizedDescription)")
             postCommitCleanupSucceeded = false
         }
-        // Store-family migration preserves the old database, its WAL/SHM and
-        // its copied import journal as a backup until an explicit committed
-        // wipe. Attempted independently of the active journal above.
-        if let family = effects.obsoleteStoreFamily(container),
-           !retireObsoleteStoreFamily(family, defaults: defaults, removeItem: effects.removeStoreFile) {
-            postCommitCleanupSucceeded = false
-        }
         do {
             try effects.clearDissolvedQueue()
         } catch {
@@ -251,8 +239,6 @@ enum DataWipe {
         var dissolvedQueueFileURL: () -> URL?
         var removeDissolvedQueueFile: (URL) throws -> Void
         var clearTemporaryHomeAcknowledgements: () throws -> Void
-        var obsoleteStoreFamily: (ModelContainer) -> ObsoleteStoreFamily?
-        var removeStoreFile: (URL) throws -> Void
         var removeAllNotifications: () -> Void
         var postCoverageStatusChange: () -> Void
         /// Staged exports and shares, Inbox copies, the shared-trip ledger
@@ -274,8 +260,6 @@ enum DataWipe {
                 clearTemporaryHomeAcknowledgements: {
                     try CoverageReconciliationQueue.Acknowledgements.clear()
                 },
-                obsoleteStoreFamily: { DataWipe.applicationObsoleteStoreFamily(for: $0) },
-                removeStoreFile: { try FileManager.default.removeItem(at: $0) },
                 removeAllNotifications: {
                     let center = UNUserNotificationCenter.current()
                     center.removeAllPendingNotificationRequests()
@@ -296,8 +280,6 @@ enum DataWipe {
                 dissolvedQueueFileURL: { nil },
                 removeDissolvedQueueFile: { _ in },
                 clearTemporaryHomeAcknowledgements: {},
-                obsoleteStoreFamily: { _ in nil },
-                removeStoreFile: { _ in },
                 removeAllNotifications: {},
                 postCoverageStatusChange: {},
                 removePrivateFiles: { true },
@@ -310,55 +292,6 @@ enum DataWipe {
         static func resolved(for container: ModelContainer) -> SideEffects {
             container === AppDelegate.modelContainer ? .application : .isolated
         }
-    }
-
-    /// Durable authority to retire this device's obsolete pre-App-Group
-    /// store family. Set before removal and cleared only once no family file
-    /// remains, so an interrupted or failed removal is retried after the next
-    /// successful persistent open, and that launch never remigrates the
-    /// wiped backup into a missing App Group store.
-    nonisolated static let legacyStoreRemovalPendingKey = "legacyStoreRemovalPending_v1"
-
-    /// The legacy family and the store this wipe committed to.
-    nonisolated struct ObsoleteStoreFamily: Sendable {
-        let legacy: URL
-        let active: URL
-    }
-
-    /// Only the application's own persistent container can retire the
-    /// legacy family; fixture and in-memory containers never reach it.
-    nonisolated static func applicationObsoleteStoreFamily(
-        for container: ModelContainer
-    ) -> ObsoleteStoreFamily? {
-        guard container === AppDelegate.modelContainer,
-              AppDelegate.containerMode.isPersistent,
-              let active = container.configurations.first?.url else { return nil }
-        return ObsoleteStoreFamily(
-            legacy: AppDelegate.legacyStoreURL(schema: container.schema),
-            active: active)
-    }
-
-    /// Returns false while any obsolete family file remains or authority
-    /// cannot be proven; the marker then stays set for the launch retry.
-    @MainActor
-    private static func retireObsoleteStoreFamily(
-        _ family: ObsoleteStoreFamily,
-        defaults: UserDefaults,
-        removeItem: (URL) throws -> Void
-    ) -> Bool {
-        if AppDelegate.obsoleteStoreFamilyNeedsRetirement(
-            legacyURL: family.legacy, activeURL: family.active) {
-            defaults.set(true, forKey: legacyStoreRemovalPendingKey)
-        }
-        guard let outcome = AppDelegate.retireObsoleteStoreFamilyIfPending(
-            legacyURL: family.legacy, activeURL: family.active,
-            defaults: defaults, logger: logger, removeItem: removeItem) else {
-            return true
-        }
-        if !outcome.isComplete {
-            logger.error("Delete All Data committed, but the obsolete pre-App-Group store could not be removed (\(String(describing: outcome), privacy: .public)).")
-        }
-        return outcome.isComplete
     }
 
     @MainActor

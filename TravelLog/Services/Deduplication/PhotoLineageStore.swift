@@ -4,7 +4,6 @@
 //
 
 import Foundation
-import SwiftData
 
 /// Hidden-photo lineage across ordinary regrouping.
 ///

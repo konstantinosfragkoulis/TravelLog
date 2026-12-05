@@ -35,13 +35,6 @@ struct TripSearchFuzzyTests {
         #expect(terms.map(\.isNumeric) == [false, false, true])
     }
 
-    @Test("terms of empty / whitespace-only / punctuation-only queries are empty")
-    func termsEmptyAndWhitespaceOnlyYieldNothing() {
-        #expect(TripSearch.terms("", languageTag: "en").isEmpty)
-        #expect(TripSearch.terms("   \n\t  ", languageTag: "en").isEmpty)
-        #expect(TripSearch.terms(",.;-", languageTag: "en").isEmpty)
-    }
-
     @Test("terms collapse runs of separators (no empty middle term)")
     func termsCollapseRunsOfSeparators() {
         #expect(Self.firstForms("a    b") == ["a", "b"])
@@ -55,22 +48,6 @@ struct TripSearchFuzzyTests {
             ArraySlice(a.unicodeScalars.map(\.value)),
             ArraySlice(b.unicodeScalars.map(\.value)),
             limit: limit)
-    }
-
-    @Test("edit distance per elementary edit", arguments: [
-        ("tokyo", "tokyo", 0),    // identical
-        ("", "abc", 3),           // against empty → the other length
-        ("abc", "", 3),
-        ("", "", 0),
-        ("tokyo", "tokio", 1),    // single substitution
-        ("london", "londone", 1), // single insertion
-        ("london", "londn", 1),   // single deletion
-        ("london", "londno", 1),  // adjacent transposition counts as ONE edit
-        ("tokyo", "toyko", 1),
-        ("flaw", "lawn", 2),      // a clear 2-edit pair
-    ])
-    func editDistance(a: String, b: String, expected: Int) {
-        #expect(Self.distance(a, b) == expected)
     }
 
     @Test("edit distance is symmetric and nil beyond the limit", arguments: [

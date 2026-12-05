@@ -13,7 +13,6 @@
 
 import Testing
 import Foundation
-import SwiftData
 import Darwin
 @testable import TravelLog
 

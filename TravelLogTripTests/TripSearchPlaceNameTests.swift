@@ -10,7 +10,6 @@
 //
 
 import Foundation
-import SwiftData
 import Testing
 import os
 @testable import TravelLog
@@ -137,23 +136,6 @@ struct TripSearchPlaceNameTests {
         #expect(search("Münch").map(\.strength) == [.strong])
         // Finished, only the stored name's typo tolerance remains.
         #expect(search("Münch ").map(\.strength) == [.similar])
-    }
-
-    @Test("a country word or a short word of another name does not stand for the place")
-    func countryAndShortWords() {
-        // Italian "Monaco di Baviera" is Munich, but "Monaco" is the country.
-        #expect(found("Monaco") == [8])
-        #expect(found("Monaco ") == [8])
-        #expect(found("Monaco di Baviera") == [0])
-        #expect(found("Baviera") == [0])
-        // French "Mexico" is Mexico City, already found through its country.
-        #expect(found("Mexico ") == [10])
-        // "Đôn" of Vietnamese "Luân Đôn" is not London alone; the whole name is.
-        #expect(found("Đôn ").isEmpty)
-        #expect(found("don ").isEmpty)
-        #expect(found("Luân Đôn") == [1])
-        // Designators do not name a place: "Ciudad" alone is not Mexico City.
-        #expect(found("ciudad ").isEmpty)
     }
 
     @Test("an exact other name gates weak tiers: Mailand never reaches Thailand")

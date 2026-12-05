@@ -166,7 +166,9 @@ nonisolated enum GPXImportParser {
                 defer { currentPoint = nil }
                 guard let point = currentPoint else { return }
                 let raw = currentTimeText.trimmingCharacters(in: .whitespacesAndNewlines)
-                guard let timestamp = isoFractional.date(from: raw) ?? isoPlain.date(from: raw) else {
+                // `InternetDateTime` reads the common shape as the formatters would.
+                guard let timestamp = InternetDateTime.date(raw)
+                        ?? isoFractional.date(from: raw) ?? isoPlain.date(from: raw) else {
                     result.skippedPoints += 1
                     return
                 }

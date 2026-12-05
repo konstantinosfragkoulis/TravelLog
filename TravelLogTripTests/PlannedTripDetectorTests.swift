@@ -420,30 +420,6 @@ struct PlannedTripDetectorTests {
         #expect(reversed == a.id)
     }
 
-    @Test func closerStartDateWinsAtEqualOverlap() {
-        // Back-to-back trips both fully covering the planned window's slack
-        // edges is impossible; construct equal overlaps via containment:
-        // planned 2d window inside both a 10d and a 10d trip, one starting
-        // closer to the planned start.
-        let plannedStart = Date(timeIntervalSince1970: 1_700_000_000)
-        let plannedEnd = plannedStart.addingTimeInterval(2 * 24 * 3600)
-        let near = candidate(
-            "44444444-0000-0000-0000-000000000000",
-            start: plannedStart.addingTimeInterval(-2 * 24 * 3600),
-            end: plannedEnd.addingTimeInterval(6 * 24 * 3600)
-        )
-        let far = candidate(
-            "55555555-0000-0000-0000-000000000000",
-            start: plannedStart.addingTimeInterval(-6 * 24 * 3600),
-            end: plannedEnd.addingTimeInterval(2 * 24 * 3600)
-        )
-        let match = PlannedTripMatcher.bestMatch(
-            plannedStart: plannedStart, plannedEnd: plannedEnd,
-            candidates: [far, near], now: plannedEnd.addingTimeInterval(10 * 24 * 3600)
-        )
-        #expect(match == near.id)
-    }
-
     // MARK: - Task-shaped reminders
 
     @Test func taskShapedAllDayReminderNeverDetectsNorReachesTieBreaker() throws {

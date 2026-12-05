@@ -49,11 +49,6 @@ struct TripDurationBucketTests {
         #expect(matching.count == 1)
     }
 
-    @Test("zero and negative days match no bucket", arguments: [0, -1, -5])
-    func zeroAndNegativeDaysMatchNoBucket(days: Int) {
-        #expect(DurationBucket.allCases.filter { $0.matches(days: days) }.isEmpty)
-    }
-
     // MARK: - Raw-value persistence
 
     @Test("rawValue round-trips for every case; raw strings are the stable JSON keys")

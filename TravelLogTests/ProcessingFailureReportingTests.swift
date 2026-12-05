@@ -15,7 +15,6 @@
 //
 
 import Foundation
-import SwiftData
 import Testing
 import UIKit
 @testable import TravelLog
@@ -58,7 +57,7 @@ struct ProcessingFailureReportingTests {
                 await classifier.classifyAndAssembleTripsReportingChangesWithGates(
                     reclassifyRecentStays: false, waitingForInFlight: true).completed
             },
-            generateTitles: {}, reloadWidgets: {})
+            generateTitles: {})
     }
 
     private func savedPings(_ container: ModelContainer) throws -> [LocationPing] {
@@ -190,7 +189,7 @@ struct ProcessingFailureReportingTests {
             stages: ExternalHistoryImporter.Stages(
                 cluster: { ran.count += 1; return true },
                 classify: { ran.count += 1; return true },
-                generateTitles: {}, reloadWidgets: {}))
+                generateTitles: {}))
         #expect(outcome.inserted == 0)
         #expect(outcome.saveFailed)
         #expect(!outcome.processingFailed)

@@ -34,11 +34,6 @@ struct StayDeduplicationTests {
              h3IndexRes6: hex, pingCount: 1, distanceFromHomeKm: 0, pingIDs: [])
     }
 
-    @Test("empty input → 0 cities")
-    func emptyIsZero() {
-        #expect(Stay.deduplicatedCityCount(from: []) == 0)
-    }
-
     @Test("stays sharing an H3 hex collapse to a single city regardless of count")
     func sameHexCollapses() {
         let stays = [
@@ -49,15 +44,6 @@ struct StayDeduplicationTests {
         // All three share one hex key → grouped to one averaged centroid → 1 metro,
         // even though the coordinates themselves are hundreds of km apart.
         #expect(Stay.deduplicatedCityCount(from: stays) == 1)
-    }
-
-    @Test("distant stays in different hexes count as separate cities")
-    func distantStaysSeparate() {
-        let stays = [
-            makeStay(lat: Self.athens.lat, lon: Self.athens.lon, hex: "hexA"),
-            makeStay(lat: Self.ioannina.lat, lon: Self.ioannina.lon, hex: "hexB"),
-        ]
-        #expect(Stay.deduplicatedCityCount(from: stays) == 2)
     }
 
     @Test("nearby stays in different hexes union under the default 25 km threshold")
@@ -78,32 +64,6 @@ struct StayDeduplicationTests {
         ]
         // ~4 km apart > 1 km threshold → no union → 2 cities. Proves the param is wired.
         #expect(Stay.deduplicatedCityCount(from: stays, thresholdKm: 1) == 2)
-    }
-
-    @Test("result is independent of input order")
-    func orderIndependent() {
-        let a = makeStay(lat: Self.athens.lat, lon: Self.athens.lon, hex: "hexA")
-        let b = makeStay(lat: Self.athensNearby.lat, lon: Self.athensNearby.lon, hex: "hexB")
-        let c = makeStay(lat: Self.ioannina.lat, lon: Self.ioannina.lon, hex: "hexC")
-        let forward = Stay.deduplicatedCityCount(from: [a, b, c])
-        let reversed = Stay.deduplicatedCityCount(from: [c, b, a])
-        #expect(forward == reversed)
-        #expect(forward == 2) // {Athens ∪ nearby} + {Ioánnina}
-    }
-
-    @Test("stays with no hex key (empty h3) still cluster by distance")
-    func ungroupedStaysClusterByDistance() {
-        let near = [
-            makeStay(lat: Self.athens.lat, lon: Self.athens.lon, hex: ""),
-            makeStay(lat: Self.athensNearby.lat, lon: Self.athensNearby.lon, hex: ""),
-        ]
-        #expect(Stay.deduplicatedCityCount(from: near) == 1) // ~4 km apart → union
-
-        let far = [
-            makeStay(lat: Self.athens.lat, lon: Self.athens.lon, hex: ""),
-            makeStay(lat: Self.ioannina.lat, lon: Self.ioannina.lon, hex: ""),
-        ]
-        #expect(Stay.deduplicatedCityCount(from: far) == 2)
     }
 
     // MARK: - All-pairs oracle

@@ -4,7 +4,6 @@
 //
 
 import Foundation
-import SwiftData
 import Testing
 @testable import TravelLog
 
@@ -227,7 +226,7 @@ struct StoredTitleCheckTests {
 
         // An older device's title arrives ahead of its stays.
         let remote = ModelContext(container)
-        remote.author = "NSCloudKitMirroringDelegate.import"
+        remote.changeOrigin = StoreChangeRecord.remote
         let start = Date(timeIntervalSinceReferenceDate: 840_844_800)
         let late = Trip(startDate: start)
         late.isComplete = true
@@ -290,7 +289,7 @@ struct StoredTitleCheckTests {
         AppDelegate.finishPostImportPass(first, completed: true, defaults: defaults)
 
         let remote = ModelContext(container)
-        remote.author = "NSCloudKitMirroringDelegate.import"
+        remote.changeOrigin = StoreChangeRecord.remote
         let start = Date(timeIntervalSinceReferenceDate: 850_844_800)
         for index in 0...AppDelegate.storedTitleCheckRowLimit {
             remote.insert(makeStay(

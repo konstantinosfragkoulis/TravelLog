@@ -2,17 +2,15 @@
 //  UpcomingTripWidget.swift
 //  TravelLogWidgets
 //
-//  Countdown to the next calendar-detected journey.
-//  Reads `PlannedTrip` rows from the shared read-only store and
-//  chains them with the SAME `PlannedTripChainer` the app's Trips-list card
-//  uses (the file is opted into this target via pbxproj
-//  membershipExceptions), so the widget, Siri, and the app always name the
-//  same next journey. The store reads are shared with the Next Trip intent
-//  (`PlannedTripChainer.storeInputs`).
+//  Countdown to the next calendar-detected journey. The app chains the
+//  `PlannedTrip` rows with the SAME `PlannedTripChainer` read the app's
+//  Trips-list card and the Next Trip intent use
+//  (`PlannedTripChainer.storeInputs`), for every instant from its read on,
+//  and writes the result into the snapshot (`SharedWidgetSnapshot.Upcoming`),
+//  so the widget, Siri, and the app always name the same next journey.
 //
 
 import SwiftUI
-import SwiftData
 import WidgetKit
 
 struct UpcomingTripEntry: TimelineEntry {
@@ -22,7 +20,6 @@ struct UpcomingTripEntry: TimelineEntry {
     let daysUntilStart: Int
     let isOngoing: Bool
     let isEmpty: Bool
-    let journeyStart: Date?
     /// A required read failed: the sample renders redacted rather than as
     /// "No upcoming trips" or a journey the app would not name.
     var isRedacted = false
@@ -33,27 +30,23 @@ struct UpcomingTripEntry: TimelineEntry {
         return entry
     }
 
-    static var empty: UpcomingTripEntry {
-        UpcomingTripEntry(date: .now, journeyName: "", dateRange: "", daysUntilStart: 0, isOngoing: false, isEmpty: true, journeyStart: nil)
+    static func empty(at date: Date) -> UpcomingTripEntry {
+        UpcomingTripEntry(date: date, journeyName: "", dateRange: "", daysUntilStart: 0, isOngoing: false, isEmpty: true)
     }
 
     static var sample: UpcomingTripEntry {
-        let locale = SharedModelContainer.appLocale
+        let locale = WidgetSupport.appLocale
         let calendar = Calendar.current
         let start = calendar.date(from: DateComponents(year: 2027, month: 5, day: 23))!
         let end = calendar.date(from: DateComponents(year: 2027, month: 5, day: 31))!
         let range = DateRangeText.format(
             start..<end, Date.IntervalFormatStyle(locale: locale).day().month(.abbreviated)
         )
-        return UpcomingTripEntry(date: .now, journeyName: "Cephalonia → Ios", dateRange: range, daysUntilStart: 12, isOngoing: false, isEmpty: false, journeyStart: nil)
+        return UpcomingTripEntry(date: .now, journeyName: "Cephalonia → Ios", dateRange: range, daysUntilStart: 12, isOngoing: false, isEmpty: false)
     }
 }
 
 struct UpcomingTripProvider: TimelineProvider {
-
-    // Computed, not stored: a stored nil would never retry (see
-    // `SharedModelContainer.container`).
-    var modelContainer: ModelContainer? { SharedModelContainer.container }
 
     func placeholder(in context: Context) -> UpcomingTripEntry {
         .sample
@@ -64,91 +57,74 @@ struct UpcomingTripProvider: TimelineProvider {
             completion(.sample)
             return
         }
-        completion(fetchEntry().entry)
+        guard let upcoming = readUpcoming() else {
+            completion(.unavailable)
+            return
+        }
+        completion(Self.entry(upcoming.journey(at: .now), at: .now, locale: WidgetSupport.appLocale))
     }
 
     func getTimeline(in context: Context, completion: @escaping (Timeline<UpcomingTripEntry>) -> Void) {
-        // Unavailable (no store, fallback shell, or a failed read): only that
-        // entry, on the short retry, with no departure transition.
-        let fetched = fetchEntry()
-        guard !fetched.retrySoon else {
-            completion(Timeline(entries: [fetched.entry], policy: .after(SharedModelContainer.retryDate)))
+        // Unavailable (no snapshot, or a section the app could not read):
+        // only that entry, on the short retry.
+        guard let upcoming = readUpcoming() else {
+            completion(Timeline(entries: [.unavailable], policy: .after(WidgetSupport.retryDate)))
             return
         }
-        let entry = fetched.entry
-        // Refresh at the next local midnight — the countdown only changes at
-        // the day boundary, and the app's own scans reload timelines when
-        // detections change. A leg that expires first (a timed leg ending at
-        // noon) can change the journey named, so a second after it too.
-        var nextUpdate = SharedModelContainer.nextDayBoundaryRefresh(after: entry.date)
-        if let expiry = fetched.nextLegExpiry {
-            nextUpdate = min(nextUpdate, expiry.addingTimeInterval(1))
+        let now = Date.now
+        let locale = WidgetSupport.appLocale
+        // Refresh at the next local midnight: the countdown only changes at
+        // the day boundary, and the app rewrites the snapshot and reloads
+        // when detections change. Before it, an entry wherever the journey
+        // named changes (a leg that stops counting, a temporary home that
+        // ends, a journey that starts and is already under way) and at the
+        // departure of a journey named, so a timed first leg flips to
+        // "On trip" without waiting for midnight.
+        let refresh = WidgetSupport.nextDayBoundaryRefresh(after: now)
+        var dates = Set<Date>()
+        var named = [upcoming.journey(at: now)]
+        for change in upcoming.changes where change.date > now && change.date < refresh {
+            dates.insert(change.date)
+            named.append(change.journey)
         }
-        var entries = [entry]
-        // A timed first leg starts mid-day: add an "On trip" entry at
-        // departure so the widget doesn't wait for the midnight reload.
-        if !entry.isEmpty, !entry.isOngoing, let journeyStart = entry.journeyStart,
-           let transition = PlannedTripChainer.startTransitionDate(
-               journeyStart: journeyStart, now: entry.date, refresh: nextUpdate) {
-            entries.append(UpcomingTripEntry(
-                date: transition,
-                journeyName: entry.journeyName,
-                dateRange: entry.dateRange,
-                daysUntilStart: 0,
-                isOngoing: true,
-                isEmpty: false,
-                journeyStart: journeyStart
-            ))
+        for journey in named {
+            if let start = journey?.startDate, start > now, start < refresh { dates.insert(start) }
         }
-        completion(Timeline(entries: entries, policy: .after(nextUpdate)))
+        let entries = [Self.entry(upcoming.journey(at: now), at: now, locale: locale)]
+            + dates.sorted().map { Self.entry(upcoming.journey(at: $0), at: $0, locale: locale) }
+        completion(Timeline(entries: entries, policy: .after(refresh)))
     }
 
-    /// One container capture per attempt, shared by snapshots and timelines. No
-    /// store, or the empty fallback: unavailable on a short retry, not 12 h (see
-    /// `SharedModelContainer.containerIsFallback`). A failed planned-trip, Home
-    /// or ongoing-trip read is unavailable too: each changes which journey is
-    /// named.
-    private func fetchEntry() -> (entry: UpcomingTripEntry, retrySoon: Bool, nextLegExpiry: Date?) {
-        guard let modelContainer, !SharedModelContainer.containerIsFallback else {
-            return (.unavailable, true, nil)
-        }
-        let context = ModelContext(modelContainer)
-        let now = Date.now
-        let locale = SharedModelContainer.appLocale
+    /// One snapshot read per attempt. No snapshot, or an upcoming section
+    /// the app could not read (a failed planned-trip, Home or ongoing-trip
+    /// read changes which journey is named): nil, the unavailable entry.
+    private func readUpcoming() -> SharedWidgetSnapshot.Upcoming? {
+        WidgetSupport.snapshot(for: "UpcomingTripWidget")?.upcoming
+    }
 
-        // Same reads as the Next Trip intent (`storeInputs`), chained by the
-        // same `PlannedTripChainer` as the app card.
-        let inputs: PlannedTripChainer.StoreInputs
-        do {
-            inputs = try PlannedTripChainer.storeInputs(in: context, now: now)
-        } catch {
-            SharedModelContainer.logReadFailure("UpcomingTripWidget", error)
-            return (.unavailable, true, nil)
-        }
-        guard let journey = PlannedTripChainer.nextJourney(
-            from: inputs.legs,
-            homeNames: inputs.homeNames,
-            now: now,
-            ongoingTripStartDates: inputs.ongoingTripStartDates
-        ) else { return (.empty, false, inputs.nextLegExpiry) }
-
-        let days = Calendar.current.dateComponents(
+    /// The entry for `journey` as of `date`.
+    private static func entry(
+        _ journey: SharedWidgetSnapshot.Upcoming.Journey?, at date: Date, locale: Locale
+    ) -> UpcomingTripEntry {
+        guard let journey else { return .empty(at: date) }
+        let calendar = Calendar.current
+        let days = calendar.dateComponents(
             [.day],
-            from: Calendar.current.startOfDay(for: now),
-            to: Calendar.current.startOfDay(for: journey.startDate)
+            from: calendar.startOfDay(for: date),
+            to: calendar.startOfDay(for: journey.startDate)
         ).day ?? 0
         let range = DateRangeText.format(
-            journey.displayDateRange(), Date.IntervalFormatStyle(locale: locale).day().month(.abbreviated)
+            journey.startDate..<max(journey.startDate, journey.displayEndDate),
+            Date.IntervalFormatStyle(locale: locale).day().month(.abbreviated)
         )
-        return (UpcomingTripEntry(
-            date: now,
-            journeyName: journey.displayName(locale: locale),
+        return UpcomingTripEntry(
+            date: date,
+            journeyName: journey.name,
             dateRange: range,
             daysUntilStart: max(0, days),
-            isOngoing: journey.startDate <= now,
-            isEmpty: false,
-            journeyStart: journey.startDate
-        ), false, inputs.nextLegExpiry)
+            isOngoing: journey.startDate <= date,
+            isEmpty: false
+        )
     }
 }
 
@@ -163,7 +139,7 @@ struct UpcomingTripWidgetView: View {
                     .font(.title3)
                     .foregroundStyle(.tint)
                     .widgetAccentable()
-                Text(SharedModelContainer.localizedString(
+                Text(WidgetSupport.localizedString(
                     "No upcoming trips", defaultValue: "No upcoming trips"))
                     .font(.caption2)
                     .foregroundStyle(.secondary)
@@ -194,20 +170,20 @@ struct UpcomingTripWidgetView: View {
     }
 
     private var ongoingText: String {
-        SharedModelContainer.localizedString(
+        WidgetSupport.localizedString(
             "widget.upcoming-trip.status.ongoing", defaultValue: "On trip")
     }
 
     private var countdownText: String {
         entry.daysUntilStart == 1
-            ? SharedModelContainer.localizedFormat(
+            ? WidgetSupport.localizedFormat(
                 "widget.upcoming-trip.countdown.one",
                 defaultValue: "In %@ day",
-                arguments: [SharedModelContainer.formatInteger(entry.daysUntilStart)])
-            : SharedModelContainer.localizedFormat(
+                arguments: [WidgetSupport.formatInteger(entry.daysUntilStart)])
+            : WidgetSupport.localizedFormat(
                 "widget.upcoming-trip.countdown.other",
                 defaultValue: "In %@ days",
-                arguments: [SharedModelContainer.formatInteger(entry.daysUntilStart)])
+                arguments: [WidgetSupport.formatInteger(entry.daysUntilStart)])
     }
 }
 
@@ -218,7 +194,7 @@ struct UpcomingTripWidget: Widget {
         StaticConfiguration(kind: kind, provider: UpcomingTripProvider()) { entry in
             UpcomingTripWidgetView(entry: entry)
                 .containerBackground(WidgetTheme.card, for: .widget)
-                .environment(\.locale, SharedModelContainer.appLocale)
+                .environment(\.locale, WidgetSupport.appLocale)
         }
         .configurationDisplayName("Upcoming Trip")
         .description("Countdown to the next trip detected from your calendar.")

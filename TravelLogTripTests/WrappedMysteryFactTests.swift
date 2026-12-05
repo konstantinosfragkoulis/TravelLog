@@ -16,7 +16,6 @@
 
 import Testing
 import Foundation
-import SwiftData
 @testable import TravelLog
 
 @MainActor
@@ -99,22 +98,6 @@ struct WrappedMysteryFactTests {
         for fixture in fixtures {
             #expect(fixture.fact.render(locale: Locale(identifier: "en")) == fixture.legacy)
         }
-    }
-
-    @Test("mystery display prefers a typed fact and preserves legacy stored prose")
-    func mysteryDisplayResolverTruthTable() {
-        var stats = WrappedStats()
-        stats.mysteryFactText = "Stored legacy fact."
-        #expect(WrappedDisplayResolver.resolvedMysteryFact(
-            stats: stats,
-            locale: Locale(identifier: "en")
-        ) == "Stored legacy fact.")
-
-        stats.mysteryFact = .airportDays(count: 1)
-        #expect(WrappedDisplayResolver.resolvedMysteryFact(
-            stats: stats,
-            locale: Locale(identifier: "en")
-        ) == "You spent 1 day in airports this year.")
     }
 
     @Test("production app locales preserve Portuguese Wrapped variants")

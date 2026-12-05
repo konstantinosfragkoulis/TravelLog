@@ -7,9 +7,7 @@
 
 import Foundation
 import CryptoKit
-import SwiftData
 import CoreLocation
-import WidgetKit
 import os.log
 
 extension TripClassifier {
@@ -151,12 +149,28 @@ extension TripClassifier {
             sortBy: [SortDescriptor(\.startTime)])
         descriptor.propertiesToFetch = [\.id, \.startTime, \.endTime,
             \.centroidLatitude, \.centroidLongitude, \.isAirport, \.sourceRaw, \.pingIDsString]
+        let supplied = suppliedStays != nil || suppliedOverrides != nil
+        #if DEBUG
+        let failing = failOrbitEvidenceReadForTesting
+        #else
+        let failing = false
+        #endif
+        if !supplied, !failing, Self.reuses(.orbitEvidence), homeOrbitEvidenceUnchanged(homes: homes) {
+            if StoreReadReuse.crossChecking { crossCheckSkippedOrbitPrime(anchors: anchors) }
+            return true
+        }
+        // Dated before the reads, so a commit during them is read next time.
+        // Only a clean context's reads are the store's alone; one whose
+        // objects owe a refresh after the reads may have read stale rows.
+        let markToken = !supplied && !modelContext.hasChanges ? newestStoreHistoryToken() : nil
+        homeOrbitEvidenceMark = nil
         let allStays: [Stay]
         let overrides: [HomeAreaOverride]
         let liveMergedIDs: Set<UUID>
         do {
             #if DEBUG
             if failOrbitEvidenceReadForTesting { throw CocoaError(.fileReadUnknown) }
+            if !supplied { orbitEvidenceReadCountForTesting += 1 }
             #endif
             allStays = try suppliedStays ?? modelContext.fetch(descriptor)
             overrides = try suppliedOverrides ?? modelContext.fetch(FetchDescriptor<HomeAreaOverride>())
@@ -217,6 +231,83 @@ extension TripClassifier {
         }
         resolvedHomeOrbits = orbits
         resolvedHomeOrbitInputDigests = digests
+        if let markToken, !modelContext.hasChanges, StoreReadReuse.settled(modelContext) {
+            homeOrbitEvidenceMark = HomeOrbitEvidenceMark(
+                token: markToken, homes: homes, stateVersion: homeOrbitStateVersion)
+        }
+        return true
+    }
+
+    /// What a full orbit prime read, so the next prime can tell from the
+    /// store's change log that a read now would find the same evidence.
+    ///
+    /// The prime is a function of: the non-temporary anchors, their seeds
+    /// (`resolvedHomeShapes`), the evidence columns of the stays in their eras
+    /// (`orbitEvidenceColumns`), every `HomeAreaOverride`, the Visit links and
+    /// the live channels of member pings (merged stays' live support), and the
+    /// orbits and digests it left. The mark is taken only by a prime that read
+    /// all of them from a clean context, dated by a change token read first.
+    /// While the anchors and that state are the same, this context holds no
+    /// unsaved change to any of those inputs, and no commit after the token
+    /// touched them, a new read would digest the same inputs and keep the same
+    /// orbits; the prime then reads nothing (`homeOrbitEvidenceUnchanged`).
+    /// Every commit writes the change log in its own transaction, with the
+    /// columns an update changed; an unreadable log (another store, a pruned
+    /// one) means the evidence is read again. "Clean" includes no object
+    /// owing a refresh (`settled`) after the reads: an unsaved object, a
+    /// child following a trip's new UUID included, keeps its loaded values
+    /// when its row changes, and owes a refresh until the context saves or
+    /// rolls back; the skip asks the same of the context it answers for.
+    struct HomeOrbitEvidenceMark {
+        var token: StoreChangeToken
+        let homes: [HomeAnchor]
+        let stateVersion: Int
+    }
+
+    /// The Stay columns an orbit prime reads: the digest's and the live
+    /// support's (`ping_ids_string`); the era bounds read `start_time`.
+    nonisolated static let orbitEvidenceColumns: UInt64 = {
+        let paths: [AnyKeyPath] = [
+            \Stay.id, \Stay.startTime, \Stay.endTime, \Stay.centroidLatitude, \Stay.centroidLongitude,
+            \Stay.isAirport, \Stay.sourceRaw, \Stay.pingIDsString,
+        ]
+        return paths.reduce(UInt64(0)) { $0 | Stay.table.columnBit(for: $1) }
+    }()
+
+    /// True when the orbit state is still what a full prime over `homes`
+    /// would derive now (`HomeOrbitEvidenceMark`); advances the mark's token.
+    private func homeOrbitEvidenceUnchanged(homes: [HomeAnchor]) -> Bool {
+        guard var mark = homeOrbitEvidenceMark, mark.homes == homes,
+              mark.stateVersion == homeOrbitStateVersion else { return false }
+        let evidence = Self.orbitEvidenceColumns
+        let stay = Schema.entityName(for: Stay.self)
+        let wholeEntities: Set<String> = [
+            Schema.entityName(for: HomeAreaOverride.self), Schema.entityName(for: Visit.self),
+            Schema.entityName(for: LocationPing.self),
+        ]
+        // Unsaved changes: a fetch here would see them.
+        guard StoreReadReuse.settled(modelContext) else { return false }
+        for object in modelContext.insertedModelsArray + modelContext.deletedModelsArray {
+            let entity = Swift.type(of: object).entityName
+            if entity == stay || wholeEntities.contains(entity) { return false }
+        }
+        for object in modelContext.changedModelsArray {
+            let entity = Swift.type(of: object).entityName
+            if wholeEntities.contains(entity) { return false }
+            if entity == stay, object.persistentBackingData.dirtyMask & evidence != 0 { return false }
+        }
+        guard let records = StoreReadReuse.completeChanges(after: mark.token, in: modelContext) else { return false }
+        for record in records {
+            let entity = record.identifier.entityName
+            if wholeEntities.contains(entity) { return false }
+            guard entity == stay else { continue }
+            if record.op != .update || record.previousID != nil || record.columns & evidence != 0 { return false }
+        }
+        if let latest = records.map(\.token).max() {
+            mark.token = latest
+            homeOrbitEvidenceMark = mark
+        }
+        Self.noteReused(.orbitEvidence)
         return true
     }
 
@@ -227,8 +318,34 @@ extension TripClassifier {
     /// ping under an id an unsupported stay holds, or a change to the ping
     /// that proved a stay live, sends that stay to be read again, and a stay
     /// whose member list changed is read again. In memory only.
+    /// Tests only: primes again reading the evidence, records whether that
+    /// derives the orbits the skipped prime kept, and puts every piece of
+    /// state the read touched back, so a cross-checked pass runs as one
+    /// that is not.
+    private func crossCheckSkippedOrbitPrime(anchors: [HomeAnchor]) {
+        #if DEBUG
+        let shapes = resolvedHomeShapes, orbits = resolvedHomeOrbits, digests = resolvedHomeOrbitInputDigests
+        let mark = homeOrbitEvidenceMark, support = mergedLiveSupport, version = homeOrbitStateVersion
+        let counts = (orbitDerivationCountForTesting, orbitEvidenceReadCountForTesting,
+                      mergedSupportPingQueryCountForTesting)
+        let primed = StoreReadReuse.TestHook.$legacy.withValue([.orbitEvidence]) {
+            primeHomeOrbits(anchors: anchors)
+        }
+        StoreReadReuse.noteCrossCheck(.orbitEvidence, same: primed && resolvedHomeShapes == shapes
+            && resolvedHomeOrbits == orbits && resolvedHomeOrbitInputDigests == digests)
+        resolvedHomeShapes = shapes
+        resolvedHomeOrbits = orbits
+        resolvedHomeOrbitInputDigests = digests
+        homeOrbitStateVersion = version
+        homeOrbitEvidenceMark = mark
+        mergedLiveSupport = support
+        (orbitDerivationCountForTesting, orbitEvidenceReadCountForTesting,
+         mergedSupportPingQueryCountForTesting) = counts
+        #endif
+    }
+
     struct MergedLiveSupport {
-        var token: DefaultHistoryToken
+        var token: StoreChangeToken
         /// The stays a Visit links to.
         var visitBacked: Set<UUID>
         /// Each resolved stay row: a hash of its member list, and the live
@@ -250,7 +367,7 @@ extension TripClassifier {
     /// (`MergedLiveSupport`); throws when a read fails or the task is cancelled.
     private func liveSupportedMergedStayIDs(_ stays: [Stay]) throws -> Set<UUID> {
         guard !stays.isEmpty else { return [] }
-        let token: DefaultHistoryToken?
+        let token: StoreChangeToken?
         var memo: MergedLiveSupport?
         if let refreshed = try refreshedMergedLiveSupport() {
             token = refreshed.token

@@ -1,6 +1,5 @@
 import Foundation
 import Observation
-import SwiftData
 import CoreLocation
 import Ch3
 
@@ -156,9 +155,9 @@ nonisolated enum HexMapDataLoader {
     ) throws -> Snapshot {
         try Task.checkCancellation()
         let hiddenHexes = HexVisibility.hiddenHexes(transit: inputs.transit, realHexes: inputs.realHexes)
-        // `HexVisitDeduplicator` keeps ambiguous same-cell groups as separate
-        // rows: fold each cell into its first (most recent) row, so a cell
-        // draws one overlay and its identity stays unique.
+        // The store holds one row per cell; folding each cell into its first
+        // (most recent) row keeps one overlay per cell and its identity
+        // unique without relying on that.
         var cells: [HexVisitSnapshot] = []
         var cellPosition: [String: Int] = [:]
         // The merge keeps one country; Stats credits the cell to each.
@@ -332,9 +331,10 @@ nonisolated struct HexVisitSnapshot: Sendable, Equatable {
     let centerLatitude: Double
     let centerLongitude: Double
 
-    /// Another row of the same cell folded in by `HexVisitDeduplicator`'s
-    /// rules: earliest first visit, latest last visit, the larger count (never
-    /// the sum), nil labels filled with the country pair kept consistent.
+    /// Another row of the same cell folded in by the rules sync merges a cell
+    /// by (`SyncMerge.hexVisit`): earliest first visit, latest last visit, the
+    /// larger count (never the sum), nil labels filled with the country pair
+    /// kept consistent.
     /// The receiver's centre stays.
     func merging(_ other: HexVisitSnapshot) -> HexVisitSnapshot {
         var country = country

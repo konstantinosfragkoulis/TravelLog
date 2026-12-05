@@ -18,7 +18,6 @@
 
 import Testing
 import Foundation
-import SwiftData
 import CoreLocation
 @testable import TravelLog
 
@@ -1455,7 +1454,10 @@ struct TripDataImporterTests {
         try existingContext.save()
 
         let importer = TripDataImporter(modelContainer: container)
-        _ = await importer.importTrips(from: payload)
+        let outcome = await importer.importTrips(from: payload)
+        // The repeated title id in the file lands once and is accounted for.
+        #expect(!outcome.saveFailed)
+        #expect(outcome.ledger.unexplained == 0)
 
         let verification = ModelContext(container)
         let restored = try verification.fetch(

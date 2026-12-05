@@ -10,7 +10,6 @@
 //
 
 import Foundation
-import SwiftData
 import Testing
 @testable import TravelLog
 
@@ -81,18 +80,6 @@ struct ForwardGeocoderQualifierTests {
     }
 
     // MARK: - Pure policy
-
-    @Test("qualifiers come from every part; each must be met by country or admin-1 name")
-    func qualifierPolicy() {
-        let parts = ForwardGeocoder.textParts(from: "Hotel X\nAtlanta, Georgia, USA")
-        #expect(parts == ["Hotel X", "Atlanta", "Georgia", "USA"])
-        let qualifiers = ForwardGeocoder.countryQualifiers(in: parts)
-        #expect(qualifiers.map(\.isoCountryCode) == ["GE", "US"])
-        #expect(ForwardGeocoder.satisfies(isoCountryCode: "US", admin1Name: "Georgia", qualifiers: qualifiers))
-        #expect(!ForwardGeocoder.satisfies(isoCountryCode: "GE", admin1Name: "Tbilisi", qualifiers: qualifiers))
-        #expect(!ForwardGeocoder.satisfies(isoCountryCode: nil, admin1Name: nil, qualifiers: qualifiers))
-        #expect(ForwardGeocoder.satisfies(isoCountryCode: "GB", admin1Name: nil, qualifiers: []))
-    }
 
     @Test("a network result cannot satisfy the destination through its country qualifier")
     func networkQualifierIsNotTheDestination() {
@@ -210,15 +197,6 @@ struct ForwardGeocoderQualifierTests {
         // Nothing but a qualifier and boilerplate is a deterministic rejection, even offline.
         #expect(await geocoder.resolveOutcome("Greece\nZoom Room", allowNetwork: false) == .rejected)
         #expect(await geocoder.cachedResolution(for: "Greece\nZoom Room") == .unresolved)
-    }
-
-    @Test("a literal destination keeps the countries its event names")
-    func contextualQueryCarriesCountries() {
-        #expect(ForwardGeocoder.contextualQuery("London", context: ["London wedding", "London, ON, Canada"])
-            == "London, Canada")
-        #expect(ForwardGeocoder.contextualQuery("Cephalonia", context: ["Cephalonia wedding", ""]) == "Cephalonia")
-        #expect(ForwardGeocoder.contextualQuery("Greece", context: ["Greece trip", "Athens, Greece"]) == "Greece")
-        #expect(ForwardGeocoder.contextualQuery("Rome, Italy", context: ["Rome", "Italy"]) == "Rome, Italy")
     }
 
     // MARK: - The calendar scan

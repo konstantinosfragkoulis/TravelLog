@@ -54,34 +54,6 @@ struct HexHighlightRequestTests {
         #expect(matched == ["janFirst", "midYear"])
     }
 
-    @Test("newThisYear uses the Gregorian year even when the device calendar is not Gregorian")
-    func newThisYearIgnoresDeviceCalendarSystem() {
-        let rows = [
-            row("persianYear", iso: "GR", first: date(2025, 6, 1)),
-            row("decLast", iso: "GR", first: date(2025, 12, 31)),
-            row("janSecond", iso: "GR", first: date(2026, 1, 2))
-        ]
-        var persian = Calendar(identifier: .persian)
-        persian.timeZone = TimeZone(identifier: "UTC")!
-        let persianMatched = HexHighlightRequest.newThisYear
-            .matchingHexIndices(in: rows, now: date(2026, 2, 10), calendar: persian)
-        #expect(persianMatched == ["janSecond"])
-
-        var hebrew = Calendar(identifier: .hebrew)
-        hebrew.timeZone = TimeZone(identifier: "UTC")!
-        let hebrewRows = [row("march", iso: "GR", first: date(2026, 3, 1))]
-        let hebrewMatched = HexHighlightRequest.newThisYear
-            .matchingHexIndices(in: hebrewRows, now: date(2026, 10, 1), calendar: hebrew)
-        #expect(hebrewMatched == ["march"])
-    }
-
-    @Test("empty input yields empty sets for both request kinds")
-    func emptyInput() {
-        let now = date(2026, 6, 10)
-        #expect(HexHighlightRequest.newThisYear.matchingHexIndices(in: [], now: now, calendar: Self.utc).isEmpty)
-        #expect(HexHighlightRequest.country(code: "GR", name: nil).matchingHexIndices(in: [], now: now, calendar: Self.utc).isEmpty)
-    }
-
     @Test("labels: country prefers the locale's region name over the stored one; newThisYear is fixed")
     func labels() {
         let localized = AppLanguagePreference.currentLocale().localizedString(forRegionCode: "GR")

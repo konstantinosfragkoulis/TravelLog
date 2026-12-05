@@ -13,8 +13,6 @@
 #if DEBUG
 
 import SwiftUI
-import SwiftData
-import WidgetKit
 
 // MARK: - Root
 
@@ -194,15 +192,14 @@ struct DebugDiagnosticsView: View {
     private func applyRepair() async {
         repairWorking = true
         // Same gate pattern as the schema seed: one store-mutating unit; the
-        // gate's tracker bump refreshes the in-app pages, the explicit widget
-        // reload covers the out-of-process tiles (dates/geometry changed).
+        // gate's tracker bump refreshes the in-app pages and the widget
+        // snapshot (dates/geometry changed).
         let report = await PipelineGate.shared.runReturning(touching: [.stay, .trip]) {
             await DebugStayReferenceRepair(
                 modelContainer: AppDelegate.modelContainer
             ).repair()
         }
         StoreChangeTracker.shared.bump([.stay, .trip])
-        WidgetCenter.shared.reloadAllTimelines()
         if let error = report.errorDescription {
             repairSummary = "Repair failed (nothing saved): \(error)"
         } else {

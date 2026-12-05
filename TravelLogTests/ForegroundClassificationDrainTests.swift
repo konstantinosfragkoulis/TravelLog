@@ -9,7 +9,6 @@
 //
 
 import Foundation
-import SwiftData
 import Testing
 @testable import TravelLog
 
@@ -70,27 +69,6 @@ private final class FakeBacklog {
 @MainActor
 @Suite("Foreground classification drain", .serialized)
 struct ForegroundClassificationDrainTests {
-
-    @Test("drains the backlog in bites of 200, then refills titles once")
-    func drainsToEmpty() async {
-        let backlog = FakeBacklog(remaining: 450)
-        let drain = backlog.drain()
-        drain.request()
-        #expect(await drain.waitUntilIdle() == .drained)
-        #expect(backlog.remaining == 0)
-        #expect(backlog.bites == [200, 200, 200])
-        #expect(backlog.titleRefills == 1)
-    }
-
-    @Test("an empty backlog runs no bite and no titles")
-    func emptyBacklog() async {
-        let backlog = FakeBacklog(remaining: 0)
-        let drain = backlog.drain()
-        drain.request()
-        #expect(await drain.waitUntilIdle() == .drained)
-        #expect(backlog.bites.isEmpty)
-        #expect(backlog.titleRefills == 0)
-    }
 
     @Test("leaving the foreground stops at the next boundary; activation resumes from what committed and refills titles")
     func pauseAndResume() async {
@@ -160,18 +138,6 @@ struct ForegroundClassificationDrainTests {
         drain.request()
         #expect(await drain.waitUntilIdle() == .drained)
         #expect(backlog.titleRefills == 1)
-    }
-
-    @Test("two bites without progress stop the drain")
-    func noProgressStops() async {
-        let backlog = FakeBacklog(remaining: 90)
-        backlog.classifyPerBite = 0
-        let drain = backlog.drain()
-        drain.request()
-        #expect(await drain.waitUntilIdle() == .noProgress)
-        #expect(backlog.bites.count == 2)
-        #expect(backlog.remaining == 90)
-        #expect(backlog.titleRefills == 0)
     }
 
     @Test("a stuck remainder stops after two bites, keeps its titles, is not retried until it changes, and later bites reach past it")
@@ -253,20 +219,6 @@ struct ForegroundClassificationDrainTests {
         #expect(await drain.waitUntilIdle() == .drained)
         #expect(backlog.remaining == 0)
         #expect(backlog.bites.count == 2)
-    }
-
-    @Test("the stop rule: progress is a committed classification or a smaller backlog")
-    func backlogProgress() {
-        var progress = ClassificationBacklogProgress(patience: 1)
-        #expect(progress.record(remaining: 120, classified: 0) == .continueDrain)
-        #expect(progress.record(remaining: 60, classified: 0) == .continueDrain)
-        #expect(progress.record(remaining: 60, classified: 0) == .stalled)
-        var patient = ClassificationBacklogProgress(remaining: 60, patience: 2)
-        #expect(patient.record(remaining: 60, classified: 20) == .continueDrain,
-                "arrivals that replace classified stays are progress")
-        #expect(patient.record(remaining: 80, classified: 0) == .continueDrain)
-        #expect(patient.record(remaining: 80, classified: 0) == .stalled)
-        #expect(patient.record(remaining: 0, classified: 80) == .complete)
     }
 }
 

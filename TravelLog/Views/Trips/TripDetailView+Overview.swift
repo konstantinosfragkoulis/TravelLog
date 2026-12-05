@@ -8,7 +8,6 @@
 import AppIntents
 import SwiftUI
 import TipKit
-import SwiftData
 import MapKit
 import Photos
 import UIKit
@@ -116,12 +115,7 @@ extension TripDetailView {
     /// The map's stations in route order: destinations with nights on the
     /// big ring, visits left the same day on the small one.
     static func mapStations(_ orderedStays: [Stay]) -> [TripMapStation] {
-        let shown = mapStopIndices(orderedStays.map {
-            MapStopFacts(isDestination: $0.category == .destination,
-                         isAirport: $0.isAirport,
-                         arrivedByFlight: $0.transitMode == .flight)
-        })
-        return shown.map { orderedStays[$0] }.map { stay in
+        mapStationStays(orderedStays).map { stay in
             TripMapStation(
                 id: stay.persistentModelID,
                 name: stay.locality ?? String(localized: "trip-detail.place.unknown", defaultValue: "Unknown", comment: "Fallback place name in trip details."),
@@ -130,6 +124,20 @@ extension TripDetailView {
                 longitude: stay.centroidLongitude,
                 isBase: stay.category == .destination && !TimelineStop.isDayTrip(stay))
         }
+    }
+
+    /// The ids of `mapStations`' stations, without their captions.
+    static func mapStationIDs(_ orderedStays: [Stay]) -> [PersistentIdentifier] {
+        mapStationStays(orderedStays).map(\.persistentModelID)
+    }
+
+    /// The stays `mapStations` shows, in route order.
+    private static func mapStationStays(_ orderedStays: [Stay]) -> [Stay] {
+        mapStopIndices(orderedStays.map {
+            MapStopFacts(isDestination: $0.category == .destination,
+                         isAirport: $0.isAirport,
+                         arrivedByFlight: $0.transitMode == .flight)
+        }).map { orderedStays[$0] }
     }
 
     /// What `mapStopIndices` reads of a stay.

@@ -15,7 +15,6 @@
 //
 
 import Foundation
-import SwiftData
 import Testing
 @testable import TravelLog
 
@@ -161,21 +160,21 @@ struct TripDeduplicatorTests {
         #expect(noImport.observed == 1)
         #expect(try trips(container).count == 2)
 
-        defaults.set(t0.addingTimeInterval(3600), forKey: AppDelegate.lastSuccessfulCloudImportAtKey)
+        defaults.stampCloudImport(endedAt: t0.addingTimeInterval(3600))
         let earlyImport = await TripDeduplicator.deduplicateAll(
             modelContainer: container, now: later, defaults: defaults)
         #expect(earlyImport.deleted == 0)
         #expect(try trips(container).count == 2)
 
-        defaults.set(t0.addingTimeInterval(grace + 60), forKey: AppDelegate.lastSuccessfulCloudImportAtKey)
+        defaults.stampCloudImport(endedAt: t0.addingTimeInterval(grace + 60))
         let caughtUp = await TripDeduplicator.deduplicateAll(
             modelContainer: container, now: later, defaults: defaults)
         #expect(caughtUp.deleted == 1)
         #expect(try trips(container).map(\.id) == [real.id])
     }
 
-    @Test("A newly observed physical UUID twin receives its own full grace")
-    func staggeredTwinsHaveIndependentGrace() async throws {
+    @Test("A row that replaces an observed ghost under its UUID receives its own full grace")
+    func replacedGhostHasIndependentGrace() async throws {
         let container = try TestSupport.makeInMemoryContainer()
         let ctx = ModelContext(container)
         let anchor = makeTrip(in: ctx, startDay: 30, endDay: 33)
@@ -187,6 +186,10 @@ struct TripDeduplicatorTests {
         let defaults = makeDefaults()
         let t = date(day: 40)
         _ = await TripDeduplicator.deduplicateAll(modelContainer: container, now: t, defaults: defaults)
+        // Another device deletes the row and a restore brings it back: a new
+        // physical row under the same UUID.
+        ctx.delete(a)
+        try ctx.save()
         let b = makeTrip(in: ctx, startDay: 0, endDay: 4)
         b.id = sharedID
         try ctx.save()
@@ -194,10 +197,8 @@ struct TripDeduplicatorTests {
         #expect(aID != bID)
         let second = await TripDeduplicator.deduplicateAll(
             modelContainer: container, now: t.addingTimeInterval(25 * 3600), defaults: defaults)
-        #expect(second.deleted == 1)
-        let survivors = try trips(container).map(\.persistentModelID)
-        #expect(!survivors.contains(aID))
-        #expect(survivors.contains(bID))
+        #expect(second.deleted == 0)
+        #expect(try trips(container).contains { $0.persistentModelID == bID })
         let early = await TripDeduplicator.deduplicateAll(
             modelContainer: container, now: t.addingTimeInterval(48 * 3600), defaults: defaults)
         #expect(early.deleted == 0)
@@ -380,47 +381,6 @@ struct TripDeduplicatorTests {
         #expect(decoded == fetched.persistentModelID)
         #expect(try TripDeduplicator.observationKey(for: decoded) == key)
         #expect(try TripDeduplicator.observationKey(for: fetched.persistentModelID) == key)
-    }
-
-    @Test("Post-save cleanup preserves a late pin belonging to a surviving physical twin",
-          arguments: [true, false], [true, false])
-    func pinForSurvivingTwinIsKept(_ twinIsComplete: Bool, _ arrivesAfterSave: Bool) async throws {
-        let container = try TestSupport.makeInMemoryContainer()
-        let ctx = ModelContext(container)
-        let anchor = makeTrip(in: ctx, startDay: 30, endDay: 33)
-        makeStay(in: ctx, day: 31, trip: anchor)
-        let ghost = makeTrip(in: ctx, startDay: 0, endDay: 4)
-        let ghostID = ghost.id
-        try ctx.save()
-        let ghostRowID = ghost.persistentModelID
-        let defaults = makeDefaults()
-        let pinDefaults = makeDefaults()
-        let pins = PinnedTripsStorage(forTesting: pinDefaults)
-        _ = await TripDeduplicator.deduplicateAll(
-            modelContainer: container, now: date(day: 40), defaults: defaults, pins: pins)
-        var twinRowID: PersistentIdentifier?
-        let insertTwin = {
-            let insertionContext = ModelContext(container)
-            let twin = makeTrip(in: insertionContext, startDay: 0, endDay: 4, complete: twinIsComplete)
-            twin.id = ghostID
-            try insertionContext.save()
-            twinRowID = twin.persistentModelID
-        }
-        if !arrivesAfterSave { try insertTwin() }
-        TripDeduplicator.afterSaveForTesting = {
-            if arrivesAfterSave {
-                do { try insertTwin() } catch { Issue.record(error) }
-            }
-            pins.pin(ghostID)
-        }
-        defer { TripDeduplicator.afterSaveForTesting = nil }
-        let outcome = await TripDeduplicator.deduplicateAll(
-            modelContainer: container, now: date(day: 42), defaults: defaults, pins: pins)
-        #expect(outcome.deleted == 1)
-        let remaining = try trips(container).map(\.persistentModelID)
-        #expect(!remaining.contains(ghostRowID))
-        #expect(remaining.contains(try #require(twinRowID)))
-        #expect(PinnedTripsStorage(forTesting: pinDefaults).isPinned(ghostID))
     }
 
     @Test("Production reconciliation rekeys a favourite added after a winning carry saves")
@@ -799,14 +759,14 @@ struct TripDeduplicatorTests {
         "overlap", "boundary touch", "country conflict", "missing country", "invalid country", "non-ASCII country",
         "summary conflict", "missing summary", "unknown summary", "question summary",
         "partial unknown summary", "nil ghost end", "nil candidate end", "reversed dates",
-        "custom name conflict", "same UUID", "incomplete candidate", "empty candidate"
+        "custom name conflict", "incomplete candidate", "empty candidate"
     ])
     func insufficientIdentityRetainsGhost(_ scenario: String) async throws {
         let container = try TestSupport.makeInMemoryContainer()
         let ctx = ModelContext(container)
         let candidate = makeTrip(in: ctx, startDay: 0, endDay: 4)
         let candidateStay = makeStay(in: ctx, day: 1, trip: candidate)
-        let ghost = makeTrip(in: ctx, startDay: 0, endDay: 4, customName: "My trip")
+        let ghost = makeTrip(in: ctx, startDay: 0, endDay: 4, customName: "Custom Name")
         ghost.userEdited = true
         switch scenario {
         case "overlap": candidate.startDate = date(day: 2); candidate.endDate = date(day: 6)
@@ -824,7 +784,6 @@ struct TripDeduplicatorTests {
         case "nil candidate end": candidate.endDate = nil
         case "reversed dates": ghost.endDate = date(day: -1); candidate.endDate = date(day: -1)
         case "custom name conflict": candidate.customName = "Someone else's trip"
-        case "same UUID": candidate.id = ghost.id
         case "incomplete candidate": candidate.isComplete = false
         case "empty candidate":
             candidateStay.trip = nil
@@ -843,7 +802,7 @@ struct TripDeduplicatorTests {
         let remaining = try trips(container)
         #expect(remaining.count == 2)
         let retained = try #require(remaining.first { $0.persistentModelID == ghost.persistentModelID })
-        #expect(retained.customName == "My trip")
+        #expect(retained.customName == "Custom Name")
         #expect(retained.userEdited)
         #expect(defaults.dictionary(forKey: TripDeduplicator.firstObservedGhostsKey)?[try TripDeduplicator.observationKey(for: ghost.persistentModelID)]
             as? Double == firstSweep.timeIntervalSince1970)
@@ -960,46 +919,6 @@ struct TripDeduplicatorTests {
         #expect(try trips(container).count == 3)
         #expect(defaults.dictionary(forKey: TripDeduplicator.firstObservedGhostsKey)?[try TripDeduplicator.observationKey(for: ghost.persistentModelID)]
             as? Double == date(day: 20).timeIntervalSince1970)
-    }
-
-    @Test("A ghost whose UUID twin is populated carries nothing to a third matching trip",
-          arguments: [true, false])
-    func populatedTwinKeepsItsAnnotations(twinIsComplete: Bool) async throws {
-        let container = try TestSupport.makeInMemoryContainer()
-        let ctx = ModelContext(container)
-        // Ghost G and populated twin P share one UUID; W is an independent
-        // assembly of the same journey under its own UUID.
-        let ghost = makeTrip(in: ctx, startDay: 0, endDay: 4)
-        let sharedID = ghost.id
-        let twin = makeTrip(in: ctx, startDay: 0, endDay: twinIsComplete ? 4 : nil,
-                            complete: twinIsComplete)
-        twin.id = sharedID
-        makeStay(in: ctx, day: 1, trip: twin)
-        let third = makeTrip(in: ctx, startDay: 0, endDay: 4)
-        makeStay(in: ctx, day: 2, trip: third)
-        let thirdID = third.id
-        ctx.insert(HiddenPhoto(localIdentifier: "h-twin", tripID: sharedID))
-        ctx.insert(PinnedPhoto(localIdentifier: "p-twin", tripID: sharedID))
-        try ctx.save()
-        let ghostRowID = ghost.persistentModelID
-        let twinRowID = twin.persistentModelID
-        let defaults = makeDefaults()
-        let t = date(day: 40)
-        _ = await TripDeduplicator.deduplicateAll(modelContainer: container, now: t, defaults: defaults)
-        let outcome = await TripDeduplicator.deduplicateAll(
-            modelContainer: container, now: t.addingTimeInterval(25 * 3600), defaults: defaults)
-
-        #expect(outcome.deleted == 1)
-        #expect(outcome.carried.isEmpty, "nothing may be carried onto W")
-        let survivors = try trips(container).map(\.persistentModelID)
-        #expect(!survivors.contains(ghostRowID))
-        #expect(survivors.contains(twinRowID))
-        let hidden = try ModelContext(container).fetch(FetchDescriptor<HiddenPhoto>())
-        #expect(hidden.map(\.tripID) == [sharedID], "the twin's annotation stays keyed to its UUID")
-        #expect(!hidden.contains { $0.tripID == thirdID })
-        let pinned = try ModelContext(container).fetch(FetchDescriptor<PinnedPhoto>())
-        #expect(pinned.map(\.tripID) == [sharedID])
-        #expect(!pinned.contains { $0.tripID == thirdID })
     }
 
     // MARK: - A temporary home's mark

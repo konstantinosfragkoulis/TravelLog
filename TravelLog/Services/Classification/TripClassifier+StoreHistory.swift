@@ -4,7 +4,6 @@
 //
 
 import Foundation
-import SwiftData
 
 extension TripClassifier {
 
@@ -26,7 +25,7 @@ extension TripClassifier {
         }
 
         /// The newest token the window read; the next window starts after it.
-        let latest: DefaultHistoryToken
+        let latest: StoreChangeToken
         let rows: [String: Rows]
 
         var isEmpty: Bool { rows.isEmpty }
@@ -39,46 +38,40 @@ extension TripClassifier {
     nonisolated static let storeHistoryRowLimit = 256
 
     /// The newest history token, read before the reads it will date. Nil when
-    /// the store keeps no history or the read fails: callers then hold no memo.
-    func newestStoreHistoryToken() -> DefaultHistoryToken? {
-        var descriptor = HistoryDescriptor<DefaultHistoryTransaction>(
-            sortBy: [SortDescriptor(\.transactionIdentifier, order: .reverse)])
-        descriptor.fetchLimit = 1
-        return (try? modelContext.fetchHistory(descriptor))?.first?.token
+    /// the read fails: callers then hold no memo.
+    func newestStoreHistoryToken() -> StoreChangeToken? {
+        try? modelContext.newestChangeToken()
     }
 
-    /// Every transaction committed after `token`, listing up to `rowLimit` rows
-    /// per entity. Nil when there is no token or the read fails: nothing is
+    /// Every change committed after `token`, listing up to `rowLimit` rows
+    /// per entity. Nil when there is no token or the read fails (including a
+    /// token of another store or one the log no longer reaches): nothing is
     /// known, so everything may have changed.
     func storeHistory(
-        after token: DefaultHistoryToken?, rowLimit: Int = TripClassifier.storeHistoryRowLimit
+        after token: StoreChangeToken?, rowLimit: Int = TripClassifier.storeHistoryRowLimit
     ) -> StoreHistoryWindow? {
         guard let token else { return nil }
-        let transactions: [DefaultHistoryTransaction]
+        let records: [StoreChangeRecord]
         do {
-            transactions = try modelContext.fetchHistory(HistoryDescriptor<DefaultHistoryTransaction>(
-                predicate: #Predicate<DefaultHistoryTransaction> { $0.token > token }))
+            records = try modelContext.changes(after: token)
         } catch {
             return nil
         }
         var rows: [String: StoreHistoryWindow.Rows] = [:]
-        for transaction in transactions {
-            for change in transaction.changes {
-                let id = change.changedPersistentIdentifier
-                var entry = rows[id.entityName] ?? StoreHistoryWindow.Rows()
-                if entry.overflowed || entry.count >= rowLimit {
-                    entry = StoreHistoryWindow.Rows(overflowed: true)
-                } else {
-                    switch change {
-                    case .insert: entry.inserted.append(id)
-                    case .update: entry.updated.append(id)
-                    case .delete: entry.deleted.append(id)
-                    @unknown default: entry.overflowed = true
-                    }
+        for record in records {
+            let id = record.identifier
+            var entry = rows[id.entityName] ?? StoreHistoryWindow.Rows()
+            if entry.overflowed || entry.count >= rowLimit {
+                entry = StoreHistoryWindow.Rows(overflowed: true)
+            } else {
+                switch record.op {
+                case .insert: entry.inserted.append(id)
+                case .update: entry.updated.append(id)
+                case .delete: entry.deleted.append(id)
                 }
-                rows[id.entityName] = entry
             }
+            rows[id.entityName] = entry
         }
-        return StoreHistoryWindow(latest: transactions.map(\.token).max() ?? token, rows: rows)
+        return StoreHistoryWindow(latest: records.map(\.token).max() ?? token, rows: rows)
     }
 }

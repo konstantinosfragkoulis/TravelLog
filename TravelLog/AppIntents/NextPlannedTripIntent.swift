@@ -8,7 +8,6 @@
 
 import AppIntents
 import Foundation
-import SwiftData
 
 // MainActor-isolated (target default), like every intent here. The fetch is
 // a handful of PlannedTrip/Home rows — no off-main hop needed (unlike

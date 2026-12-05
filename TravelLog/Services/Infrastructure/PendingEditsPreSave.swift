@@ -8,7 +8,6 @@
 //
 
 import Foundation
-import SwiftData
 import os.log
 
 nonisolated private let pendingEditsLogger = Logger(subsystem: "com.travellog.app", category: "PendingEdits")

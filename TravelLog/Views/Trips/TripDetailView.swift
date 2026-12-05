@@ -8,7 +8,6 @@
 import AppIntents
 import SwiftUI
 import TipKit
-import SwiftData
 import MapKit
 import Photos
 import UIKit
@@ -190,7 +189,7 @@ struct TripDetailView: View {
         .userActivity(
             Self.viewingTripActivityType,
             element: ViewingTripActivity(
-                id: TripEntityID(tripID: trip.id, row: trip.persistentModelID), name: trip.displayName)
+                id: TripEntityID(tripID: trip.id), name: trip.displayName)
         ) { viewing, activity in
             activity.title = viewing.name
             activity.appEntityIdentifier = EntityIdentifier(

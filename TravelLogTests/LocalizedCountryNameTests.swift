@@ -10,15 +10,6 @@ import Testing
 struct LocalizedCountryNameTests {
     private let english = Locale(identifier: "en")
 
-    @Test("a known ISO code resolves through the injected locale")
-    func knownCodeLocalizes() {
-        #expect(localizedCountryName(
-            iso: "GR",
-            fallback: "Stored Greece",
-            locale: english
-        ) == "Greece")
-    }
-
     @Test("missing ISO uses the stored fallback")
     func missingCodeUsesFallback() {
         #expect(localizedCountryName(

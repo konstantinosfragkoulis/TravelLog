@@ -1010,29 +1010,46 @@ nonisolated enum TripSearchText {
     /// for Han), for Greek a UNGEGN form, and with ä, ö, ü, ø or å the
     /// native form with them spelled out (`umlautSpelling`). Deduplicated,
     /// trimmed, the native form first. ASCII input skips every transform.
-    static func forms(_ value: String) -> [String] {
+    static func forms(_ value: String) -> [String] { formsTransform(value).forms }
+
+    /// `forms`, and whether every ICU transform it ran succeeded
+    /// (`complete`): a failed one falls back, and a persistent memo
+    /// (`ShippedNameTransformCache`) must not keep the fallback.
+    static func formsTransform(_ value: String) -> (forms: [String], complete: Bool) {
         if value.utf8.allSatisfy({ $0 < 0x80 }) {
             let form = value.lowercased().trimmingCharacters(in: .whitespacesAndNewlines)
-            return form.isEmpty ? [] : [form]
+            return (form.isEmpty ? [] : [form], true)
         }
+        var complete = true
         let folded = value.lowercased().folding(options: foldOptions, locale: nil)
-        var candidates = [folded.applyingTransform(latinASCII, reverse: false)?.lowercased() ?? folded]
+        let nativeLatin = folded.applyingTransform(latinASCII, reverse: false)
+        if nativeLatin == nil { complete = false }
+        var candidates = [nativeLatin?.lowercased() ?? folded]
         let scalars = value.unicodeScalars
-        if !scalars.contains(where: { $0.properties.isIdeographic }),
-           let latin = value.applyingTransform(anyLatinASCII, reverse: false) {
-            candidates.append(latin.lowercased().folding(options: foldOptions, locale: nil))
+        if !scalars.contains(where: { $0.properties.isIdeographic }) {
+            if let latin = value.applyingTransform(anyLatinASCII, reverse: false) {
+                candidates.append(latin.lowercased().folding(options: foldOptions, locale: nil))
+            } else {
+                complete = false
+            }
         }
-        if scalars.contains(where: isGreek),
-           let greek = value.applyingTransform(greekUNGEGN, reverse: false) {
-            candidates.append(greek.lowercased().folding(options: foldOptions, locale: nil))
+        if scalars.contains(where: isGreek) {
+            if let greek = value.applyingTransform(greekUNGEGN, reverse: false) {
+                candidates.append(greek.lowercased().folding(options: foldOptions, locale: nil))
+            } else {
+                complete = false
+            }
         }
-        if let spelled = umlautSpelling(value) { candidates.append(spelled) }
+        let spelling = umlautSpellingTransform(value)
+        if !spelling.complete { complete = false }
+        if let spelled = spelling.form { candidates.append(spelled) }
         var seen = Set<String>()
-        return candidates.compactMap { candidate in
+        let forms = candidates.compactMap { candidate -> String? in
             let trimmed = candidate.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !trimmed.isEmpty, seen.insert(trimmed).inserted else { return nil }
             return trimmed
         }
+        return (forms, complete)
     }
 
     /// Letters people spell out without the key for them (German and Nordic
@@ -1044,14 +1061,17 @@ nonisolated enum TripSearchText {
     /// The native form with ä, ö, ü, ø and å spelled out, or nil when the
     /// value has none. It is the same script, so an alternate name indexes
     /// it too (`muenchen` finds Munich through its German name).
-    static func umlautSpelling(_ value: String) -> String? {
+    static func umlautSpelling(_ value: String) -> String? { umlautSpellingTransform(value).form }
+
+    /// `umlautSpelling`, and whether its transform (when it ran) succeeded.
+    private static func umlautSpellingTransform(_ value: String) -> (form: String?, complete: Bool) {
         let lowered = value.lowercased().precomposedStringWithCanonicalMapping
-        guard lowered.contains(where: { spelledOutLetters[$0] != nil }) else { return nil }
+        guard lowered.contains(where: { spelledOutLetters[$0] != nil }) else { return (nil, true) }
         let spelled = lowered.map { spelledOutLetters[$0] ?? String($0) }.joined()
         let folded = spelled.folding(options: foldOptions, locale: nil)
-        let form = (folded.applyingTransform(latinASCII, reverse: false)?.lowercased() ?? folded)
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-        return form.isEmpty ? nil : form
+        let latin = folded.applyingTransform(latinASCII, reverse: false)
+        let form = (latin?.lowercased() ?? folded).trimmingCharacters(in: .whitespacesAndNewlines)
+        return (form.isEmpty ? nil : form, latin != nil)
     }
 
     /// The native form alone (recognition tables need no transliteration).

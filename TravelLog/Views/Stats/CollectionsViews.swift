@@ -11,7 +11,6 @@
 //
 
 import SwiftUI
-import SwiftData
 
 // MARK: - Stats-tab section
 

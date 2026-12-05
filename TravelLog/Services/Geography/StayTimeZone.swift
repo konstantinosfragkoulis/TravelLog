@@ -9,48 +9,10 @@ import Foundation
 /// and the rule for reading it back. A trip's day count is taken in the
 /// calendar of the places where its boundary stays happened; only the two
 /// boundaries matter, so no per-day zone tracking is needed.
+///
+/// Foundation only, so the widget extension compiles it too; the stamping
+/// rule, which reads `DataSource`, is in `StayTimeZone+Stamping.swift`.
 nonisolated enum StayTimeZone {
-
-    /// The identifier to stamp on a new stay.
-    ///
-    /// - Live observations (`liveSLC`, `foregroundStream`, and the records
-    ///   derived from them): the device was physically at the stay, so its
-    ///   zone is the stay's zone — exact, DST included. Clustering can run
-    ///   hours after capture, on the far side of a flight, so a device zone
-    ///   implausible for the stay's place at its start falls back to the
-    ///   solar offset below.
-    /// - Imported history (photos, Timeline, GPX, JSON without the field):
-    ///   nothing records the zone, so derive a fixed offset from longitude.
-    ///   Solar time is within an hour or two of the political zone almost
-    ///   everywhere, which only matters when a boundary lands inside that
-    ///   window around local midnight — and is always closer than the
-    ///   importing device's zone for far-away places.
-    ///
-    /// `isoCountryCode` is the stay's geocoded country, which puts the stay
-    /// on its side of the date line (`solarHours`). Without it the side is
-    /// unknown, so a device zone plausible on either side is kept.
-    static func identifier(
-        for source: DataSource,
-        longitude: Double,
-        isoCountryCode: String?,
-        at date: Date,
-        deviceZone: TimeZone = .current
-    ) -> String {
-        guard source.isLiveObservation else {
-            return approximateZone(forLongitude: longitude, isoCountryCode: isoCountryCode, at: date).identifier
-        }
-        guard longitude.isFinite else { return deviceZone.identifier }
-        let solar = solarHours(forLongitude: longitude, isoCountryCode: isoCountryCode, at: date)
-        let deviceHours = Double(deviceZone.secondsFromGMT(for: date)) / 3600
-        var gap = abs(deviceHours - solar)
-        if countryCode(isoCountryCode) == nil {
-            gap = gap.truncatingRemainder(dividingBy: 24)
-            gap = min(gap, 24 - gap)
-        }
-        return gap <= maxLiveSolarGapHours
-            ? deviceZone.identifier
-            : zone(forSolarHours: solar).identifier
-    }
 
     /// Widest real political-vs-solar gap is about 3.2 h (western Xinjiang,
     /// western Alaska in summer); flights between regions exceed it.
@@ -100,7 +62,7 @@ nonisolated enum StayTimeZone {
     /// western Aleutians, read from tzdata at the stay's date like above.
     static let americanDateZones: [String: String] = ["US": "America/Adak"]
 
-    private static func zone(forSolarHours hours: Double) -> TimeZone {
+    static func zone(forSolarHours hours: Double) -> TimeZone {
         guard hours.isFinite else { return TimeZone(secondsFromGMT: 0)! }
         let rounded = Int(hours.rounded())
         return TimeZone(secondsFromGMT: max(-12, min(14, rounded)) * 3600)
@@ -108,7 +70,7 @@ nonisolated enum StayTimeZone {
     }
 
     /// An ISO 3166-1 alpha-2 code, uppercased, or nil for anything else.
-    private static func countryCode(_ raw: String?) -> String? {
+    static func countryCode(_ raw: String?) -> String? {
         guard let code = raw?.trimmingCharacters(in: .whitespaces).uppercased(),
               code.count == 2,
               code.allSatisfy({ $0.isASCII && $0.isLetter }) else { return nil }

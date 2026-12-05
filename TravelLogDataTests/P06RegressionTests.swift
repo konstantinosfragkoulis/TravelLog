@@ -5,13 +5,8 @@
 //  Sync ownership and restore lifecycle: which physical row or account owns
 //  a synced choice, and what a restored device may still trust.
 //
-//  The duplicate-sweep cases extend `TripDeduplicatorTests`: they share its
-//  process-wide single-flight lock and test hooks, so they must run in that
-//  serialized suite.
-//
 
 import Foundation
-import SwiftData
 import Testing
 @testable import TravelLog
 
@@ -49,18 +44,6 @@ private enum P06Fixture {
         return trip
     }
 
-    @discardableResult
-    static func makeStay(in ctx: ModelContext, day: Double, trip: Trip?) -> Stay {
-        let start = date(day: day)
-        let stay = Stay(
-            startTime: start, endTime: start.addingTimeInterval(6 * 3600),
-            centroidLatitude: 44.3, centroidLongitude: 12.9,
-            h3IndexRes6: "P06", pingCount: 3, distanceFromHomeKm: 900, pingIDs: [])
-        stay.category = .destination
-        stay.trip = trip
-        ctx.insert(stay)
-        return stay
-    }
 }
 
 /// Resolves Application Support to a throwaway directory, so the restore
@@ -78,150 +61,6 @@ private final class P06SupportDirectory: FileManager {
         in domainMask: FileManager.SearchPathDomainMask
     ) -> [URL] {
         [self.directory]
-    }
-}
-
-// MARK: - ID-001 / ID-002: populated same-UUID twin ownership
-
-extension TripDeduplicatorTests {
-
-    /// Ghost G (UUID X) matches winner W. A populated physical X twin syncs in
-    /// while the sweep waits for the main actor, after G's carry was prepared.
-    @Test("A populated twin that syncs in during the favourite recheck keeps the ghost's photo choices")
-    func p06LateTwinSuppressesPreparedCarry() async throws {
-        let container = try TestSupport.makeInMemoryContainer()
-        let ctx = ModelContext(container)
-        let winner = P06Fixture.makeTrip(in: ctx, startDay: 0, endDay: 4)
-        P06Fixture.makeStay(in: ctx, day: 1, trip: winner)
-        let ghost = P06Fixture.makeTrip(in: ctx, startDay: 0, endDay: 4)
-        let sharedID = ghost.id
-        let winnerID = winner.id
-        ctx.insert(HiddenPhoto(localIdentifier: "p06-hidden", tripID: sharedID))
-        ctx.insert(PinnedPhoto(localIdentifier: "p06-pinned", tripID: sharedID))
-        try ctx.save()
-        let ghostRowID = ghost.persistentModelID
-        let defaults = P06Fixture.makeDefaults()
-        let pins = PinnedTripsStorage(forTesting: P06Fixture.makeDefaults())
-        _ = await TripDeduplicator.deduplicateAll(
-            modelContainer: container, now: P06Fixture.date(day: 40), defaults: defaults, pins: pins)
-
-        var preparedCarry = false
-        TripDeduplicator.beforeFavouriteRecheckForTesting = { preparedIDs, photoCount in
-            preparedCarry = preparedIDs == [sharedID] && photoCount == 2
-            let other = ModelContext(container)
-            let twin = P06Fixture.makeTrip(in: other, startDay: 0, endDay: 4, id: sharedID)
-            P06Fixture.makeStay(in: other, day: 2, trip: twin)
-            try? other.save()
-        }
-        defer { TripDeduplicator.beforeFavouriteRecheckForTesting = nil }
-        let outcome = await TripDeduplicator.deduplicateAll(
-            modelContainer: container, now: P06Fixture.date(day: 42), defaults: defaults, pins: pins)
-
-        #expect(preparedCarry, "the carry onto W was prepared before the twin arrived")
-        #expect(outcome.deleted == 1)
-        #expect(outcome.carried.isEmpty)
-        let fresh = ModelContext(container)
-        let remaining = try fresh.fetch(FetchDescriptor<Trip>())
-        #expect(!remaining.contains { $0.persistentModelID == ghostRowID })
-        #expect(remaining.contains { $0.id == sharedID && !($0.stays ?? []).isEmpty })
-        #expect(try fresh.fetch(FetchDescriptor<HiddenPhoto>()).map(\.tripID) == [sharedID])
-        #expect(try fresh.fetch(FetchDescriptor<PinnedPhoto>()).map(\.tripID) == [sharedID])
-        #expect(!pins.isPinned(winnerID))
-        #expect(TripDeduplicator.carriedWinners(defaults: defaults).isEmpty)
-    }
-
-    @Test("An empty copy of a favourite trip goes once its populated twin owns the favourite",
-          arguments: [false, true])
-    func p06TwinOwnedFavouriteDoesNotKeepGhost(twinArrivesDuringSweep: Bool) async throws {
-        let container = try TestSupport.makeInMemoryContainer()
-        let ctx = ModelContext(container)
-        let winner = P06Fixture.makeTrip(in: ctx, startDay: 0, endDay: 4)
-        P06Fixture.makeStay(in: ctx, day: 1, trip: winner)
-        let ghost = P06Fixture.makeTrip(in: ctx, startDay: 0, endDay: 4)
-        let sharedID = ghost.id
-        let winnerID = winner.id
-        var twinRowID: PersistentIdentifier?
-        func insertTwin(into context: ModelContext) {
-            let twin = P06Fixture.makeTrip(in: context, startDay: 0, endDay: 4, id: sharedID)
-            P06Fixture.makeStay(in: context, day: 2, trip: twin)
-            try? context.save()
-            twinRowID = twin.persistentModelID
-        }
-        if !twinArrivesDuringSweep { insertTwin(into: ctx) }
-        try ctx.save()
-        let ghostRowID = ghost.persistentModelID
-        let defaults = P06Fixture.makeDefaults()
-        let pins = PinnedTripsStorage(forTesting: P06Fixture.makeDefaults())
-        pins.pin(sharedID)
-        _ = await TripDeduplicator.deduplicateAll(
-            modelContainer: container, now: P06Fixture.date(day: 40), defaults: defaults, pins: pins)
-        if twinArrivesDuringSweep {
-            TripDeduplicator.beforeFavouriteRecheckForTesting = { _, _ in
-                insertTwin(into: ModelContext(container))
-            }
-        }
-        defer { TripDeduplicator.beforeFavouriteRecheckForTesting = nil }
-        let outcome = await TripDeduplicator.deduplicateAll(
-            modelContainer: container, now: P06Fixture.date(day: 42), defaults: defaults, pins: pins)
-
-        #expect(outcome.deleted == 1)
-        #expect(outcome.carried.isEmpty)
-        let remaining = try ModelContext(container).fetch(FetchDescriptor<Trip>()).map(\.persistentModelID)
-        #expect(!remaining.contains(ghostRowID))
-        #expect(remaining.contains(try #require(twinRowID)))
-        #expect(pins.isPinned(sharedID))
-        #expect(!pins.isPinned(winnerID))
-    }
-
-    @Test("A named or edited empty copy stays even when its populated twin owns the favourite",
-          arguments: ["name", "edited"])
-    func p06TwinOwnedFavouriteKeepsRowLocalEdits(_ edit: String) async throws {
-        let container = try TestSupport.makeInMemoryContainer()
-        let ctx = ModelContext(container)
-        let ghost = P06Fixture.makeTrip(in: ctx, startDay: 0, endDay: 4,
-                                        customName: edit == "name" ? "Spring break" : nil)
-        ghost.userEdited = edit == "edited"
-        let sharedID = ghost.id
-        let twin = P06Fixture.makeTrip(in: ctx, startDay: 0, endDay: 4, id: sharedID)
-        P06Fixture.makeStay(in: ctx, day: 1, trip: twin)
-        try ctx.save()
-        let ghostRowID = ghost.persistentModelID
-        let defaults = P06Fixture.makeDefaults()
-        let pins = PinnedTripsStorage(forTesting: P06Fixture.makeDefaults())
-        pins.pin(sharedID)
-        _ = await TripDeduplicator.deduplicateAll(
-            modelContainer: container, now: P06Fixture.date(day: 40), defaults: defaults, pins: pins)
-        let outcome = await TripDeduplicator.deduplicateAll(
-            modelContainer: container, now: P06Fixture.date(day: 42), defaults: defaults, pins: pins)
-        #expect(outcome.deleted == 0)
-        #expect(try ModelContext(container).fetch(FetchDescriptor<Trip>()).contains { $0.persistentModelID == ghostRowID })
-        #expect(pins.isPinned(sharedID))
-    }
-
-    @Test("A failed ownership re-read retains every ghost and its photo choices")
-    func p06OwnershipReadFailureRetains() async throws {
-        let container = try TestSupport.makeInMemoryContainer()
-        let ctx = ModelContext(container)
-        let winner = P06Fixture.makeTrip(in: ctx, startDay: 0, endDay: 4)
-        P06Fixture.makeStay(in: ctx, day: 1, trip: winner)
-        let ghost = P06Fixture.makeTrip(in: ctx, startDay: 0, endDay: 4)
-        let ghostID = ghost.id
-        ctx.insert(HiddenPhoto(localIdentifier: "p06-hidden", tripID: ghostID))
-        try ctx.save()
-        let key = try TripDeduplicator.observationKey(for: ghost.persistentModelID)
-        let defaults = P06Fixture.makeDefaults()
-        _ = await TripDeduplicator.deduplicateAll(
-            modelContainer: container, now: P06Fixture.date(day: 40), defaults: defaults)
-        let outcome = await TripDeduplicator.$ownershipReadFailsForTesting.withValue(true) {
-            await TripDeduplicator.deduplicateAll(
-                modelContainer: container, now: P06Fixture.date(day: 42), defaults: defaults)
-        }
-        #expect(outcome.deleted == 0)
-        #expect(outcome.incomplete)
-        #expect(try ModelContext(container).fetch(FetchDescriptor<Trip>()).contains { $0.id == ghostID })
-        #expect(try ModelContext(container).fetch(FetchDescriptor<HiddenPhoto>()).map(\.tripID) == [ghostID])
-        #expect(defaults.dictionary(forKey: TripDeduplicator.firstObservedGhostsKey)?[key] as? Double
-            == P06Fixture.date(day: 40).timeIntervalSince1970)
     }
 }
 
@@ -276,26 +115,35 @@ struct P06RegressionTests {
         return try ctx.fetch(FetchDescriptor<PinnedPhoto>()).map { ($0.persistentModelID, $0.tripID) }
     }
 
-    @Test("A physical twin that syncs in under a mature orphan's UUID ages from its own arrival",
+    @Test("A row that replaces a mature orphan under its UUID ages from its own arrival",
           arguments: [true, false])
-    func newPhysicalTwinGetsItsOwnGrace(hidden: Bool) async throws {
+    func replacedRowGetsItsOwnGrace(hidden: Bool) async throws {
         let container = try orphanStore()
         let defaults = P06Fixture.makeDefaults()
         let choiceID = UUID()
         let lateOwner = UUID()
-        _ = try insertChoice(hidden: hidden, id: choiceID, trip: UUID(), local: "p06-old", in: container)
+        let original = try insertChoice(hidden: hidden, id: choiceID, trip: UUID(), local: "p06-old", in: container)
         let first = await PhotoAnnotationDeduplicator.sweepOrphans(
             modelContainer: container, now: Self.orphanBase, defaults: defaults)
         #expect(first.completed && first.deleted == 0)
 
-        // A copy restored on another device arrives keyed to its own owner,
-        // whose trip has not synced in yet.
+        // The row is deleted and a copy restored on another device arrives
+        // under the same UUID, keyed to its own owner, whose trip has not
+        // synced in yet: a new physical row.
+        let removing = ModelContext(container)
+        if hidden {
+            for row in try removing.fetch(FetchDescriptor<HiddenPhoto>()) { removing.delete(row) }
+        } else {
+            for row in try removing.fetch(FetchDescriptor<PinnedPhoto>()) { removing.delete(row) }
+        }
+        try removing.save()
         let arrival = Self.orphanBase.addingTimeInterval(25 * 3600)
-        let twin = try insertChoice(hidden: hidden, id: choiceID, trip: lateOwner, local: "p06-old", in: container)
+        let replacement = try insertChoice(hidden: hidden, id: choiceID, trip: lateOwner, local: "p06-old", in: container)
+        #expect(replacement != original)
         let second = await PhotoAnnotationDeduplicator.sweepOrphans(
             modelContainer: container, now: arrival, defaults: defaults)
-        #expect(second.completed && second.deleted == 1)
-        #expect(try choiceRows(hidden: hidden, in: container).map { $0.row } == [twin])
+        #expect(second.completed && second.deleted == 0)
+        #expect(try choiceRows(hidden: hidden, in: container).map { $0.row } == [replacement])
 
         let ctx = ModelContext(container)
         P06Fixture.makeTrip(in: ctx, startDay: 10, endDay: 12, id: lateOwner)
@@ -521,79 +369,6 @@ struct P06RegressionTests {
             // A later backup restore brings the flag back without the marker.
             try FileManager.default.removeItem(at: marker)
             #expect(RestoreSentinel.isRestorePending(defaults: defaults, fileManager: fileManager))
-        }
-    }
-
-    // MARK: MULTI-004: a restored device gets its own import-fence identity
-
-    @Test("A restored device warns about a file the original device imported after the backup")
-    func restoredDeviceWarnsForDeliveredFence() throws {
-        let directory = supportDirectory()
-        defer { try? FileManager.default.removeItem(at: directory) }
-        let fileManager = P06SupportDirectory(directory: directory)
-        let defaults = P06Fixture.makeDefaults()
-        // The backup predates file F: it carries the original's identity and
-        // the sentinel flag, but not the excluded marker.
-        let original = ImportFence.deviceID(defaults: defaults)
-        defaults.set(true, forKey: RestoreSentinel.flagKey)
-        let fingerprint = ImportFence.fingerprint(of: Data("p06-file".utf8))
-        let delivered = [ImportFence.Record(fingerprint: fingerprint, deviceID: original, date: P06Fixture.base)]
-        #expect(!ImportFence.isCrossDeviceRepeat(
-            records: delivered, fingerprint: fingerprint, deviceID: ImportFence.deviceID(defaults: defaults)))
-
-        #expect(RestoreSentinel.consumeRestoreDetection(defaults: defaults, fileManager: fileManager))
-        let restored = ImportFence.deviceID(defaults: defaults)
-        #expect(restored != original)
-        #expect(ImportFence.isCrossDeviceRepeat(records: delivered, fingerprint: fingerprint, deviceID: restored))
-        #expect(!ImportFence.isCrossDeviceRepeat(
-            records: delivered, fingerprint: ImportFence.fingerprint(of: Data("p06-other".utf8)), deviceID: restored))
-
-        // Ordinary relaunches keep the new identity, so its own re-imports stay silent.
-        #expect(!RestoreSentinel.consumeRestoreDetection(defaults: defaults, fileManager: fileManager))
-        #expect(ImportFence.deviceID(defaults: defaults) == restored)
-    }
-
-    // MARK: SYNC-004: one content donor per recap year
-
-    @Test("Tied newer recap generations give the survivor the same content in every fetch order")
-    func recapDonorIndependentOfFetchOrder() async throws {
-        let a = try #require(UUID(uuidString: "00000000-0000-0000-0000-00000000000A"))
-        let b = try #require(UUID(uuidString: "00000000-0000-0000-0000-00000000000B"))
-        let z = try #require(UUID(uuidString: "00000000-0000-0000-0000-00000000000F"))
-        let older = P06Fixture.date(day: 200)
-        let newer = P06Fixture.date(day: 201)
-        let orders: [[UUID]] = [[a, b, z], [a, z, b], [b, a, z], [b, z, a], [z, a, b], [z, b, a]]
-        for order in orders {
-            let container = try TestSupport.makeInMemoryContainer()
-            let ctx = ModelContext(container)
-            for id in order {
-                let row = YearWrapped(year: 2031)
-                row.id = id
-                row.generatedAt = id == z ? older : newer
-                row.yearNarrative = "narrative-\(id.uuidString.suffix(1))"
-                row.yearNarrativeSourceRaw = "source-\(id.uuidString.suffix(1))"
-                row.statsData = Data(id.uuidString.utf8)
-                row.weatherCoverage = id == a ? 0.25 : (id == b ? 0.5 : 0.75)
-                row.transitCoverage = id == a ? 0.1 : (id == b ? 0.2 : 0.3)
-                row.viewedAt = id == a ? P06Fixture.date(day: 203) : (id == z ? P06Fixture.date(day: 202) : nil)
-                ctx.insert(row)
-            }
-            try ctx.save()
-            #expect(await YearWrappedDeduplicator.deduplicateAll(modelContainer: container))
-            let rows = try ModelContext(container).fetch(FetchDescriptor<YearWrapped>())
-            let survivor = try #require(rows.first)
-            #expect(rows.count == 1)
-            #expect(survivor.id == z)
-            #expect(survivor.yearNarrative == "narrative-B")
-            #expect(survivor.yearNarrativeSourceRaw == "source-B")
-            #expect(survivor.statsData == Data(b.uuidString.utf8))
-            #expect(survivor.weatherCoverage == 0.5)
-            #expect(survivor.transitCoverage == 0.2)
-            #expect(survivor.generatedAt == newer)
-            #expect(survivor.viewedAt == P06Fixture.date(day: 202))
-            // A second pass is idempotent.
-            #expect(await YearWrappedDeduplicator.deduplicateAll(modelContainer: container))
-            #expect(try ModelContext(container).fetch(FetchDescriptor<YearWrapped>()).first?.yearNarrative == "narrative-B")
         }
     }
 

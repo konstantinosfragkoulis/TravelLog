@@ -6,7 +6,6 @@
 //
 
 import Foundation
-import SwiftData
 import os.log
 
 /// Removes duplicate `HiddenPhoto` and `PinnedPhoto` records that accumulate
@@ -17,13 +16,12 @@ import os.log
 /// coexist in the store. The read paths in `PhotoService` use a `Set<String>`
 /// so duplicates don't affect user-facing behavior, but the rows pile up
 /// forever and slow CloudKit sync. This service finds duplicates by
-/// `(tripID, cloudIdentifier ?? localIdentifier)` and keeps the oldest,
-/// retaining physical twins whose timestamp and UUID are indistinguishable.
+/// `(tripID, cloudIdentifier ?? localIdentifier)` and keeps the oldest.
 ///
-/// Mirrors `HexVisitDeduplicator` in structure (reentrancy lock, detached
-/// context, run on launch + remote notification). Differs in that
-/// photo-annotation records have no fields to merge — we keep the oldest by
-/// timestamp and UUID, deleting only strictly lower-ranked rows.
+/// A reentrancy lock and a detached context; runs at launch and after a
+/// completed iCloud import. Photo-annotation records have no fields to
+/// merge: we keep the oldest by timestamp and UUID, deleting only strictly
+/// lower-ranked rows.
 /// `nonisolated` so the full-table dedup fetches really run off the main actor.
 nonisolated enum PhotoAnnotationDeduplicator {
 
@@ -288,8 +286,7 @@ nonisolated enum PhotoAnnotationDeduplicator {
         // With iCloud on, a row matures only once a successful import has
         // completed past its grace, not on wall-clock age alone.
         let syncOn = defaults.bool(forKey: AppDelegate.iCloudSyncEnabledKey)
-        let lastImport = (defaults.object(forKey: AppDelegate.lastSuccessfulCloudImportAtKey) as? Date)?
-            .timeIntervalSince1970
+        let lastImport = CloudImportStamps.read(defaults).lastImportAt?.timeIntervalSince1970
         var nextObserved: [String: Double] = [:]
         var outcome = OrphanSweepOutcome()
         var rekeyed = 0
@@ -457,11 +454,7 @@ nonisolated enum PhotoAnnotationDeduplicator {
             // photos (where cross-device collisions can't happen anyway).
             let stableID = record.cloudIdentifier ?? record.localIdentifier
             let key = "\(record.tripID.uuidString)|\(stableID)"
-            if let survivor = survivorByKey[key] {
-                // Equal synced rank cannot identify a physical winner. Opposite
-                // fetch orders must not make replicas delete each other's twins.
-                guard record.hiddenAt != survivor.hiddenAt
-                        || record.id != survivor.id else { continue }
+            if survivorByKey[key] != nil {
                 context.delete(record)
                 deleted += 1
             } else {
@@ -488,10 +481,7 @@ nonisolated enum PhotoAnnotationDeduplicator {
         for record in sorted {
             let stableID = record.cloudIdentifier ?? record.localIdentifier
             let key = "\(record.tripID.uuidString)|\(stableID)"
-            if let survivor = survivorByKey[key] {
-                // Preserve the same rank-minimal physical twins as hidden rows.
-                guard record.pinnedAt != survivor.pinnedAt
-                        || record.id != survivor.id else { continue }
+            if survivorByKey[key] != nil {
                 context.delete(record)
                 deleted += 1
             } else {

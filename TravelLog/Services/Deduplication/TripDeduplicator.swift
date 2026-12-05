@@ -4,7 +4,6 @@
 //
 
 import Foundation
-import SwiftData
 import os.log
 
 /// Converges duplicate `Trip` rows left behind by two devices assembling the
@@ -39,14 +38,11 @@ import os.log
 /// failures retain the ghost and its observation time for a later sweep.
 /// Favourites are rechecked on the main actor before the deletion batch,
 /// with no suspension through its save. Newly pinned rows wait for a later
-/// sweep. After that recheck the sweep re-reads which candidate UUIDs a
-/// populated twin holds: a twin that synced in during the wait owns the
-/// ghost's photo rows, so no prepared carry applies, and a failed re-read
-/// retains every candidate. The worker does not hold the main actor, so a
+/// sweep. The worker does not hold the main actor, so a
 /// pin can still land between the recheck and the save; the post-save pass
 /// reads live pins, so that pin moves to the carry winner or is removed with
 /// its deleted empty row. After saving, the caller re-keys carries and removes dangling pins,
-/// preserving a pin when another physical row with that UUID survives.
+/// preserving a pin when a row with that UUID exists again (a newer remote edit recreated it).
 /// Every carry is also logged before its save, and each production sweep
 /// and pin sync moves a favourite still keyed to a deleted, carried ghost
 /// onto its winner: the process can end before that reconciliation, and a
@@ -99,7 +95,7 @@ nonisolated enum TripDeduplicator {
         var deleted = 0
         var observed = 0
         var carried: [CarriedFavourite] = []
-        /// UUIDs deleted by this sweep; another physical row may still share one.
+        /// UUIDs deleted by this sweep.
         var deletedIDs: Set<UUID> = []
         /// The sweep did not run to its end (single-flight, deferral, fetch or save).
         var incomplete = false
@@ -109,7 +105,6 @@ nonisolated enum TripDeduplicator {
     @MainActor static var afterFavouriteSnapshotForTesting: (() -> Void)?
     @MainActor static var afterSaveForTesting: (() -> Void)?
     @MainActor static var beforeFavouriteRecheckForTesting: ((Set<UUID>, Int) -> Void)?
-    @TaskLocal static var ownershipReadFailsForTesting = false
     #endif
 
     /// False when the sweep did not run to its end.
@@ -144,8 +139,9 @@ nonisolated enum TripDeduplicator {
         guard outcome.deleted > 0 else { return outcome }
         let removedFavouriteIDs: Set<UUID>
         do {
-            // A twin can arrive during the sweep. Check a fresh context after
-            // save, including open rows, before removing any UUID-keyed pin.
+            // A newer remote edit can recreate a deleted row. Check a fresh
+            // context after save, including open rows, before removing any
+            // UUID-keyed pin.
             let context = ModelContext(modelContainer)
             let deletedIDs = Array(outcome.deletedIDs)
             let survivors = try context.fetch(FetchDescriptor<Trip>(
@@ -217,15 +213,13 @@ nonisolated enum TripDeduplicator {
 
         let ghosts = completed.filter { ($0.stays ?? []).isEmpty }
         let winners = completed.filter { !($0.stays ?? []).isEmpty }
-        let populatedTripIDs = Set(trips.filter { !($0.stays ?? []).isEmpty }.map(\.id))
 
         let firstObserved = (defaults.dictionary(forKey: firstObservedGhostsKey) as? [String: Double]) ?? [:]
         let nowEpoch = now.timeIntervalSince1970
         // With iCloud on, wall-clock age alone is not enough: an import that
         // stopped mid-way may still owe this row its stays.
         let syncOn = defaults.bool(forKey: AppDelegate.iCloudSyncEnabledKey)
-        let lastImport = (defaults.object(forKey: AppDelegate.lastSuccessfulCloudImportAtKey) as? Date)?
-            .timeIntervalSince1970
+        let lastImport = CloudImportStamps.read(defaults).lastImportAt?.timeIntervalSince1970
         var nextObserved: [String: Double] = [:]
         var mature: [(ghost: Trip, key: String, firstSeen: Double, carry: PreparedCarry)] = []
 
@@ -241,16 +235,9 @@ nonisolated enum TripDeduplicator {
                 outcome.observed += 1
                 continue
             }
-            // Annotations and pins are keyed by UUID. When a populated twin
-            // shares this ghost's UUID, they are the twin's rows: carry
-            // nothing anywhere, and let the empty row go only if it holds
-            // no user data of its own.
-            let hasPopulatedTwin = populatedTripIDs.contains(ghost.id)
-            let winner = hasPopulatedTwin ? nil
-                : Self.winner(for: ghost, among: winners) ?? loggedWinner(for: ghost, among: winners, defaults: defaults)
-            guard let carry = hasPopulatedTwin
-                    ? PreparedCarry(winner: nil, hidden: [], pinned: [], ownedByTwin: true)
-                    : prepareCarry(from: ghost, to: winner, in: context) else {
+            let winner = Self.winner(for: ghost, among: winners)
+                ?? loggedWinner(for: ghost, among: winners, defaults: defaults)
+            guard let carry = prepareCarry(from: ghost, to: winner, in: context) else {
                 nextObserved[key] = firstSeen
                 continue
             }
@@ -279,36 +266,19 @@ nonisolated enum TripDeduplicator {
         let liveWinnerIDs = Set(winners.filter {
             !$0.isDeleted && $0.modelContext != nil
         }.map(\.persistentModelID))
-        // A populated twin can sync in while the worker waited for the main
-        // actor. Re-read who owns each candidate UUID before any cached carry
-        // applies; an unreadable store retains every candidate.
-        let twinOwnedIDs: Set<UUID>
-        do {
-            twinOwnedIDs = try populatedOwners(of: candidateIDs, in: context)
-        } catch {
-            logger.error("Trip ghost sweep: ownership re-read failed (\(error.localizedDescription)); retaining ghosts.")
-            for (_, key, firstSeen, _) in mature { nextObserved[key] = firstSeen }
-            outcome.incomplete = true
-            mature = []
-            twinOwnedIDs = []
-        }
         for (ghost, key, firstSeen, prepared) in mature {
             guard !ghost.isDeleted, ghost.modelContext != nil,
                   ghost.isComplete, (ghost.stays ?? []).isEmpty else { continue }
-            // Annotations and the favourite keyed to a twin's UUID are the
-            // twin's: they never move to a winner and do not keep this empty
-            // row. Post-save cleanup keeps a pin whose twin survives.
-            let ownedByTwin = prepared.ownedByTwin || twinOwnedIDs.contains(ghost.id)
             // A new pin vetoes deletion even if a carry winner is available.
-            if !ownedByTwin && currentFavourites.contains(ghost.id) && !favouriteIDs.contains(ghost.id) {
+            if currentFavourites.contains(ghost.id) && !favouriteIDs.contains(ghost.id) {
                 nextObserved[key] = firstSeen
                 continue
             }
-            let winner = ownedByTwin ? nil : prepared.winner.flatMap {
+            let winner = prepared.winner.flatMap {
                 liveWinnerIDs.contains($0.persistentModelID) ? $0 : nil
             }
-            guard applyCarry(ownedByTwin ? .twinOwned : prepared, from: ghost, to: winner,
-                             isFavourite: !ownedByTwin && favouriteIDs.contains(ghost.id)) else {
+            guard applyCarry(prepared, from: ghost, to: winner,
+                             isFavourite: favouriteIDs.contains(ghost.id)) else {
                 nextObserved[key] = firstSeen
                 continue
             }
@@ -506,24 +476,6 @@ nonisolated enum TripDeduplicator {
         let winner: Trip?
         let hidden: [HiddenPhoto]
         let pinned: [PinnedPhoto]
-        /// A populated row shares the ghost's UUID and owns everything keyed to it.
-        var ownedByTwin = false
-
-        static var twinOwned: PreparedCarry {
-            PreparedCarry(winner: nil, hidden: [], pinned: [], ownedByTwin: true)
-        }
-    }
-
-    /// The UUIDs among `ids` that a populated physical row holds, read afresh.
-    private static func populatedOwners(of ids: Set<UUID>, in context: ModelContext) throws -> Set<UUID> {
-        guard !ids.isEmpty else { return [] }
-        #if DEBUG
-        if ownershipReadFailsForTesting { throw CocoaError(.fileReadUnknown) }
-        #endif
-        let candidates = Array(ids)
-        return Set(try context.fetch(FetchDescriptor<Trip>(
-            predicate: #Predicate { candidates.contains($0.id) }))
-            .filter { !($0.stays ?? []).isEmpty }.map(\.id))
     }
 
     private static func prepareCarry(from ghost: Trip, to winner: Trip?, in context: ModelContext) -> PreparedCarry? {
@@ -545,8 +497,7 @@ nonisolated enum TripDeduplicator {
     private static func applyCarry(
         _ prepared: PreparedCarry, from ghost: Trip, to winner: Trip?, isFavourite: Bool
     ) -> Bool {
-        // UUID twins can share these cached rows. An earlier carry in this
-        // batch may already have moved them; never take them from its winner.
+        // Rows deleted or moved since preparation stay where they are.
         let hidden = prepared.hidden.filter {
             !$0.isDeleted && $0.modelContext != nil && $0.tripID == ghost.id
         }

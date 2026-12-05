@@ -86,4 +86,125 @@ struct IslandAreaTableTests {
         #expect(table.isPrepared)
         #expect(table.areaKm2(named: "Big Isle", latitude: 44.5, longitude: 12.5) == nil)
     }
+
+    // MARK: - Persistent Latin forms
+
+    private static func temporaryCacheURL() -> URL {
+        FileManager.default.temporaryDirectory.appendingPathComponent("island-latin-\(UUID().uuidString).bin")
+    }
+
+    private static func environment(_ url: URL) -> String {
+        ShippedNameTransformCache.environment(transform: "island-latin", source: url)
+    }
+
+    @Test("every island name in the shipped database: the persisted Latin forms and table equal fresh transliteration")
+    func shippedDatabaseLatinFormsMatch() throws {
+        let shipped = try #require(Bundle.main.url(forResource: "Geocoder", withExtension: "sqlite"))
+        // The table as `prepare()` built it before the cache: every
+        // non-ASCII display name transliterated now.
+        var db: OpaquePointer?
+        try #require(sqlite3_open_v2("file:\(shipped.path)?immutable=1", &db,
+                                     SQLITE_OPEN_READONLY | SQLITE_OPEN_URI, nil) == SQLITE_OK)
+        defer { sqlite3_close_v2(db) }
+        var statement: OpaquePointer?
+        try #require(sqlite3_prepare_v2(db, "SELECT osm_id, name, name_en FROM island", -1, &statement, nil)
+            == SQLITE_OK)
+        defer { sqlite3_finalize(statement) }
+        var expected: [String: [Int64]] = [:]
+        var nonASCII: [String] = []
+        while sqlite3_step(statement) == SQLITE_ROW {
+            let id = sqlite3_column_int64(statement, 0)
+            let local = sqlite3_column_text(statement, 1).map { String(cString: $0) } ?? ""
+            let english = sqlite3_column_text(statement, 2).map { String(cString: $0) } ?? ""
+            let display = english.isEmpty ? local : english
+            guard !display.isEmpty else { continue }
+            expected[display, default: []].append(id)
+            if !display.utf8.allSatisfy({ $0 < 0x80 }) {
+                nonASCII.append(display)
+                let latin = display.toLatinAscii
+                if latin != display { expected[latin, default: []].append(id) }
+            }
+        }
+        #expect(nonASCII.count > 1_000)
+
+        let cacheURL = Self.temporaryCacheURL()
+        defer { try? FileManager.default.removeItem(at: cacheURL) }
+        // First launch: transliterates and writes the file.
+        let cold = IslandAreaTable(url: shipped, latinCacheURL: cacheURL) { _, _ in nil }
+        cold.prepare()
+        #expect(cold.namesForTesting == expected)
+        // Every name's stored form is the fresh one, byte for byte.
+        let cache = ShippedNameTransformCache(fileURL: cacheURL, environment: Self.environment(shipped))
+        #expect(cache.loadedFromDisk)
+        for name in nonASCII {
+            let stored = cache.value(name) { _ in ("<missing>", false) }
+            #expect(Array(stored.utf8) == Array(name.toLatinAscii.utf8), "\(name)")
+        }
+        #expect(cache.misses == 0)
+        // A later launch reads the file and builds the same table.
+        let warm = IslandAreaTable(url: shipped, latinCacheURL: cacheURL) { _, _ in nil }
+        warm.prepare()
+        #expect(warm.namesForTesting == expected)
+    }
+
+    @Test("a later launch reads the stored forms; a corrupt, truncated or foreign file is rebuilt")
+    func cacheFileLifecycle() throws {
+        let (plain, url) = try makeTable()
+        defer { try? FileManager.default.removeItem(at: url) }
+        plain.prepare()
+        let expected = plain.namesForTesting
+        #expect(expected["Kalos"] == [3])
+        let cacheURL = Self.temporaryCacheURL()
+        defer { try? FileManager.default.removeItem(at: cacheURL) }
+        func prepared() -> [String: [Int64]] {
+            let table = IslandAreaTable(url: url, latinCacheURL: cacheURL) { _, _ in nil }
+            table.prepare()
+            return table.namesForTesting
+        }
+        let environment = Array(Self.environment(url).utf8)
+
+        // Missing: built and written.
+        #expect(prepared() == expected)
+        let written = try Data(contentsOf: cacheURL)
+        #expect(ShippedNameTransformCache.parse(written, environment: environment) == [Array("Κάλος".utf8): "Kalos"])
+
+        // Present and matching: read, not transliterated (a planted form shows).
+        try ShippedNameTransformCache.serialize([Array("Κάλος".utf8): "Planted"], environment: environment)
+            .write(to: cacheURL)
+        #expect(prepared()["Planted"] == [3])
+
+        // Another environment, garbage, a flipped byte or a cut file: rebuilt.
+        let foreign = ShippedNameTransformCache.serialize(
+            [Array("Κάλος".utf8): "Planted"], environment: Array("another OS".utf8))
+        var flipped = written
+        flipped[flipped.count / 2] ^= 0x20
+        for bad in [foreign, Data("garbage".utf8), flipped, written.prefix(written.count - 3), Data()] {
+            try bad.write(to: cacheURL)
+            #expect(prepared() == expected)
+            let rebuilt = try Data(contentsOf: cacheURL)
+            #expect(ShippedNameTransformCache.parse(rebuilt, environment: environment)
+                == [Array("Κάλος".utf8): "Kalos"])
+        }
+    }
+
+    @Test("stored forms are keyed by exact bytes and a failed transform is never kept")
+    func cacheKeysAndFailures() throws {
+        let cacheURL = Self.temporaryCacheURL()
+        defer { try? FileManager.default.removeItem(at: cacheURL) }
+        let precomposed = "Cr\u{E8}te", decomposed = "Cre\u{300}te"
+        #expect(precomposed == decomposed)
+        let cache = ShippedNameTransformCache(fileURL: cacheURL, environment: "test")
+        #expect(cache.value(precomposed) { _ in ("A", true) } == "A")
+        #expect(cache.value(decomposed) { _ in ("B", true) } == "B")
+        #expect(cache.value("Ψαρά") { _ in ("fallback", false) } == "fallback")
+        cache.saveIfNeeded()
+        let reread = ShippedNameTransformCache(fileURL: cacheURL, environment: "test")
+        #expect(reread.loadedFromDisk)
+        #expect(reread.value(precomposed) { _ in ("X", true) } == "A")
+        #expect(reread.value(decomposed) { _ in ("X", true) } == "B")
+        #expect(reread.misses == 0)
+        #expect(reread.value("Ψαρά") { _ in ("Psara", true) } == "Psara")
+        #expect(reread.misses == 1)
+        #expect(!ShippedNameTransformCache(fileURL: cacheURL, environment: "other").loadedFromDisk)
+    }
 }

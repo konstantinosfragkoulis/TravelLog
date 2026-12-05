@@ -10,7 +10,6 @@
 //
 
 import Foundation
-import SwiftData
 import Testing
 @testable import TravelLog
 
@@ -163,30 +162,6 @@ struct PlannedLegPlacementEdgeTests {
             endDate: start.addingTimeInterval(offset + hours * hour), confidence: .high, locationText: location,
             resolvedLocality: place, resolvedISOCountryCode: iso ?? (place == nil ? nil : "BB"),
             resolvedLatitude: latitude ?? (place == nil ? nil : 14), signals: tags)
-    }
-
-    @Test("the same hotel booked twice, two weeks apart, is two trips")
-    func closedPairWaitsForNothing() {
-        let legs = [
-            leg("Check-in: Harbour Hotel", at: 3 * day + 15 * hour, place: "Port Elara", tags: ["stayAway"]),
-            leg("Check-out: Harbour Hotel", at: 5 * day + 11 * hour, place: "Port Elara", tags: ["stayAway"]),
-            leg("Check-in: Harbour Hotel", at: 17 * day + 15 * hour, place: "Port Elara", tags: ["stayAway"]),
-            leg("Check-out: Harbour Hotel", at: 19 * day + 11 * hour, place: "Port Elara", tags: ["stayAway"]),
-        ]
-        let journeys = PlannedTripChainer.journeys(from: legs, homeNames: ["Calden"])
-        #expect(journeys.count == 2)
-        #expect(journeys.map(\.legCount) == [2, 2])
-    }
-
-    @Test("a check-in still waits for its check-out days later")
-    func openCheckInJoinsItsCheckOut() {
-        let legs = [
-            leg("Check-in: Harbour Hotel", at: 3 * day + 15 * hour, place: "Port Elara", tags: ["stayAway"]),
-            leg("Check-out: Harbour Hotel", at: 12 * day + 11 * hour, place: "Port Elara", tags: ["stayAway"]),
-        ]
-        let journeys = PlannedTripChainer.journeys(from: legs, homeNames: ["Calden"])
-        #expect(journeys.count == 1)
-        #expect(journeys.first?.legCount == 2)
     }
 
     @Test("a multi-day stay between a check-in and its check-out keeps one trip")

@@ -1,5 +1,4 @@
 import Foundation
-import SwiftData
 
 /// Read-only lookup behind the map's detail sheet: the stays recorded in one
 /// resolution-6 cell, the trips they belong to, and the civil days they

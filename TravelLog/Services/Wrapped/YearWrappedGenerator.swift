@@ -4,7 +4,6 @@
 //
 
 import Foundation
-import SwiftData
 import CoreLocation
 import UserNotifications
 import os.log
@@ -28,8 +27,14 @@ nonisolated enum WrappedGenerationOutcome: Sendable, Equatable {
     var producedRow: Bool { self == .existing || self == .created }
 }
 
-@ModelActor
-actor YearWrappedGenerator {
+actor YearWrappedGenerator: ModelActor {
+    nonisolated let modelContainer: ModelContainer
+    let modelContext: ModelContext
+
+    init(modelContainer: ModelContainer) {
+        self.modelContainer = modelContainer
+        modelContext = ModelContext(modelContainer)
+    }
 
     private let logger = Logger(subsystem: "com.travellog.app", category: "YearWrappedGenerator")
 
@@ -136,79 +141,13 @@ actor YearWrappedGenerator {
         return capped
     }
 
-    /// One trip of the recap: every admitted physical row of one UUID.
-    /// CloudKit and restores can leave populated twins, and a recap counts
-    /// the trip once. Each field is the rows' common value, or nil when they
-    /// disagree: a disputed field names nothing rather than choosing a twin.
-    nonisolated struct LogicalTrip {
-        let id: UUID
-        /// The rows, in fetch order.
-        let rows: [Trip]
-        let name: String?
-        let startDate: Date?
-        let isComplete: Bool?
-        /// `effectiveDurationDays`.
-        let days: Int?
-        /// The union of the rows' country codes.
-        let countryCodes: Set<String>
-
-        var isDisputed: Bool { name == nil || startDate == nil || isComplete == nil || days == nil }
-    }
-
-    /// The year's trips by UUID, in first-row order. Never mutates a row.
-    nonisolated static func logicalTrips(_ trips: [Trip], now: Date = .now) -> [LogicalTrip] {
-        var order: [UUID] = []
-        var rowsByID: [UUID: [Trip]] = [:]
-        for trip in trips {
-            if rowsByID[trip.id] == nil { order.append(trip.id) }
-            rowsByID[trip.id, default: []].append(trip)
-        }
-        return order.compactMap { id in
-            guard let rows = rowsByID[id], let first = rows.first else { return nil }
-            func agreed<Value: Equatable>(_ value: (Trip) -> Value) -> Value? {
-                let common = value(first)
-                return rows.allSatisfy { value($0) == common } ? common : nil
-            }
-            return LogicalTrip(
-                id: id, rows: rows,
-                name: agreed { $0.displayName },
-                startDate: agreed { $0.startDate },
-                isComplete: agreed { $0.isComplete },
-                days: agreed { effectiveDurationDays($0, now: now) },
-                countryCodes: Set(rows.flatMap { trip in
-                    trip.countryCodes.split(separator: ",")
-                        .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
-                        .filter { !$0.isEmpty }
-                }))
-        }
-    }
-
-    /// The rows the narrative may name: one per undisputed trip. Empty when
-    /// a disputed trip could open or close the year, so "The year ran from X
-    /// to Y" never names a wrong end.
-    nonisolated static func narrativeRows(_ logical: [LogicalTrip]) -> [Trip] {
-        let kept = logical.filter { !$0.isDisputed }.compactMap(\.rows.first)
-        func before(_ lhs: Trip, _ rhs: Trip) -> Bool {
-            if lhs.startDate != rhs.startDate { return lhs.startDate < rhs.startDate }
-            return lhs.id.uuidString < rhs.id.uuidString
-        }
-        guard let first = kept.min(by: before), let last = kept.max(by: before) else { return [] }
-        let openEnds = logical.filter(\.isDisputed).contains { trip in
-            trip.rows.contains { $0.startDate <= first.startDate || $0.startDate >= last.startDate }
-        }
-        return openEnds ? [] : kept
-    }
-
     #if DEBUG
     /// DEBUG-only: delete any existing Wrapped for `year` and create a fresh
     /// one from current data. Bypasses the minimum-data threshold so you can
     /// iterate on the UI/copy without waiting for enough real trips.
     ///
-    /// With iCloud sync on, the delete + insert propagates to other devices.
-    /// The deduplicator keeps a deterministic survivor per year (largest
-    /// immutable `id.uuidString`) and absorbs newer content onto it, so a
-    /// freshly regenerated recap wins over a stale duplicate regardless of
-    /// sync order.
+    /// A year's row is keyed by the year, so the delete + insert reaches
+    /// other devices as one update of that year's record.
     ///
     /// The replacement is built first and the delete and insert commit in one
     /// save, so a failed read, encoding or save keeps the original row.
@@ -345,7 +284,7 @@ actor YearWrappedGenerator {
         let narrative = deterministicNarrative(
             stats: stats,
             year: year,
-            tripLines: Self.tripLines(from: Self.narrativeRows(Self.logicalTrips(trips, now: now)))
+            tripLines: Self.tripLines(from: trips)
         )
 
         // Re-check right before insert: a concurrent call (or a
@@ -398,12 +337,6 @@ actor YearWrappedGenerator {
         now: Date
     ) throws -> WrappedStats {
         var stats = WrappedStats()
-        // Same-UUID twins are one trip (`logicalTrips`): counts, countries
-        // and rain read each trip once, and a field its rows disagree on
-        // names nothing.
-        let logical = Self.logicalTrips(trips, now: now)
-        let disputed = Set(logical.filter(\.isDisputed).map(\.id))
-
         // Geography also counts the home stays a temporary home recorded as
         // its own (`HomeAnchors.recordedOwner`, never the nearest centre), as
         // the Stats Passport does: a semester lived there visits its country
@@ -420,9 +353,8 @@ actor YearWrappedGenerator {
         stats.countriesVisited = countryCodes.count
         stats.citiesVisited = Stay.deduplicatedCityCount(from: geography)
         // `trips` may include the ongoing trip; this field means what its
-        // name says. A trip whose rows disagree about completion is not
-        // counted as completed.
-        stats.tripsCompleted = logical.count { $0.isComplete == true }
+        // name says.
+        stats.tripsCompleted = trips.count { $0.isComplete }
 
         stats.usesTripSpanDays = true
         let daysAbroad = dayCount
@@ -431,9 +363,7 @@ actor YearWrappedGenerator {
         stats.totalDaysAbroad = daysAbroad
         stats.daysStaying = daysStaying
 
-        // Every physical row competes, so a disputed twin that would win
-        // withholds the card instead of handing it to a shorter trip.
-        if let longest = Self.longestTrip(in: trips, now: now), !disputed.contains(longest.id) {
+        if let longest = Self.longestTrip(in: trips, now: now) {
             stats.longestTripName = longest.displayName
             stats.longestTripDays = Self.effectiveDurationDays(longest, now: now)
             stats.longestTripStartDate = longest.startDate
@@ -496,24 +426,21 @@ actor YearWrappedGenerator {
         // left out of the snapshot. Hottest and coldest keep their own gate.
         // A trip whose total is ambiguous (`rainfall`) can neither win nor
         // be ruled out above its upper bound, which also withholds the row.
-        // A trip's twins pool their stays; a stay one copy measured is not
-        // waited for on another.
         let rainYearStart = startOfYear(year)
         let rainYearEnd = startOfYear(year + 1)
-        let tripPrecipitation = logical.map { trip -> (name: String?, mm: Double, exact: Bool, complete: Bool) in
-            let inYear = trip.rows.flatMap { $0.stays ?? [] }.filter {
+        let tripPrecipitation = trips.map { trip -> (name: String, mm: Double, exact: Bool, complete: Bool) in
+            let inYear = (trip.stays ?? []).filter {
                 $0.startTime >= rainYearStart && $0.startTime < rainYearEnd
             }
             let measured = Set(inYear.filter { $0.precipitationMm != nil }.map(\.id))
             let rain = Self.rainfall(inYear.compactMap(Self.rainPayload), yearEnd: rainYearEnd)
-            return (trip.name, rain.mm, rain.exact,
+            return (trip.displayName, rain.mm, rain.exact,
                     !inYear.contains { Self.awaitsWeather($0) && !measured.contains($0.id) })
         }
         if tripPrecipitation.allSatisfy({ $0.complete }),
            let rainiest = tripPrecipitation.filter({ $0.exact }).max(by: { $0.mm < $1.mm }), rainiest.mm > 0,
-           tripPrecipitation.allSatisfy({ $0.exact || $0.mm < rainiest.mm }),
-           let name = rainiest.name {
-            stats.rainiestTripName = name
+           tripPrecipitation.allSatisfy({ $0.exact || $0.mm < rainiest.mm }) {
+            stats.rainiestTripName = rainiest.name
             stats.rainiestPrecipitationMm = rainiest.mm
         }
 
@@ -581,10 +508,13 @@ actor YearWrappedGenerator {
         stats.newCountryCodes = countryCodes.subtracting(priorCodes)
             .subtracting(homeCountryCodes).sorted()
 
-        // One count per trip, over the union of its twins' countries.
+        // One count per trip.
         var countryTripCounts: [String: Int] = [:]
-        for trip in logical {
-            for code in trip.countryCodes { countryTripCounts[code, default: 0] += 1 }
+        for trip in trips {
+            let codes = Set(trip.countryCodes.split(separator: ",")
+                .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+                .filter { !$0.isEmpty })
+            for code in codes { countryTripCounts[code, default: 0] += 1 }
         }
         // Equal counts go to the lexicographically smaller ISO code.
         if let (code, count) = countryTripCounts.max(by: {
@@ -596,13 +526,12 @@ actor YearWrappedGenerator {
         }
 
         let mysteryFact = computeMysteryFactValue(
-            stays: allStays, destinations: destinations, trips: trips, year: year,
-            disputedTripIDs: disputed
+            stays: allStays, destinations: destinations, trips: trips, year: year
         )
         stats.mysteryFact = mysteryFact
         stats.mysteryFactText = mysteryFact?.render(locale: Locale(identifier: "en"))
 
-        let narrativeTrips = Self.narrativeTrips(from: Self.narrativeRows(logical))
+        let narrativeTrips = Self.narrativeTrips(from: trips)
         stats.narrativeInputs = NarrativeInputs(
             year: year,
             tripDisplayNames: narrativeTrips.map(\.displayName),
@@ -614,12 +543,8 @@ actor YearWrappedGenerator {
             firstTimeCountryISOCodes: stats.newCountryCodes
         )
         // The months card covers the whole year: count every admitted trip,
-        // not the capped narrative sample above, once, and only when its
-        // rows agree on the month it began.
-        stats.tripStartMonthCounts = WrappedStats.monthCounts(of: logical.compactMap { trip in
-            let months = Set(trip.rows.map { calendar.dateComponents([.year, .month], from: $0.startDate) })
-            return months.count == 1 ? trip.rows.first?.startDate : nil
-        }, year: year)
+        // not the capped narrative sample above, once.
+        stats.tripStartMonthCounts = WrappedStats.monthCounts(of: trips.map(\.startDate), year: year)
 
         // A failed count is not zero places: it would commit a wrong total
         // into the immutable snapshot.
@@ -718,8 +643,7 @@ actor YearWrappedGenerator {
 
     /// A trip's rain from its measured stays. The same window at the same
     /// place with the same value is one reading, copied (the weather cache
-    /// gives it to every stay sharing the key, and a UUID twin carries its
-    /// own copy), so it counts once. Rain no scalar can split makes the total
+    /// gives it to every stay sharing the key), so it counts once. Rain no scalar can split makes the total
     /// ambiguous, and `mm` then only an upper bound: two windows at one place
     /// that overlap without being that one reading (a partial overlap, or
     /// one window with two values), and a window that runs past `yearEnd`
@@ -775,8 +699,7 @@ actor YearWrappedGenerator {
         stays: [Stay],
         destinations: [Stay],
         trips: [Trip],
-        year: Int,
-        disputedTripIDs: Set<UUID> = []
+        year: Int
     ) -> MysteryFact? {
         var candidates: [(fact: MysteryFact, score: Double)] = []
 
@@ -797,9 +720,7 @@ actor YearWrappedGenerator {
             candidates.append((.airportDays(count: airportDays), Double(airportDays) * 3))
         }
 
-        // A shortest trip whose twins disagree names nothing (`logicalTrips`).
         if let shortest = trips.min(by: { ($0.durationDays ?? Int.max) < ($1.durationDays ?? Int.max) }),
-           !disputedTripIDs.contains(shortest.id),
            let days = shortest.durationDays, days <= 2 {
             let name = shortest.displayName
             candidates.append((.shortestTrip(name: name, days: days), 4))
@@ -1257,9 +1178,9 @@ actor YearWrappedGenerator {
         return max(0, totalDays - daysAbroad)
     }
 
-    /// Cells first visited in `year`, not rows: `HexVisitDeduplicator` keeps
-    /// ambiguous same-cell groups, and a cell's first visit is its earliest
-    /// row's (as Stats' new-this-year count reads it).
+    /// Cells first visited in `year`, counted as distinct cells (the store
+    /// holds one row per cell); a cell's first visit is its earliest row's,
+    /// as Stats' new-this-year count reads it.
     private func countHexesForYear(_ year: Int) throws -> Int {
         let yearStart = startOfYear(year)
         let yearEnd = startOfYear(year + 1)

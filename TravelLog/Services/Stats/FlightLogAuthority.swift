@@ -7,7 +7,6 @@
 //
 
 import Foundation
-import SwiftData
 
 nonisolated enum FlightLogAuthority {
     /// Both boundaries matter: a wipe revokes queued work before its unit

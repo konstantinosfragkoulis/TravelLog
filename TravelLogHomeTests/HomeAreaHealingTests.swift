@@ -8,7 +8,7 @@
 //
 //  - one correction heals every trip in the same place;
 //  - the interaction guard, case by case, and its current case count;
-//  - a live temporary home's keep holds a trip whole, twin and tombstone too;
+//  - a live temporary home's keep holds a trip whole, its tombstone does not;
 //  - the one-directional rule (a trip with any out-of-membership stay that
 //    is not a transit stop is untouched — healing dissolves, never re-cuts);
 //  - the fingerprint (moves on override add/remove, stable otherwise);
@@ -19,7 +19,6 @@
 //
 
 import Foundation
-import SwiftData
 import Testing
 @testable import TravelLog
 
@@ -35,7 +34,6 @@ struct HomeAreaHealingTests {
         var generatedTitles = 0
         var coverageCalls = 0
         var changeBumps = 0
-        var widgetReloads = 0
     }
 
     private static let day: TimeInterval = 24 * 60 * 60
@@ -277,8 +275,7 @@ struct HomeAreaHealingTests {
             classify: { counter.classified += 1; return true },
             generateTitles: {},
             coverage: { [] },
-            bumpChanges: {},
-            reloadWidgets: {})
+            bumpChanges: {})
 
         #expect(!(await HomeAreaHealing.healIfNeeded(defaults: defaults, stages: stages)))
         #expect(counter.classified == 1)
@@ -339,8 +336,7 @@ struct HomeAreaHealingTests {
             classify: { counter.classified += 1; return true },
             generateTitles: {},
             coverage: { try await classifier.homeAreaCoverage() },
-            bumpChanges: {},
-            reloadWidgets: {})
+            bumpChanges: {})
 
         #expect(await HomeAreaHealing.healIfNeeded(defaults: defaults, stages: stages))
         #expect(counter.healCalls == 1)
@@ -385,8 +381,6 @@ struct HomeAreaHealingTests {
     enum KeepDeclaration: CaseIterable, Sendable {
         /// The declaration's only row keeps the trip.
         case kept
-        /// One copy of a twinned declaration keeps it, the other does not.
-        case keptOnTwin
         /// The declaration keeps another trip.
         case keptOther
         /// The declaration that kept it was removed.
@@ -425,14 +419,6 @@ struct HomeAreaHealingTests {
         switch keep {
         case .kept:
             semester.addKeptTrip(tripID)
-        case .keptOnTwin:
-            let twin = TemporaryHome(
-                label: "Semester", latitude: Self.village.lat,
-                longitude: Self.village.lon, startedAt: date(day: -10))
-            twin.id = semester.id
-            twin.radiusKm = 5
-            twin.addKeptTrip(tripID)
-            ctx.insert(twin)
         case .keptOther:
             semester.addKeptTrip(UUID())
         case .keptByRemoved:
@@ -451,7 +437,7 @@ struct HomeAreaHealingTests {
         let verification = ModelContext(container)
         let stays = try verification.fetch(FetchDescriptor<Stay>())
         switch keep {
-        case .kept, .keptOnTwin:
+        case .kept:
             #expect(outcome == TripClassifier.HomeAreaHealingOutcome(moved: 0, failed: false))
             #expect(await classifier.drainParkedDissolvedTrips().isEmpty)
             let kept = try #require(try verification.fetch(
@@ -575,8 +561,7 @@ struct HomeAreaHealingTests {
                 counter.coverageCalls += 1
                 return try await classifier.homeAreaCoverage()
             },
-            bumpChanges: { counter.changeBumps += 1 },
-            reloadWidgets: { counter.widgetReloads += 1 })
+            bumpChanges: { counter.changeBumps += 1 })
 
         await HomeAreaHealing.healIfNeeded(
             defaults: defaults, stages: stages)
@@ -635,8 +620,7 @@ struct HomeAreaHealingTests {
                 counter.coverageCalls += 1
                 return []
             },
-            bumpChanges: {},
-            reloadWidgets: {})
+            bumpChanges: {})
 
         // Homes stay readable when only the orbit evidence fails.
         classifier.failHomeReadForTesting = !evidenceOnly
@@ -723,8 +707,7 @@ struct HomeAreaHealingTests {
                 counter.coverageCalls += 1
                 return []
             },
-            bumpChanges: { counter.changeBumps += 1 },
-            reloadWidgets: { counter.widgetReloads += 1 })
+            bumpChanges: { counter.changeBumps += 1 })
 
         await HomeAreaHealing.healIfNeeded(
             defaults: defaults, stages: stages)
@@ -739,7 +722,6 @@ struct HomeAreaHealingTests {
         #expect(counter.generatedTitles == 1)
         #expect(counter.coverageCalls == 0)
         #expect(counter.changeBumps == 2)
-        #expect(counter.widgetReloads == 1)
         #expect(defaults.string(forKey: HomeAreaHealing.fingerprintKey)
                 == "stale-fingerprint")
         #expect(defaults.data(forKey: HomeAreaHealing.coverageKey)
@@ -933,8 +915,7 @@ struct HomeAreaHealingTests {
             classify: { counter.classified += 1; return true },
             generateTitles: {},
             coverage: { try await classifier.homeAreaCoverage() },
-            bumpChanges: {},
-            reloadWidgets: {})
+            bumpChanges: {})
 
         #expect(await HomeAreaHealing.healIfNeeded(defaults: defaults, stages: stages))
         #expect(counter.healCalls == 1)
@@ -1171,10 +1152,6 @@ struct HomeAreaHealingTests {
             updatedAt: date(day: 10), trip: trip))
         ctx.insert(TripTitleVariant(
             id: localizedLargerTieID, languageTag: "el", title: "Μεγαλύτερο UUID",
-            sourceTitle: "Marathon", generationVersion: TripTitleStore.currentGenerationVersion,
-            updatedAt: date(day: 5), trip: trip))
-        ctx.insert(TripTitleVariant(
-            id: localizedWinnerID, languageTag: "el", title: "Ω χαμένος",
             sourceTitle: "Marathon", generationVersion: TripTitleStore.currentGenerationVersion,
             updatedAt: date(day: 5), trip: trip))
         ctx.insert(TripTitleVariant(
@@ -1581,44 +1558,6 @@ struct HomeAreaHealingTests {
         #expect(second.trip === newerTrip)
     }
 
-    @Test("physical Stay twins make restore retry instead of guessing")
-    func physicalStayTwinsPreventRestore() async throws {
-        let container = try TestSupport.makeInMemoryContainer()
-        let context = ModelContext(container)
-        let sharedID = UUID()
-        for index in 0..<2 {
-            let stay = Stay(
-                startTime: date(day: Double(index)),
-                endTime: date(day: Double(index) + 0.25),
-                centroidLatitude: Self.village.lat,
-                centroidLongitude: Self.village.lon,
-                h3IndexRes6: "physical-twin-\(index)", pingCount: 2,
-                distanceFromHomeKm: 17, pingIDs: [])
-            stay.id = sharedID
-            stay.category = .home
-            context.insert(stay)
-        }
-        try context.save()
-        let record = DissolvedTripRecord(
-            id: UUID(), dissolvedAt: .now, displayName: "Ambiguous",
-            startDate: date(day: 0), endDate: date(day: 1),
-            isComplete: true, destinationSummary: "Village",
-            countryCodes: "GR", classifiedByAI: false,
-            aiGeneratedTitle: nil, aiGeneratedSummary: nil,
-            summarySourceRaw: nil, sourceRaw: DataSource.liveSLC.rawValue,
-            customName: nil, userEdited: false,
-            stays: [.init(
-                id: sharedID, categoryRaw: "destination", orderInTrip: 0)])
-
-        let classifier = TripClassifier(modelContainer: container)
-        #expect(await classifier.restoreDissolvedTrip(
-            record, markStaysSacred: true) == .staysAmbiguous)
-        #expect(try context.fetch(FetchDescriptor<Trip>()).isEmpty)
-        #expect(try context.fetch(FetchDescriptor<Stay>()).allSatisfy {
-            $0.trip == nil && $0.category == .home
-        })
-    }
-
     @Test("a restore save failure rolls back and remains retryable")
     func restoreSaveFailureDoesNotLoseQueueRecovery() async throws {
         let container = try TestSupport.makeInMemoryContainer()
@@ -1779,9 +1718,9 @@ struct HomeAreaHealingTests {
 
     /// A row under a parked trip's id when a hide for it arrives.
     enum ParkedTripRow: CaseIterable, Sendable {
-        /// An edited same-id twin that synced in after healing dissolved the
-        /// row (healing leaves a trip whose id two rows hold alone).
-        case editedTwin
+        /// An edited trip re-created under the parked id after healing
+        /// deleted the row (sync or a restore can bring it back).
+        case recreatedRow
         /// The parked row synced back holding only its other stay.
         case syncedBack
     }
@@ -1795,7 +1734,7 @@ struct HomeAreaHealingTests {
         let parked = makeVillageTrip(in: ctx, startDay: 0)
         let parkedID = parked.id
         switch row {
-        case .editedTwin:
+        case .recreatedRow:
             break
         case .syncedBack:
             let start = date(day: 0.25)
@@ -1837,9 +1776,9 @@ struct HomeAreaHealingTests {
         #expect(await classifier.demoteSeededTrip(later.id).isDemoted)
 
         // Only now does the parked row sync back with its other stay, or its
-        // edited twin arrive, and the user's own hide on the parked trip sync in.
+        // re-created row arrive, and the user's own hide on the parked trip sync in.
         let sync = ModelContext(container)
-        if row == .editedTwin {
+        if row == .recreatedRow {
             makeVillageTrip(in: sync, startDay: 0.25, userEdited: true).id = parkedID
         }
         if row == .syncedBack {
@@ -2338,50 +2277,6 @@ struct HomeAreaHealingTests {
     }
 
     // MARK: - Fingerprint
-
-    @Test("orbit fingerprint tolerates physical Stay UUID twins without changing evidence",
-          arguments: [false, true])
-    func fingerprintToleratesStayUUIDTwins(disagreeing: Bool) async throws {
-        let container = try TestSupport.makeInMemoryContainer()
-        let context = ModelContext(container)
-        _ = makeHomeRow(in: context)
-        let twinID = UUID(uuidString: "00000000-0000-0000-0000-000000000001")!
-        for day in [0.0, 10, 20] {
-            for (offset, hours, away) in [(0.0, 8.0, false), (11.0, 2.0, true), (18.0, 6.0, false)] {
-                let start = date(day: day).addingTimeInterval(offset * 3600)
-                let stay = Stay(
-                    startTime: start, endTime: start.addingTimeInterval(hours * 3600),
-                    centroidLatitude: away ? Self.village.lat : Self.home.lat,
-                    centroidLongitude: away ? Self.village.lon : Self.home.lon,
-                    h3IndexRes6: away ? "V" : "H", pingCount: 2,
-                    distanceFromHomeKm: away ? 17 : 0, pingIDs: [])
-                if day == 0 && away { stay.id = twinID }
-                context.insert(stay)
-            }
-        }
-        try context.save()
-        let classifier = TripClassifier(modelContainer: container)
-        await classifier.primeShapeForTesting(
-            latitude: Self.home.lat, longitude: Self.home.lon, shape: Self.squareShape())
-        let expected = try #require(await classifier.homeAreaFingerprint())
-        #expect(expected.contains("|38.0000|23.9900|1.00|"), "fixture must admit a real orbit disc")
-
-        let start = date(day: 0).addingTimeInterval(11 * 3600 + (disagreeing ? 60 : 0))
-        let twin = Stay(
-            startTime: start, endTime: start.addingTimeInterval((disagreeing ? 24 : 2) * 3600),
-            centroidLatitude: Self.village.lat, centroidLongitude: Self.village.lon,
-            h3IndexRes6: "V", pingCount: 2, distanceFromHomeKm: 17, pingIDs: [])
-        twin.id = twinID
-        context.insert(twin)
-        try context.save()
-        #expect(await classifier.homeAreaFingerprint() == expected)
-        #expect(await classifier.homeAreaFingerprint() == expected)
-        let rows = try ModelContext(container).fetch(FetchDescriptor<Stay>())
-        #expect(rows.count == 10)
-        let twins = rows.filter { $0.id == twinID }
-        #expect(twins.count == 2)
-        #expect(Set(twins.map(\.persistentModelID)).count == 2)
-    }
 
     @Test("the fingerprint moves on override add and remove, and is stable otherwise")
     func fingerprintTracksOverrides() async throws {

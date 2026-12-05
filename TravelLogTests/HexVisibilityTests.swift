@@ -10,7 +10,6 @@
 //
 
 import Foundation
-import SwiftData
 import Testing
 @testable import TravelLog
 
@@ -19,12 +18,6 @@ struct HexVisibilityTests {
 
     private func stay(_ hex: String, airborne: Bool = false) -> HexVisibility.TransitStay {
         HexVisibility.TransitStay(h3Index: hex, isAirborne: airborne)
-    }
-
-    @Test("a ground (driving / unknown-ground / airport) transit hex is shown")
-    func groundTransitShown() {
-        let hidden = HexVisibility.hiddenHexes(transit: [stay("A")], realHexes: [])
-        #expect(hidden.isEmpty)
     }
 
     @Test("an airborne transit hex is hidden")
@@ -45,42 +38,20 @@ struct HexVisibilityTests {
         #expect(hidden.isEmpty)
     }
 
-    @Test("an empty h3 index is ignored")
-    func emptyHexIgnored() {
-        let hidden = HexVisibility.hiddenHexes(transit: [stay("", airborne: true)], realHexes: [])
-        #expect(hidden.isEmpty)
-    }
-
-    @Test("mixed fixture: only the all-airborne, non-real hexes are hidden")
-    func mixedFixture() {
-        let transit = [
-            stay("road1"), stay("road2"),                      // road trip → shown
-            stay("sky1", airborne: true),                      // in the air → hidden
-            stay("airport1"),                                  // airport stood in → shown
-            stay("mixed", airborne: true), stay("mixed"),      // air + ground → shown
-            stay("realSky", airborne: true),                   // in the air, but a real hex → shown
-        ]
-        let hidden = HexVisibility.hiddenHexes(transit: transit, realHexes: ["realSky"])
-        #expect(hidden == ["sky1"])
-    }
-
     @Test("paged visible hexes equal the distinct-cell scan, across pages")
     func pagedCountMatchesCellScan() throws {
         let container = try TestSupport.makeInMemoryContainer()
         let context = ModelContext(container)
         let day = Date(timeIntervalSince1970: 1_750_000_000)
-        // 1,300 hidden hexes, only every other one with a row; one hidden and
-        // one visible hex hold two rows each (a retained dedup group), and 40
-        // cells are visible: the count is per cell, not per row.
+        // 1,300 hidden hexes, only every other one with a row, and 40 cells
+        // are visible.
         let hidden = Set((0..<1_300).map { "hidden\($0)" })
         for index in stride(from: 0, to: 1_300, by: 2) {
             context.insert(HexVisit(h3Index: "hidden\(index)", firstVisited: day, centerLatitude: 0, centerLongitude: 0))
         }
-        context.insert(HexVisit(h3Index: "hidden0", firstVisited: day, centerLatitude: 0, centerLongitude: 0))
         for index in 0..<40 {
             context.insert(HexVisit(h3Index: "visible\(index)", firstVisited: day, centerLatitude: 0, centerLongitude: 0))
         }
-        context.insert(HexVisit(h3Index: "visible0", firstVisited: day, centerLatitude: 0, centerLongitude: 0))
         try context.save()
 
         let cells = Set(try context.fetch(FetchDescriptor<HexVisit>()).map(\.h3Index))
@@ -96,14 +67,14 @@ struct HexVisibilityTests {
         #expect(try HexVisibility.visibleHexVisitCount(hidden: ["absent"], in: container) == cells.count)
     }
 
-    /// Dedup deleting an already-counted duplicate between pages must not
-    /// shift a later cell out of the next page.
-    @Test("a duplicate deleted between pages does not hide a later cell")
-    func duplicateDeletedBetweenPagesKeepsLaterCells() throws {
+    /// Deleting an already-counted row between pages must not shift a later
+    /// cell out of the next page.
+    @Test("a row deleted between pages does not hide a later cell")
+    func rowDeletedBetweenPagesKeepsLaterCells() throws {
         let container = try TestSupport.makeInMemoryContainer()
         let context = ModelContext(container)
         let day = Date(timeIntervalSince1970: 1_750_000_000)
-        for cell in ["A", "A", "B", "C", "D", "E"] {
+        for cell in ["A", "B", "C", "D", "E", "F"] {
             context.insert(HexVisit(h3Index: cell, firstVisited: day, centerLatitude: 0, centerLongitude: 0))
         }
         try context.save()
@@ -112,14 +83,14 @@ struct HexVisibilityTests {
         let count = try HexVisibility.visibleHexVisitCount(hidden: [], in: container, pageSize: 3) {
             pages += 1
             guard pages == 2 else { return }
-            let dedup = ModelContext(container)
-            let copies = try dedup.fetch(FetchDescriptor<HexVisit>(
+            let deleting = ModelContext(container)
+            let counted = try deleting.fetch(FetchDescriptor<HexVisit>(
                 predicate: #Predicate { $0.h3Index == "A" }))
-            dedup.delete(try #require(copies.first))
-            try dedup.save()
+            deleting.delete(try #require(counted.first))
+            try deleting.save()
         }
         #expect(pages >= 2)
-        #expect(count == 5)
+        #expect(count == 6)
     }
 
     @Test("paged visible hexes are zero on an empty store")

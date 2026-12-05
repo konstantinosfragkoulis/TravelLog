@@ -552,6 +552,9 @@ nonisolated enum TimelineImportParser {
                let date = Self.epochMillisecondDate(raw) {
                 return date
             }
+            // The common RFC 3339 shape without a formatter: it returns the
+            // date the formatter tried first below would, or nil.
+            if let date = InternetDateTime.date(raw) { return date }
             if utf8.contains(where: { $0 == UInt8(ascii: ".") || $0 == UInt8(ascii: ",") }) {
                 if let date = fractional.date(from: raw) { return date }
                 if let date = plain.date(from: raw) { return date }

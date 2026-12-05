@@ -22,7 +22,6 @@
 
 import Foundation
 import CoreLocation
-import SwiftData
 import Testing
 @testable import TravelLog
 
@@ -125,7 +124,7 @@ struct DiscardTeardownRepairTests {
 
     // MARK: - C6-DISCARD-CENTROID
 
-    @Test("discard neighbor index matches strict chronological neighbors with UUID twins")
+    @Test("discard neighbor index matches strict chronological neighbors")
     func indexedNeighborsMatchChronologicalBounds() async throws {
         let container = try TestSupport.makeInMemoryContainer()
         let context = ModelContext(container)
@@ -133,9 +132,6 @@ struct DiscardTeardownRepairTests {
         for index in 0..<60 {
             let stay = makeStay(in: context, source: .merged, startDay: Double(index),
                 endDay: Double(index) + 0.25, pingIDs: [UUID()])
-            // Three separated physical rows can share one logical ID; neither
-            // direction may treat those rows as a different neighboring stay.
-            if index >= 20, index < 40 { stay.id = stays[index - 20].id }
             stays.append(stay)
         }
         try context.save()
@@ -165,18 +161,16 @@ struct DiscardTeardownRepairTests {
         context.insert(PinnedPhoto(localIdentifier: "P1", tripID: trip.id))
         try context.save()
         let service = PhotoImportService(modelContainer: container)
-        let reloads = DiscardWidgetReloadCounter()
         let operation = Task {
             if !beforeSave { withUnsafeCurrentTask { $0?.cancel() } }
             return await PhotoImportService.$cancelBeforeDiscardSaveForTesting.withValue(beforeSave) {
                 do {
-                    try await service.performDiscardTeardownForTesting { await reloads.record() }
+                    try await service.performDiscardTeardownForTesting()
                     return false
                 } catch { return true }
             }
         }
         #expect(await operation.value)
-        #expect(await reloads.count == 0)
         #expect(try ModelContext(container).fetchCount(FetchDescriptor<LocationPing>()) == 1)
         #expect(try ModelContext(container).fetchCount(FetchDescriptor<Stay>()) == 1)
         #expect(try ModelContext(container).fetchCount(FetchDescriptor<Trip>()) == 1)
@@ -387,38 +381,6 @@ struct DiscardTeardownRepairTests {
         #expect(photos.pinned == ["P1"])
     }
 
-    @Test("a surviving UUID twin of a demoted photo stay keeps its recovery record through the discard")
-    func discardKeepsRecordWhenStayTwinSurvives() async throws {
-        let container = try TestSupport.makeInMemoryContainer()
-        let dir = FileManager.default.temporaryDirectory
-            .appendingPathComponent("discard-twin-queue-\(UUID().uuidString)")
-        defer { try? FileManager.default.removeItem(at: dir) }
-        let record = try await demoteAnnotatedPhotoTrip(in: container, queue: dir)
-        let stayID = try #require(record.stays.first?.id)
-        let photoPingIDs = try #require(try refetchStay(stayID, container)).pingIDs
-
-        // Another device's copy of the stay merged a live Visit.
-        let ctx = ModelContext(container)
-        let twin = makeStay(
-            in: ctx, source: .merged, startDay: 0, endDay: 1, pingIDs: photoPingIDs)
-        twin.id = stayID
-        makeVisit(in: ctx, stayID: stayID, arrival: d(0.25), departure: d(0.5))
-        try ctx.save()
-
-        let service = PhotoImportService(modelContainer: container)
-        try await service.performDiscardTeardownForTesting(dissolvedQueueDirectory: dir)
-
-        let rows = try ModelContext(container).fetch(FetchDescriptor<Stay>(
-            predicate: #Predicate { $0.id == stayID }))
-        #expect(rows.count == 1)
-        #expect(rows.first?.source == .liveSLC)
-        #expect(DissolvedTripQueue.load(from: dir) == [record])
-
-        let classifier = TripClassifier(modelContainer: container)
-        #expect(await classifier.restoreDissolvedTrip(
-            record, markStaysSacred: true) == .restored)
-    }
-
     /// Live evidence that merges into a photo stay makes its trip mixed too,
     /// so the discard repairs the renamed trip instead of deleting it with
     /// its photo choices.
@@ -469,10 +431,8 @@ struct DiscardTeardownRepairTests {
     /// `.merged` (merged before its parent was marked with it, so no new
     /// merge repairs the tag) is repaired, not deleted: the stay survives
     /// on its live ping, so the trip keeps its row, name and photo choices.
-    /// A same-UUID copy holding only imported evidence is deleted by row.
-    @Test("an edited trip still tagged photo import over an already merged stay survives the discard",
-          arguments: [false, true])
-    func discardRepairsPhotoTaggedTripHoldingMergedStay(withTwin: Bool) async throws {
+    @Test("an edited trip still tagged photo import over an already merged stay survives the discard")
+    func discardRepairsPhotoTaggedTripHoldingMergedStay() async throws {
         let container = try TestSupport.makeInMemoryContainer()
         let ctx = ModelContext(container)
         let photoPing = makePing(in: ctx, source: .photoImport)
@@ -487,14 +447,6 @@ struct DiscardTeardownRepairTests {
         stay.orderInTrip = 0
         let tripID = trip.id
         let stayID = stay.id
-        if withTwin {
-            let twinPing = makePing(in: ctx, source: .photoImport, at: 4)
-            let twinStay = makeStay(
-                in: ctx, source: .photoImport, startDay: 4, endDay: 4.5, pingIDs: [twinPing.id])
-            let twin = makeTrip(in: ctx, source: .photoImport, startDay: 4, endDay: 4.5)
-            twin.id = tripID
-            twinStay.trip = twin
-        }
         ctx.insert(HiddenPhoto(localIdentifier: "H1", tripID: tripID))
         ctx.insert(PinnedPhoto(localIdentifier: "P1", tripID: tripID))
         try ctx.save()
@@ -552,12 +504,9 @@ struct DiscardTeardownRepairTests {
         try context.save()
         try PhotoImportCheckpointJournal.seed(PhotoImportStateSnapshot(from: state), in: container)
         let service = PhotoImportService(modelContainer: container)
-        let reloads = DiscardWidgetReloadCounter()
         await PhotoImportCheckpointJournal.$failClearForTesting.withValue(true) {
             do {
-                try await service.performDiscardTeardownForTesting {
-                    await reloads.record()
-                }
+                try await service.performDiscardTeardownForTesting()
                 Issue.record("Cleanup failure must remain visible")
             } catch PhotoImportError.persistenceFailure {} catch {
                 Issue.record("Unexpected cleanup error: \(error)")
@@ -566,8 +515,6 @@ struct DiscardTeardownRepairTests {
         #expect(try ModelContext(container).fetchCount(FetchDescriptor<LocationPing>()) == 0)
         #expect(try ModelContext(container).fetchCount(FetchDescriptor<PhotoImportState>()) == 0)
         #expect(try PhotoImportCheckpointJournal.read(in: container) != nil)
-        // The thrown cleanup error is delivered only after the injected reload.
-        #expect(await reloads.count == 1)
         try await service.performDiscardTeardownForTesting()
         #expect(try PhotoImportCheckpointJournal.read(in: container) == nil)
     }
@@ -591,14 +538,10 @@ struct DiscardTeardownRepairTests {
         // The deletion commits; the cleanup's unreadable queue is logged,
         // not thrown, so the caller reconciles the committed deletion.
         let service = PhotoImportService(modelContainer: container)
-        let reloads = DiscardWidgetReloadCounter()
-        try await service.performDiscardTeardownForTesting(dissolvedQueueDirectory: dir) {
-            await reloads.record()
-        }
+        try await service.performDiscardTeardownForTesting(dissolvedQueueDirectory: dir)
 
         #expect(try refetchStay(stayID, container) == nil)
         #expect(try ModelContext(container).fetchCount(FetchDescriptor<LocationPing>()) == 0)
-        #expect(await reloads.count == 1)
         #expect(try Data(contentsOf: queueURL) == originalBytes)
     }
 
@@ -861,37 +804,6 @@ struct DiscardTeardownRepairTests {
         #expect(try fresh.fetchCount(FetchDescriptor<PinnedPhoto>()) == 0)
     }
 
-    @Test("an emptied trip's populated UUID twin keeps the shared photo choices")
-    func emptiedTripWithPopulatedTwinKeepsAnnotations() async throws {
-        let container = try TestSupport.makeInMemoryContainer()
-        let ctx = ModelContext(container)
-        let importPing = makePing(in: ctx, source: .photoImport, at: 8)
-        let livePing = makePing(in: ctx, source: .liveSLC, at: 10)
-        let imported = makeStay(in: ctx, source: .photoImport, startDay: 8, endDay: 8.5,
-                                pingIDs: [importPing.id])
-        let live = makeStay(in: ctx, source: .liveSLC, startDay: 10, endDay: 14,
-                            pingIDs: [livePing.id])
-        // A stale live-sourced row the discard empties, and another device's
-        // copy of the same trip holding a live stay.
-        let emptied = makeTrip(in: ctx, source: .liveSLC, startDay: 8, endDay: 8.5)
-        imported.trip = emptied
-        let twin = makeTrip(in: ctx, source: .liveSLC, startDay: 10, endDay: 14)
-        twin.id = emptied.id
-        live.trip = twin
-        let tripID = emptied.id
-        ctx.insert(HiddenPhoto(localIdentifier: "H1", tripID: tripID))
-        ctx.insert(PinnedPhoto(localIdentifier: "P1", tripID: tripID))
-        try ctx.save()
-        let twinRow = twin.persistentModelID
-
-        try await PhotoImportService(modelContainer: container).performDiscardTeardownForTesting()
-
-        #expect(try tripRows(tripID, container).map(\.persistentModelID) == [twinRow])
-        let photos = try photoIdentifiers(of: tripID, container)
-        #expect(photos.hidden == ["H1"])
-        #expect(photos.pinned == ["P1"])
-    }
-
     /// The summary must stop naming the discarded stay's place. This is the
     /// half that only works because the stay is detached before the repair;
     /// `recomputeSummary` reads the relationship array too.
@@ -928,112 +840,7 @@ struct DiscardTeardownRepairTests {
         #expect(!reloaded.destinationSummary.contains("Lixoúri"))
     }
 
-    // MARK: - UUID twins and photo choices
-
-    /// Two photo-import copies of one trip and another device's copy that
-    /// also holds a live stay. The discard deletes the photo copies by
-    /// physical row, repairs the surviving copy from its live stay, and keeps
-    /// the photo choices every copy shares.
-    @Test("discard keeps a populated UUID twin's photo choices and repairs that twin",
-          arguments: [false, true], [false, true])
-    func discardKeepsPopulatedTwinAnnotations(survivorFirst: Bool, survivorOpen: Bool) async throws {
-        let container = try TestSupport.makeInMemoryContainer()
-        let ctx = ModelContext(container)
-        let sharedID = UUID()
-
-        func insertImportCopy(_ day: Double) {
-            let ping = makePing(in: ctx, source: .photoImport, at: day)
-            let stay = makeStay(in: ctx, source: .photoImport, startDay: day, endDay: day + 0.5,
-                                pingIDs: [ping.id])
-            stay.locality = "Lixoúri"
-            let trip = makeTrip(in: ctx, source: .photoImport, startDay: day, endDay: day + 0.5)
-            trip.id = sharedID
-            stay.trip = trip
-        }
-        func insertSurvivor() -> Trip {
-            let photoPing = makePing(in: ctx, source: .photoImport, at: 8)
-            let livePing = makePing(in: ctx, source: .liveSLC, at: 10)
-            let photoStay = makeStay(in: ctx, source: .photoImport, startDay: 8, endDay: 8.5,
-                                     pingIDs: [photoPing.id])
-            photoStay.locality = "Lixoúri"
-            let liveStay = makeStay(in: ctx, source: .liveSLC, startDay: 10, endDay: 14,
-                                    pingIDs: [livePing.id])
-            let trip = makeTrip(in: ctx, source: .merged, startDay: 8,
-                                endDay: survivorOpen ? nil : 14)
-            trip.id = sharedID
-            trip.destinationSummary = "Lixoúri, Athens"
-            photoStay.trip = trip; photoStay.orderInTrip = 0
-            liveStay.trip = trip; liveStay.orderInTrip = 1
-            ctx.insert(TripTitleVariant(
-                languageTag: "de", title: "Lixoúri und Athen",
-                sourceTitle: "Lixoúri & Athens", trip: trip))
-            return trip
-        }
-
-        var survivor: Trip?
-        if survivorFirst { survivor = insertSurvivor() }
-        insertImportCopy(2)
-        insertImportCopy(4)
-        if !survivorFirst { survivor = insertSurvivor() }
-        ctx.insert(HiddenPhoto(localIdentifier: "H1", tripID: sharedID))
-        ctx.insert(PinnedPhoto(localIdentifier: "P1", tripID: sharedID))
-        try ctx.save()
-        let survivorRow = try #require(survivor).persistentModelID
-
-        try await PhotoImportService(modelContainer: container).performDiscardTeardownForTesting()
-
-        let rows = try tripRows(sharedID, container)
-        #expect(rows.map(\.persistentModelID) == [survivorRow])
-        let repaired = try #require(rows.first)
-        #expect(repaired.startDate == d(10))
-        #expect(repaired.endDate == (survivorOpen ? nil : d(14)))
-        #expect(repaired.source == .liveSLC)
-        #expect(!repaired.destinationSummary.contains("Lixoúri"))
-        #expect((repaired.localizedTitles ?? []).isEmpty)
-        let photos = try photoIdentifiers(of: sharedID, container)
-        #expect(photos.hidden == ["H1"])
-        #expect(photos.pinned == ["P1"])
-    }
-
-    /// A stale non-photo copy whose only stays were imported is emptied and
-    /// deleted by the repair tail, the photo copy by step 5: no row with the
-    /// UUID survives, so its photo choices go, once, in the same save.
-    @Test("discard removes the photo choices when every UUID twin is deleted")
-    func discardRemovesAnnotationsWhenNoTwinSurvives() async throws {
-        let container = try TestSupport.makeInMemoryContainer()
-        let ctx = ModelContext(container)
-        let importCopy = makeTrip(in: ctx, source: .photoImport, startDay: 2, endDay: 3)
-        let firstPing = makePing(in: ctx, source: .photoImport, at: 2)
-        let firstStay = makeStay(in: ctx, source: .photoImport, startDay: 2, endDay: 3,
-                                 pingIDs: [firstPing.id])
-        firstStay.trip = importCopy
-        let stale = makeTrip(in: ctx, source: .liveSLC, startDay: 2, endDay: 3)
-        stale.id = importCopy.id
-        let secondPing = makePing(in: ctx, source: .photoImport, at: 2.5)
-        let secondStay = makeStay(in: ctx, source: .photoImport, startDay: 2.5, endDay: 3,
-                                  pingIDs: [secondPing.id])
-        secondStay.trip = stale
-        // An unrelated live trip keeps the store non-empty.
-        let livePing = makePing(in: ctx, source: .liveSLC, at: 20)
-        let other = makeTrip(in: ctx, source: .liveSLC, startDay: 20, endDay: 21)
-        let otherStay = makeStay(in: ctx, source: .liveSLC, startDay: 20, endDay: 21,
-                                 pingIDs: [livePing.id])
-        otherStay.trip = other
-        let tripID = importCopy.id
-        let otherID = other.id
-        ctx.insert(HiddenPhoto(localIdentifier: "H1", tripID: tripID))
-        ctx.insert(PinnedPhoto(localIdentifier: "P1", tripID: tripID))
-        ctx.insert(HiddenPhoto(localIdentifier: "H2", tripID: otherID))
-        try ctx.save()
-
-        try await PhotoImportService(modelContainer: container).performDiscardTeardownForTesting()
-
-        #expect(try tripRows(tripID, container).isEmpty)
-        let photos = try photoIdentifiers(of: tripID, container)
-        #expect(photos.hidden.isEmpty)
-        #expect(photos.pinned.isEmpty)
-        #expect(try photoIdentifiers(of: otherID, container).hidden == ["H2"])
-    }
+    // MARK: - Photo choices
 
     @Test("a failed photo-choice read rolls the whole discard back and a retry completes it")
     func annotationReadFailureRollsBackDiscard() async throws {
@@ -1250,84 +1057,6 @@ struct DiscardTeardownRepairTests {
         #expect(photos.count == 1)
     }
 
-    /// Two rows sharing one logical ping UUID but DISAGREEING on coordinates
-    /// cannot identify one authoritative position; the transaction must fail
-    /// closed rather than pick an arbitrary copy and sync fabricated geometry.
-    @Test("disagreeing duplicate ping copies fail the discard closed")
-    func disagreeingDuplicatePingCopiesFailClosed() async throws {
-        let container = try TestSupport.makeInMemoryContainer()
-        let ctx = ModelContext(container)
-
-        let photoPing = makePing(in: ctx, source: .photoImport, at: 20)
-        let live = makePing(in: ctx, source: .liveSLC, at: 20.1)
-        let conflictingCopy = makePing(
-            in: ctx, source: .liveSLC, at: 20.1, latitude: athens.lat + 0.5
-        )
-        conflictingCopy.id = live.id
-        let merged = makeStay(
-            in: ctx, source: .merged, startDay: 20, endDay: 20.1,
-            pingIDs: [live.id, photoPing.id]
-        )
-        let mergedID = merged.id
-        let liveID = live.id
-        let photoID = photoPing.id
-        try ctx.save()
-
-        let service = PhotoImportService(modelContainer: container)
-        var sawExpectedError = false
-        do {
-            try await service.performDiscardTeardownForTesting()
-            Issue.record("Discard unexpectedly succeeded with disagreeing duplicate ping copies")
-        } catch PhotoImportError.inconsistentLocalData {
-            sawExpectedError = true
-        } catch {
-            Issue.record("Discard threw the wrong error: \(error)")
-        }
-        #expect(sawExpectedError)
-
-        let untouched = try #require(try refetchStay(mergedID, container))
-        #expect(untouched.pingIDs == [liveID, photoID])
-        let id = photoID
-        let photoPredicate = #Predicate<LocationPing> { $0.id == id }
-        let photos = try ModelContext(container).fetch(
-            FetchDescriptor<LocationPing>(predicate: photoPredicate)
-        )
-        #expect(photos.count == 1)
-    }
-
-    /// Byte-identical duplicate copies (transient CloudKit convergence) are
-    /// consistent evidence: the discard proceeds and EVERY copy of a released
-    /// ping returns to the clusterer, so no processed orphan survives for the
-    /// deduplicator's later survivor pick.
-    @Test("agreeing duplicate copies of a released ping are all released")
-    func agreeingDuplicateCopiesAreAllReleased() async throws {
-        let container = try TestSupport.makeInMemoryContainer()
-        let ctx = ModelContext(container)
-
-        let photoPing = makePing(in: ctx, source: .photoImport, at: 20)
-        let live = makePing(in: ctx, source: .liveSLC, at: 20.1)
-        let duplicateCopy = makePing(in: ctx, source: .liveSLC, at: 20.1)
-        duplicateCopy.id = live.id
-        let importStay = makeStay(
-            in: ctx, source: .photoImport, startDay: 20, endDay: 20.1,
-            pingIDs: [photoPing.id, live.id]
-        )
-        let importStayID = importStay.id
-        let liveID = live.id
-        try ctx.save()
-
-        let service = PhotoImportService(modelContainer: container)
-        try await service.performDiscardTeardownForTesting()
-
-        let predicate = #Predicate<LocationPing> { $0.id == liveID }
-        let copies = try ModelContext(container).fetch(
-            FetchDescriptor<LocationPing>(predicate: predicate)
-        )
-        #expect(copies.count == 2)
-        #expect(copies.allSatisfy { !$0.isProcessed })
-        #expect(try refetchStay(importStayID, container) == nil)
-    }
-
     /// The original, unchanged behaviour: a live+photo stay reverts.
     @Test("a merged stay with only live pings left reverts to .liveSLC")
     func liveOnlyRemainderReverts() async throws {
@@ -1482,9 +1211,4 @@ struct DiscardTeardownRepairTests {
         #expect(rebuilt.pingCount == 0)
         #expect(rebuilt.source == .liveSLC)
     }
-}
-
-private actor DiscardWidgetReloadCounter {
-    private(set) var count = 0
-    func record() { count += 1 }
 }

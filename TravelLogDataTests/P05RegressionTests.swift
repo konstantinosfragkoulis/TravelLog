@@ -10,7 +10,6 @@
 //
 
 import Foundation
-import SwiftData
 import Testing
 @testable import TravelLog
 
@@ -116,24 +115,11 @@ struct P05RegressionTests {
         #expect(healed.locality == "Fictional Town")
     }
 
-    @Test("a geocode answer heals its own physical row, never a same-id twin or replacement")
+    @Test("a geocode answer never heals a row that replaced its witnessed row under the same id")
     func geocodeHealFollowsThePhysicalRow() async throws {
         let container = try TestSupport.makeInMemoryContainer()
         let stayID = UUID()
         let (importer, witness) = try await importHealCandidate(stayID: stayID, into: container)
-
-        // A filled twin with the same id and centroid arrives first.
-        let lane = ModelContext(container)
-        let twin = Self.stayRow(id: stayID, in: lane)
-        twin.administrativeArea = "Twin Region"
-        try lane.save()
-        let twinRow = twin.persistentModelID
-        #expect(await importer.applyGeocodeHealForTesting(witness, result: Self.healResult) == 1)
-        let rows = try ModelContext(container).fetch(FetchDescriptor<Stay>())
-        #expect(rows.count == 2)
-        #expect(rows.first { $0.persistentModelID == witness.persistentID }?
-            .administrativeArea == "Fictional Region")
-        #expect(rows.first { $0.persistentModelID == twinRow }?.administrativeArea == "Twin Region")
 
         // The witnessed row is replaced by a new one with the same id and centroid.
         let replacing = ModelContext(container)
@@ -289,8 +275,9 @@ struct P05RegressionTests {
         let model = SettingsModel()
         let olderDocument = try BackupFixture.document(
             ["trips": [Self.tripEntry(stays: [Self.stayEntry(hour: 0)])]])
+        let newerID = UUID()
         let newerDocument = try BackupFixture.document(
-            ["trips": [Self.tripEntry(stays: [Self.stayEntry(hour: 10)])]])
+            ["trips": [Self.tripEntry(id: newerID, stays: [Self.stayEntry(hour: 10)])]])
         let lockedCopy = FileManager.default.temporaryDirectory
             .appendingPathComponent("P05RegressionTests-\(UUID().uuidString).locked")
         try Data("sealed".utf8).write(to: lockedCopy)
@@ -313,13 +300,12 @@ struct P05RegressionTests {
 
         // The user opens the newer file; it is read and previewed first.
         await model.prepareTripImport(importer: importer) { newerDocument }
-        let newerFingerprint = ImportFence.fingerprint(of: newerDocument)
-        #expect(model.pendingTripImport?.fingerprint == newerFingerprint)
+        #expect(model.pendingTripImport?.payload.trips.map(\.id) == [newerID])
         #expect(model.showTripImportConfirmation)
 
         held.release.signal()
         await olderTask.value
-        #expect(model.pendingTripImport?.fingerprint == newerFingerprint)
+        #expect(model.pendingTripImport?.payload.trips.map(\.id) == [newerID])
         #expect(model.showTripImportConfirmation)
         #expect(model.tripImportErrorMessage == nil)
         #expect(!model.showBackupPasswordPrompt)

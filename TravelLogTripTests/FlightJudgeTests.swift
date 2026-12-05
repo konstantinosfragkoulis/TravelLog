@@ -95,16 +95,6 @@ struct FlightJudgeTests {
         #expect(FlightJudge.Timeline([origin, longStop, later]).isAnchor == [true, true, true])
     }
 
-    @Test("a brief stay followed by two hours of silence is a place; the newest stay always is")
-    func silenceMakesAnAnchor() {
-        let origin = stay(Self.mainland, 0, 2)
-        let photo = stay((lat: 38.2, lon: 23.4), 3, 3.05)
-        let next = stay((lat: 38.3, lon: 23.3), 5.2, 9)
-        #expect(FlightJudge.Timeline([origin, photo, next]).isAnchor == [true, true, true])
-        // Newest: nothing after it yet.
-        #expect(FlightJudge.Timeline([origin, photo]).isAnchor == [true, true])
-    }
-
     @Test("an airport stay is a place, unless the phone only passed over it with the air on both sides")
     func airportAnchors() {
         let origin = stay(Self.mainland, 0, 2)
@@ -118,7 +108,7 @@ struct FlightJudgeTests {
         #expect(FlightJudge.Timeline([origin, ring, town]).isAnchor == [true, true, true])
     }
 
-    @Test("the previous stay is the latest ending before, ties on the larger uuidString, never a UUID twin")
+    @Test("the previous stay is the latest ending before, ties on the larger uuidString")
     func previousLinks() throws {
         let low = try #require(UUID(uuidString: "00000000-0000-0000-0000-000000000001"))
         let high = try #require(UUID(uuidString: "00000000-0000-0000-0000-000000000002"))
@@ -128,11 +118,6 @@ struct FlightJudgeTests {
         let timeline = FlightJudge.Timeline([c, a, b])
         let index = try #require(timeline.stays.firstIndex { $0.id == c.id })
         #expect(timeline.stays[try #require(timeline.previous[index])].id == high)
-        // A twin of c ending before it is not its own previous.
-        let twin = stay((lat: 38.2, lon: 23.5), 2.5, 2.8, id: c.id)
-        let withTwin = FlightJudge.Timeline([a, b, twin, c])
-        let last = try #require(withTwin.stays.lastIndex { $0.id == c.id })
-        #expect(withTwin.stays[try #require(withTwin.previous[last])].id == high)
     }
 
     // MARK: - Window

@@ -4,7 +4,6 @@
 //
 
 import Foundation
-import SwiftData
 import os.log
 
 /// Collapses duplicate `HomeAreaOverride` rows from CloudKit sync — the same
@@ -83,18 +82,7 @@ nonisolated enum HomeAreaOverrideDeduplicator {
                 if a.createdAt != b.createdAt { return a.createdAt < b.createdAt }
                 return a.id.uuidString < b.id.uuidString
             }
-            let survivor = sorted[0]
             for loser in sorted.dropFirst() {
-                // No uniquely-determined survivor → skip the row (the
-                // PlacesDeduplicator shared-id rule). Two devices importing
-                // the same v6 backup mint rows with IDENTICAL (id,
-                // createdAt); the sort order is then the store's fetch
-                // order, which differs per device — each device deleting
-                // "the other" row would destroy the correction on BOTH after
-                // sync. Identical twins are
-                // harmless to keep: same geometry, same membership.
-                guard loser.createdAt != survivor.createdAt
-                        || loser.id != survivor.id else { continue }
                 context.delete(loser)
                 deleted += 1
             }

@@ -10,7 +10,6 @@
 //
 
 import Foundation
-import SwiftData
 import Testing
 @testable import TravelLog
 
@@ -24,9 +23,9 @@ struct CoverageReconciliationTests {
         Date(timeIntervalSinceReferenceDate: -29_030_400 + offset * Self.day)
     }
 
-    private let gym = (lat: 37.9192, lon: 23.7610)
-    /// ~1.2 km from the gym: inside a 2 km ring.
-    private let nearGym = (lat: 37.9299, lon: 23.7611)
+    private let gym = (lat: 44.30, lon: 12.90)
+    /// ~1.1 km from the gym: inside a 2 km ring.
+    private let nearGym = (lat: 44.31, lon: 12.90)
 
     private func makeDefaults() throws -> (UserDefaults, String) {
         let suite = "CoverageReconciliationTests-\(UUID().uuidString)"
@@ -207,7 +206,7 @@ struct CoverageReconciliationTests {
         defer { defaults.removePersistentDomain(forName: suite) }
         let container = try TestSupport.makeInMemoryContainer()
         let ctx = ModelContext(container)
-        let homeRow = Home(label: "Home", latitude: 37.9192, longitude: 23.7610, radiusKm: 3)
+        let homeRow = Home(label: "Home", latitude: 44.30, longitude: 12.90, radiusKm: 3)
         ctx.insert(homeRow)
         let place = RoutinePlace(label: "Gym", latitude: gym.lat, longitude: gym.lon,
                                  radiusMeters: 500)
@@ -215,8 +214,8 @@ struct CoverageReconciliationTests {
         try ctx.save()
         func homePayload(radiusKm: Double) -> HomeSavePayload {
             HomeSavePayload(
-                target: .edit(homeRow.id), label: "Home", latitude: 37.9192,
-                longitude: 23.7610, radiusKm: radiusKm, locality: nil,
+                target: .edit(homeRow.id), label: "Home", latitude: 44.30,
+                longitude: 12.90, radiusKm: radiusKm, locality: nil,
                 administrativeArea: nil, country: nil, isoCountryCode: nil,
                 endingExistingHomes: false, shownActiveHomeIDs: [], now: .now)
         }
@@ -253,7 +252,7 @@ struct CoverageReconciliationTests {
         defer { defaults.removePersistentDomain(forName: suite) }
         let container = try TestSupport.makeInMemoryContainer()
         let ctx = ModelContext(container)
-        let homeRow = Home(label: "Home", latitude: 37.9192, longitude: 23.7610, radiusKm: 3)
+        let homeRow = Home(label: "Home", latitude: 44.30, longitude: 12.90, radiusKm: 3)
         ctx.insert(homeRow)
         let place = RoutinePlace(label: "Gym", latitude: gym.lat, longitude: gym.lon,
                                  radiusMeters: 500)
@@ -261,8 +260,8 @@ struct CoverageReconciliationTests {
         try ctx.save()
         func homePayload(radiusKm: Double) -> HomeSavePayload {
             HomeSavePayload(
-                target: .edit(homeRow.id), label: "Home", latitude: 37.9192,
-                longitude: 23.7610, radiusKm: radiusKm, locality: nil,
+                target: .edit(homeRow.id), label: "Home", latitude: 44.30,
+                longitude: 12.90, radiusKm: radiusKm, locality: nil,
                 administrativeArea: nil, country: nil, isoCountryCode: nil,
                 endingExistingHomes: false, shownActiveHomeIDs: [], now: .now)
         }

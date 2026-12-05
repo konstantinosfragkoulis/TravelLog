@@ -81,14 +81,35 @@ enum TripSearch {
     /// corpus, so `Ελλάδα`, `Ellada` and `Tromso` find their stored names
     /// without replacing the native-script form. ASCII input bypasses the memo.
     nonisolated static func normalizedSearchForms(_ value: String) -> [String] {
+        normalizedSearchForms(value, shipped: nil)
+    }
+
+    /// `normalizedSearchForms`, reading a memo miss from `shipped` (a
+    /// persistent memo of the app's own vocabulary, never the user's text)
+    /// when given: its forms are `TripSearchText.forms` of the same bytes.
+    nonisolated static func normalizedSearchForms(_ value: String, shipped: ShippedNameTransformCache?) -> [String] {
         if value.utf8.allSatisfy({ $0 < 0x80 }) { return TripSearchText.forms(value) }
         if let forms = normalizedFormsCache.withLock({ $0[value] }) { return forms }
-        let forms = TripSearchText.forms(value)
+        let forms = shipped.map { shippedForms(value, $0) } ?? TripSearchText.forms(value)
         normalizedFormsCache.withLock { cache in
             if cache.count >= 4096 { cache.removeAll(keepingCapacity: true) }
             cache[value] = forms
         }
         return forms
+    }
+
+    /// `TripSearchText.forms(value)` through `cache`, stored as one string
+    /// with the forms NUL-separated (a form holding NUL is never stored).
+    private nonisolated static func shippedForms(_ value: String, _ cache: ShippedNameTransformCache) -> [String] {
+        var computed: [String]?
+        let stored = cache.value(value) { text in
+            let answer = TripSearchText.formsTransform(text)
+            computed = answer.forms
+            return (answer.forms.joined(separator: "\u{0}"),
+                    answer.complete && !answer.forms.contains { $0.contains("\u{0}") })
+        }
+        if let computed { return computed }
+        return stored.isEmpty ? [] : stored.split(separator: "\u{0}", omittingEmptySubsequences: false).map(String.init)
     }
 
     /// Raw display strings plus their normalized native and Latin forms for

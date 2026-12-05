@@ -9,7 +9,6 @@
 
 import Testing
 import Foundation
-import SwiftData
 @testable import TravelLog
 
 /// Deterministic RNG so a failing geometry is reproducible from its seed.
@@ -249,28 +248,6 @@ struct CollectionsProximityOracleTests {
         row.category = .destination
         row.administrativeArea = "Region"
         return row
-    }
-
-    @Test("Physical recipient UUID twins retain their own nearby island")
-    func recipientTwinsAdoptIndependently() throws {
-        let container = try TestSupport.makeInMemoryContainer()
-        let context = ModelContext(container)
-        let a = stay(latitude: 0, longitude: 0, ordinal: 0)
-        let b = stay(latitude: 30, longitude: 30, ordinal: 1)
-        b.id = a.id
-        let donorA = stay(latitude: 0, longitude: 0.01, ordinal: 2)
-        donorA.islandName = "Alpha"
-        let donorB = stay(latitude: 30, longitude: 30.01, ordinal: 3)
-        donorB.islandName = "Beta"
-        let rows = [a, b, donorA, donorB]
-        for row in rows { context.insert(row) }
-        try context.save()
-        for order in [rows, Array(rows.reversed())] {
-            let adopted = CollectionsAggregator.adoptedIslandNames(destinations: order)
-            #expect(adopted[a.persistentModelID] == "Alpha")
-            #expect(adopted[b.persistentModelID] == "Beta")
-            #expect(adopted.count == 2)
-        }
     }
 
     @Test("sphere buckets preserve adoption and exact components across the dateline and poles")

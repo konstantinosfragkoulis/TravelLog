@@ -6,7 +6,6 @@
 //
 
 import Foundation
-import SwiftData
 import CoreLocation
 
 /// A cluster of consecutive `LocationPing` records in approximately the same place.
@@ -14,25 +13,24 @@ import CoreLocation
 /// Stays are deterministically computed from pings - no AI involved.
 /// Classification (home/routine/destination/transit) is applied separately
 /// by the trip classification pipeline.
-@Model
-final class Stay {
+final class Stay: PersistentModel {
 
-    var id: UUID = UUID()
+    @Field var id: UUID = UUID()
 
-    var startTime: Date = Date.now
-    var endTime: Date = Date.now
-    var durationMinutes: Int = 0
+    @Field var startTime: Date = Date.now
+    @Field var endTime: Date = Date.now
+    @Field var durationMinutes: Int = 0
 
     /// Centroid of all pings in this stay.
-    var centroidLatitude: Double = 0
-    var centroidLongitude: Double = 0
+    @Field var centroidLatitude: Double = 0
+    @Field var centroidLongitude: Double = 0
 
     // MARK: - Location Identity (from the dominant ping's geocoding)
 
-    var locality: String?
-    var administrativeArea: String?
-    var country: String?
-    var isoCountryCode: String?
+    @Field var locality: String? = nil
+    @Field var administrativeArea: String? = nil
+    @Field var country: String? = nil
+    @Field var isoCountryCode: String? = nil
 
     // MARK: - V10 Offline-Geocoder Fields
     //
@@ -46,20 +44,20 @@ final class Stay {
     /// `Geocoder.sqlite`. nil for stays whose centroid doesn't fall in
     /// a tracked neighbourhood; the UI's `subLocality ?? locality`
     /// fallback handles that case. Added in V10.
-    var subLocality: String?
+    @Field var subLocality: String? = nil
 
     /// Metropolitan-area name. "Athens", "Tokyo", "Los Angeles".
     /// Populated by `GeocodeResolver` via GHS-FUA polygon hit with
     /// gravity-on-FUA-centres fallback (so a coordinate just outside the
     /// Athens FUA polygon can still get "Athens" as its metro). Used by
     /// the Stage 5 trip-title generator. Added in V10.
-    var metroName: String?
+    @Field var metroName: String? = nil
 
     /// Island name when the stay's centroid falls inside a named OSM
     /// `place=island` polygon. "Cephalonia", "Mykonos", "Paxos",
     /// "Kauai". Title-generation hint for island visits where
     /// `metroName` is nil. Added in V10.
-    var islandName: String?
+    @Field var islandName: String? = nil
 
     /// The one name every place-level consumer groups this stay under:
     /// metro, else island, else locality. Titles, the summary, Places,
@@ -78,29 +76,29 @@ final class Stay {
     /// Contains temperature range, precipitation, wind, humidity, dominant
     /// condition. Decoded at render time by the trip timeline popover.
     /// nil = not yet enriched. Added in V11.
-    var weatherData: Data?
+    @Field var weatherData: Data? = nil
 
     /// Average temperature during this stay, in Celsius. Top-level for
     /// queryable aggregation (Wrapped Card 5 "hottest/coldest stay"
     /// without decoding every blob). Added in V11.
-    var avgTemperatureC: Double?
+    @Field var avgTemperatureC: Double? = nil
 
     /// Dominant weather condition as raw String. Backs
     /// `StayWeather.Condition` enum ("clear", "rain", "unavailable", etc.).
     /// Top-level for queryable aggregation. nil = not yet enriched;
     /// "unavailable" = permanently unobtainable (pre-Aug-2021 or gap).
     /// Added in V11.
-    var weatherConditionRaw: String?
+    @Field var weatherConditionRaw: String? = nil
 
     /// Total precipitation during this stay, in millimeters. Top-level for
     /// queryable aggregation (Wrapped "rainiest trip"). Added in V11.
-    var precipitationMm: Double?
+    @Field var precipitationMm: Double? = nil
 
     /// UTC start-of-day of this stay's `startTime`. Denormalized for
     /// efficient weather cache predicates: `(h3IndexRes6, dayKey)` narrows
     /// the fetch, and the UTC day span completes the weather validity key.
     /// Added in V11.
-    var dayKey: Date?
+    @Field var dayKey: Date? = nil
 
     // MARK: - V11 Transit Inference
 
@@ -109,15 +107,15 @@ final class Stay {
     /// `.flight` (geometry) or `.unknown`; legacy ground modes ("automotive",
     /// "walking", …) on older or imported stays are still honoured (see
     /// `TransitMode`). Added in V11.
-    var transitFromPreviousRaw: String?
+    @Field var transitFromPreviousRaw: String? = nil
 
     /// Great-circle distance from the previous stay's centroid to this
     /// stay's centroid, in kilometers. Added in V11.
-    var distanceFromPreviousKm: Double?
+    @Field var distanceFromPreviousKm: Double? = nil
 
     /// Steps walked during this stay's duration. Legacy: nil for new stays;
     /// existing and JSON-imported values are still read. Added in V11.
-    var stepsWalked: Int?
+    @Field var stepsWalked: Int? = nil
 
     // MARK: - V9 Airport Detection
 
@@ -128,24 +126,24 @@ final class Stay {
     /// Used as a strong signal by `TripClassifier` (the duration rules force
     /// transit for sub-24h airport stays) and by the Stage 5
     /// title generator (filters airport-area noise). Added in V9.
-    var isAirport: Bool = false
+    @Field var isAirport: Bool = false
 
     /// The most common H3 res-6 index among pings in this stay.
-    var h3IndexRes6: String = ""
+    @Field var h3IndexRes6: String = ""
 
     /// Number of SLC pings that fell into this stay.
-    var pingCount: Int = 0
+    @Field var pingCount: Int = 0
 
     /// Distance from the user's active home at the time of this stay, in kilometers.
-    var distanceFromHomeKm: Double = 0
+    @Field var distanceFromHomeKm: Double = 0
 
     // MARK: - Classification
 
     /// The category assigned by classification (`TripClassifier`) or the user.
-    var categoryRaw: String = ""
+    @Field var categoryRaw: String = ""
 
     /// Whether the user manually overrode the automatic classification.
-    var userOverridden: Bool = false
+    @Field var userOverridden: Bool = false
 
     /// The temporary home that made this stay `.home`, when no real Home
     /// claimed it then. Written with the category by its two home writers and
@@ -153,32 +151,43 @@ final class Stay {
     /// two commit and roll back together. A temporary-home reconciliation frees
     /// a home stay only on this evidence; nil (every real-Home stay, and rows
     /// stamped before V20) never authorizes it. Added in V20.
-    var temporaryHomeID: UUID?
+    @Field var temporaryHomeID: UUID? = nil
 
     /// The `TemporaryHome.coverageRevision` of the declaration copy that
     /// stamped `temporaryHomeID`. One half of a pair: set and cleared with it
     /// (`setTemporaryHomeProvenance(_:revision:)`, `category`'s setter), never
     /// alone. Nil with an id is a stamp written before V21. Added in V21.
-    var temporaryHomeRevision: Int?
+    @Field var temporaryHomeRevision: Int? = nil
 
     /// Whether the AI/heuristic determined this stay is part of the same trip
     /// as the previous non-home/non-routine stay. Set during classification (Stage 2)
     /// and used during trip assembly (Stage 3) to decide trip boundaries.
-    var continuesPreviousTrip: Bool = false
+    @Field var continuesPreviousTrip: Bool = false
 
     // MARK: - Trip Association
 
-    @Relationship
-    var trip: Trip?
+    /// The trip this row belongs to (column `trip_id`).
+    @Field var _tripRef: UUID? = nil
+    var trip: Trip? {
+        get {
+            persistentBackingData.registrar.access(self, keyPath: \Stay.trip)
+            return StoreRelations.parent(of: self, id: _tripRef, as: Trip.self)
+        }
+        set {
+            StoreRelations.setParent(
+                self, to: newValue, reference: \Stay._tripRef, relation: \Stay.trip,
+                inverse: \Trip.stays, relationName: "Trip.stays")
+        }
+    }
 
     /// Position within the trip's stay sequence (0-indexed).
-    var orderInTrip: Int?
+    @Field var orderInTrip: Int? = nil
 
     // MARK: - Raw Data Link
 
     /// References to the `LocationPing.id` values that form this stay.
     /// Stored as comma-separated UUID strings for CloudKit compatibility.
-    var pingIDsString: String = ""
+    @Field var pingIDsString: String = ""
 
     // MARK: - Provenance
 
@@ -188,7 +197,7 @@ final class Stay {
     /// provenance contribute to the Stay (most commonly when an imported ping
     /// is folded into a previously-live Stay). Use the `source` computed
     /// property for type-safe access. Added in V8.
-    var sourceRaw: String = DataSource.liveSLC.rawValue
+    @Field var sourceRaw: String = DataSource.liveSLC.rawValue
 
     /// IANA zone (or a fixed "GMT±hhmm" offset) of the place this stay
     /// happened in, stamped once at creation: the device's zone for live
@@ -197,12 +206,12 @@ final class Stay {
     /// day count is taken where its boundary stays happened, not in the
     /// viewing device's zone. Nil on rows written before V18; consumers fall
     /// back to the device zone, the pre-V18 behaviour. Added in V18.
-    var timeZoneIdentifier: String?
+    @Field var timeZoneIdentifier: String? = nil
 
     var pingIDs: [UUID] {
         get {
             guard !pingIDsString.isEmpty else { return [] }
-            return pingIDsString.split(separator: ",").compactMap { UUID(uuidString: String($0)) }
+            return Self.uuidList(pingIDsString)
         }
         set {
             pingIDsString = newValue.map(\.uuidString).joined(separator: ",")
@@ -347,6 +356,52 @@ final class Stay {
         self.sourceRaw = source.rawValue
         self.timeZoneIdentifier = timeZoneIdentifier
     }
+
+    // MARK: - Store
+
+    private(set) var persistentBackingData = ModelBacking()
+
+    init(backing: ModelBacking) { persistentBackingData = backing }
+
+    static let table = ModelTable<Stay>(
+        entity: "Stay", table: "stay",
+        columns: [
+            .field("id", \.id, get: { $0._id.stored }, set: { $0._id.stored = $1 }),
+            .field("start_time", \.startTime, get: { $0._startTime.stored }, set: { $0._startTime.stored = $1 }),
+            .field("end_time", \.endTime, get: { $0._endTime.stored }, set: { $0._endTime.stored = $1 }),
+            .field("duration_minutes", \.durationMinutes, get: { $0._durationMinutes.stored }, set: { $0._durationMinutes.stored = $1 }),
+            .field("centroid_latitude", \.centroidLatitude, get: { $0._centroidLatitude.stored }, set: { $0._centroidLatitude.stored = $1 }),
+            .field("centroid_longitude", \.centroidLongitude, get: { $0._centroidLongitude.stored }, set: { $0._centroidLongitude.stored = $1 }),
+            .field("locality", \.locality, get: { $0._locality.stored }, set: { $0._locality.stored = $1 }),
+            .field("administrative_area", \.administrativeArea, get: { $0._administrativeArea.stored }, set: { $0._administrativeArea.stored = $1 }),
+            .field("country", \.country, get: { $0._country.stored }, set: { $0._country.stored = $1 }),
+            .field("iso_country_code", \.isoCountryCode, get: { $0._isoCountryCode.stored }, set: { $0._isoCountryCode.stored = $1 }),
+            .field("sub_locality", \.subLocality, get: { $0._subLocality.stored }, set: { $0._subLocality.stored = $1 }),
+            .field("metro_name", \.metroName, get: { $0._metroName.stored }, set: { $0._metroName.stored = $1 }),
+            .field("island_name", \.islandName, get: { $0._islandName.stored }, set: { $0._islandName.stored = $1 }),
+            .field("weather_data", \.weatherData, get: { $0._weatherData.stored }, set: { $0._weatherData.stored = $1 }),
+            .field("avg_temperature_c", \.avgTemperatureC, get: { $0._avgTemperatureC.stored }, set: { $0._avgTemperatureC.stored = $1 }),
+            .field("weather_condition_raw", \.weatherConditionRaw, get: { $0._weatherConditionRaw.stored }, set: { $0._weatherConditionRaw.stored = $1 }),
+            .field("precipitation_mm", \.precipitationMm, get: { $0._precipitationMm.stored }, set: { $0._precipitationMm.stored = $1 }),
+            .field("day_key", \.dayKey, get: { $0._dayKey.stored }, set: { $0._dayKey.stored = $1 }),
+            .field("transit_from_previous_raw", \.transitFromPreviousRaw, get: { $0._transitFromPreviousRaw.stored }, set: { $0._transitFromPreviousRaw.stored = $1 }),
+            .field("distance_from_previous_km", \.distanceFromPreviousKm, get: { $0._distanceFromPreviousKm.stored }, set: { $0._distanceFromPreviousKm.stored = $1 }),
+            .field("steps_walked", \.stepsWalked, get: { $0._stepsWalked.stored }, set: { $0._stepsWalked.stored = $1 }),
+            .field("is_airport", \.isAirport, get: { $0._isAirport.stored }, set: { $0._isAirport.stored = $1 }),
+            .field("h3_index_res6", \.h3IndexRes6, get: { $0._h3IndexRes6.stored }, set: { $0._h3IndexRes6.stored = $1 }),
+            .field("ping_count", \.pingCount, get: { $0._pingCount.stored }, set: { $0._pingCount.stored = $1 }),
+            .field("distance_from_home_km", \.distanceFromHomeKm, get: { $0._distanceFromHomeKm.stored }, set: { $0._distanceFromHomeKm.stored = $1 }),
+            .field("category_raw", \.categoryRaw, get: { $0._categoryRaw.stored }, set: { $0._categoryRaw.stored = $1 }),
+            .field("user_overridden", \.userOverridden, get: { $0._userOverridden.stored }, set: { $0._userOverridden.stored = $1 }),
+            .field("temporary_home_id", \.temporaryHomeID, get: { $0._temporaryHomeID.stored }, set: { $0._temporaryHomeID.stored = $1 }),
+            .field("temporary_home_revision", \.temporaryHomeRevision, get: { $0._temporaryHomeRevision.stored }, set: { $0._temporaryHomeRevision.stored = $1 }),
+            .field("continues_previous_trip", \.continuesPreviousTrip, get: { $0._continuesPreviousTrip.stored }, set: { $0._continuesPreviousTrip.stored = $1 }),
+            .toOne("trip_id", \.trip, storage: \._tripRef, get: { $0.__tripRef.stored }, set: { $0.__tripRef.stored = $1 }),
+            .field("order_in_trip", \.orderInTrip, get: { $0._orderInTrip.stored }, set: { $0._orderInTrip.stored = $1 }),
+            .field("ping_ids_string", \.pingIDsString, get: { $0._pingIDsString.stored }, set: { $0._pingIDsString.stored = $1 }),
+            .field("source_raw", \.sourceRaw, get: { $0._sourceRaw.stored }, set: { $0._sourceRaw.stored = $1 }),
+            .field("time_zone_identifier", \.timeZoneIdentifier, get: { $0._timeZoneIdentifier.stored }, set: { $0._timeZoneIdentifier.stored = $1 }),
+        ])
 }
 
 // MARK: - City Deduplication
@@ -702,32 +757,6 @@ extension Stay {
         )
     }
 
-    /// Tracked visited-country codes for the Travel Counter widget, paged and
-    /// `isoCountryCode` only for the same memory budget, with the completed
-    /// trips' summaries. Throws on any failed read instead of returning a
-    /// partial set that would read as the remembered countries alone.
-    nonisolated static func widgetVisitedCountryCodes(
-        in container: ModelContainer, pageSize: Int = 2_000
-    ) throws -> Set<String> {
-        var countryCodes = Set<String>()
-        try forEachPage(
-            matching: visitedCategoriesPredicate(),
-            propertiesToFetch: [\.isoCountryCode],
-            in: container,
-            pageSize: pageSize,
-            beforePage: { try WidgetStoreRead.check(.visitedPage) }
-        ) { page in
-            for stay in page {
-                if let code = stay.isoCountryCode { countryCodes.insert(code) }
-            }
-        }
-        let context = ModelContext(container)
-        context.autosaveEnabled = false
-        try WidgetStoreRead.check(.completedTripCountries)
-        countryCodes.formUnion(try widgetCompletedTrips(in: context).countryCodes)
-        return countryCodes
-    }
-
     /// The completed trips' distinct ids and the countries their synced
     /// summaries record, as Passport and Siri union them
     /// (`StatsAggregator.uniqueCountries`): a completed trip whose stays have
@@ -747,5 +776,70 @@ extension Stay {
             }
         }
         return (ids, countryCodes)
+    }
+}
+
+// MARK: - Id list parsing
+
+nonisolated extension Stay {
+    /// The ids `text.split(separator: ",").compactMap { UUID(uuidString: String($0)) }`
+    /// reads (the `pingIDs` getter's parse, 1.4 us per id), without a `String`
+    /// per piece: an ASCII string's canonical 36-byte pieces are decoded here,
+    /// every other piece goes to `UUID(uuidString:)`. A string with any
+    /// non-ASCII byte is read the old way whole: a comma there can be part of
+    /// a larger character, which `split` does not cut at.
+    nonisolated static func uuidList(_ text: String) -> [UUID] {
+        var text = text
+        let fast = text.withUTF8 { bytes -> [UUID]? in
+            guard bytes.allSatisfy({ $0 < 0x80 }) else { return nil }
+            var ids: [UUID] = []
+            ids.reserveCapacity(bytes.count / 37 + 1)
+            var start = 0
+            while start < bytes.count {
+                var end = start
+                while end < bytes.count, bytes[end] != UInt8(ascii: ",") { end += 1 }
+                if end > start {
+                    if let id = canonicalUUID(bytes, from: start, to: end)
+                        ?? UUID(uuidString: String(decoding: UnsafeBufferPointer(rebasing: bytes[start..<end]), as: UTF8.self)) {
+                        ids.append(id)
+                    }
+                }
+                start = end + 1
+            }
+            return ids
+        }
+        return fast ?? text.split(separator: ",").compactMap { UUID(uuidString: String($0)) }
+    }
+
+    /// `8-4-4-4-12` hex digits in `bytes[from..<to]`, nil for any other piece.
+    private static func canonicalUUID(_ bytes: UnsafeBufferPointer<UInt8>, from: Int, to: Int) -> UUID? {
+        guard to - from == 36 else { return nil }
+        var raw: uuid_t = (0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0)
+        let complete = withUnsafeMutableBytes(of: &raw) { out -> Bool in
+            var index = from, written = 0
+            while index < to {
+                let offset = index - from
+                if offset == 8 || offset == 13 || offset == 18 || offset == 23 {
+                    guard bytes[index] == UInt8(ascii: "-") else { return false }
+                    index += 1
+                    continue
+                }
+                guard let high = hexValue(bytes[index]), let low = hexValue(bytes[index + 1]) else { return false }
+                out[written] = high << 4 | low
+                written += 1
+                index += 2
+            }
+            return written == 16
+        }
+        return complete ? UUID(uuid: raw) : nil
+    }
+
+    private static func hexValue(_ byte: UInt8) -> UInt8? {
+        switch byte {
+        case UInt8(ascii: "0")...UInt8(ascii: "9"): byte - UInt8(ascii: "0")
+        case UInt8(ascii: "A")...UInt8(ascii: "F"): byte - UInt8(ascii: "A") + 10
+        case UInt8(ascii: "a")...UInt8(ascii: "f"): byte - UInt8(ascii: "a") + 10
+        default: nil
+        }
     }
 }

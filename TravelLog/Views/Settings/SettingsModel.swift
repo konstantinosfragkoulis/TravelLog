@@ -54,10 +54,7 @@ final class SettingsModel {
     // JSON trip-data import flow (Import Trip Data).
     var isImportingTrips = false
     var showTripImportPicker = false
-    var pendingTripImport: (
-        payload: ImportPayload, preview: ImportPreview,
-        fingerprint: String, crossDeviceRepeat: Bool
-    )?
+    var pendingTripImport: (payload: ImportPayload, preview: ImportPreview)?
     var showTripImportConfirmation = false
     var tripImportResultMessage: String?
     var tripImportErrorMessage: String?

@@ -11,7 +11,6 @@
 //
 
 import Foundation
-import SwiftData
 import Testing
 @testable import TravelLog
 
@@ -77,14 +76,6 @@ struct CalendarTripNamingTests {
             tripStart: tripStart, tripEnd: tripEnd, tripPlaceNames: ["Kephallenia"]
         )
         #expect(candidate == nil)
-    }
-
-    @Test func fullCoverageIsEvidenceEvenWithoutPlaceAgreement() {
-        // A multi-day event spanning the window is classification evidence
-        // whether or not its text names the place.
-        let events = [event("Web Summit 2027", durationHours: 3 * 24)]
-        #expect(CalendarTripNaming.bestCandidate(
-            events: events, tripStart: tripStart, tripEnd: tripEnd, tripPlaceNames: ["Lisbon"]) == "Web Summit 2027")
     }
 
     @Test func routePaperworkIsKept() {

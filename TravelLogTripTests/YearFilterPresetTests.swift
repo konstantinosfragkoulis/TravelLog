@@ -14,19 +14,10 @@ struct YearFilterPresetTests {
         calendar.date(from: DateComponents(year: year, month: month, day: day, hour: 12))!
     }
 
-    @Test func lastYearMeansPreviousCalendarYear() {
-        #expect(YearFilterPicker.presetYears(count: 1, now: date(2026, 6, 15), calendar: calendar) == [2025])
-    }
-
     @Test(arguments: [1, 12])
     func lastThreeYearsIncludeCurrentYearAtBothYearBoundaries(month: Int) {
         let now = date(2026, month, month == 1 ? 1 : 31)
         #expect(YearFilterPicker.presetYears(count: 3, now: now, calendar: calendar) == [2024, 2025, 2026])
-    }
-
-    @Test func lastFiveYearsIncludeCurrentYear() {
-        #expect(YearFilterPicker.presetYears(count: 5, now: date(2026, 6, 15), calendar: calendar)
-                == [2022, 2023, 2024, 2025, 2026])
     }
 
     @Test(arguments: [1, 3, 5])

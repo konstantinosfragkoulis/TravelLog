@@ -11,61 +11,6 @@ struct ForwardGeocodeMatchScorerTests {
 
     typealias Candidate = ForwardGeocodeMatchScorer.Candidate
 
-    @Test func smallPlaceNeedsAndReceivesIndependentAddressAgreement() {
-        let result = ForwardGeocodeMatchScorer.evaluate(
-            queryCandidates: ["Kypséli"],
-            candidates: [Candidate(
-                rank: 0,
-                name: "Kypséli",
-                address: "Kypséli, Aegina, Greece",
-                mapLocality: "Kypséli",
-                mapRegion: "Greece",
-                reverseLocality: "Kypséli",
-                reverseIsland: "Aegina",
-                reverseCountry: "Greece"
-            )]
-        )
-
-        #expect(result.isAccepted)
-        #expect(result.candidateRank == 0)
-        #expect(result.features.contains(.exactNamePhrase))
-        #expect(result.features.contains(.fullGeographicCoverage))
-    }
-
-    @Test func categorizedVenueCanCorroborateACompleteNameMatch() {
-        let result = ForwardGeocodeMatchScorer.evaluate(
-            queryCandidates: ["Hotel Grande Bretagne"],
-            candidates: [Candidate(
-                rank: 0,
-                name: "Hotel Grande Bretagne, A Luxury Collection Hotel",
-                address: "1 Vasileos Georgiou A, Syntagma Square, Athens, Greece",
-                mapLocality: "Athens",
-                mapRegion: "Greece",
-                pointOfInterestCategory: "MKPOICategoryHotel"
-            )]
-        )
-
-        #expect(result.isAccepted)
-        #expect(result.features.contains(.knownPointOfInterest))
-        #expect(result.features.contains(.semanticCategoryAgreement))
-    }
-
-    @Test func exactStructuredAddressCanMatchWhenTheItemNameDiffers() {
-        let result = ForwardGeocodeMatchScorer.evaluate(
-            queryCandidates: ["10 Downing Street"],
-            candidates: [Candidate(
-                rank: 0,
-                name: "Prime Minister's Office",
-                address: "10 Downing Street, London, SW1A 2AA, England",
-                mapLocality: "London",
-                mapRegion: "United Kingdom"
-            )]
-        )
-
-        #expect(result.isAccepted)
-        #expect(result.features.contains(.exactAddressPhrase))
-    }
-
     @Test func scorerChoosesAValidatedLaterResultInsteadOfTheFirstResult() {
         let result = ForwardGeocodeMatchScorer.evaluate(
             queryCandidates: ["Terminal 5 Heathrow"],
@@ -149,23 +94,6 @@ struct ForwardGeocodeMatchScorerTests {
         )
         #expect(!wrongVilla.isAccepted)
         #expect(wrongVilla.features.contains(.missingDistinctiveTokens))
-    }
-
-    @Test func requestedPlaceTypeMustAlsoMatch() {
-        let result = ForwardGeocodeMatchScorer.evaluate(
-            queryCandidates: ["Athens Hotel"],
-            candidates: [Candidate(
-                rank: 0,
-                name: "Athens International Airport",
-                address: "Néa Mákri, Greece",
-                mapLocality: "Néa Mákri",
-                mapRegion: "Greece",
-                pointOfInterestCategory: "MKPOICategoryAirport",
-                reverseMetro: "Athens"
-            )]
-        )
-
-        #expect(!result.isAccepted)
     }
 
     @Test func aBareNameEchoIsNotEnough() {

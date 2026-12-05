@@ -15,7 +15,6 @@
 
 import Foundation
 import Observation
-import SwiftData
 import os.log
 
 /// A page on the Trips tab's navigation stack.
@@ -80,12 +79,6 @@ final class TripsTabRouter {
     /// just landing on the Trips tab.
     var requestedTripID: UUID?
 
-    /// The physical row `requestedTripID` names, when the request came from
-    /// an entity built from one row (a search result): that row opens, or
-    /// nothing does. nil opens the UUID's representative
-    /// (`TripEntityFetcher.representative(of:)`). Set and cleared with it.
-    private(set) var requestedTripRow: PersistentIdentifier?
-
     /// Search text to pre-fill the Trips tab's search field with. Set by
     /// `ShowTripSearchResultsIntent` (the `.system.search` schema hook —
     /// "open the app showing results for this query"); same single-set /
@@ -124,11 +117,10 @@ final class TripsTabRouter {
     ///
     /// The id default-redacts for the same reason: it is a stable device-local
     /// identifier that correlates log lines to one specific trip.
-    func requestTrip(_ id: UUID, row: PersistentIdentifier? = nil) {
+    func requestTrip(_ id: UUID) {
         logger.debug("Request trip detail from App Intent: \(id.uuidString)")
         popToList()
         tripRequestCount &+= 1
-        requestedTripRow = row
         requestedTripID = id
     }
 
@@ -166,7 +158,6 @@ final class TripsTabRouter {
     /// the two signals can't clobber each other mid-consume.
     func clearTripRequest() {
         requestedTripID = nil
-        requestedTripRow = nil
     }
 
     /// Clears any pending search request; separate for the same

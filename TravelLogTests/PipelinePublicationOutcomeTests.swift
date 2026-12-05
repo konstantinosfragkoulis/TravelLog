@@ -1,14 +1,20 @@
 import Foundation
-import SwiftData
 import Testing
 import os
 @testable import TravelLog
 
-/// Uses the same generated ModelActor context as the pipeline workers. Only
+/// Uses the same ModelActor context setup as the pipeline workers. Only
 /// scalar observations cross the actor boundary; persistence is checked again
 /// from an independent context in the hosted test.
-@ModelActor
-private actor PipelineDirtySaveProbe {
+private actor PipelineDirtySaveProbe: ModelActor {
+    nonisolated let modelContainer: ModelContainer
+    let modelContext: ModelContext
+
+    init(modelContainer: ModelContainer) {
+        self.modelContainer = modelContainer
+        modelContext = ModelContext(modelContainer)
+    }
+
     /// This deliberately retains the pre-rollback references and never fetches
     /// in the owning context afterward. A fresh context verifies what a clean
     /// save actually committed, independently of cached-model rollback state.

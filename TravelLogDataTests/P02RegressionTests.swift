@@ -12,7 +12,6 @@
 
 import Foundation
 import os
-import SwiftData
 import Testing
 @testable import TravelLog
 
@@ -589,12 +588,6 @@ struct P02RegressionTests {
         pending.isComplete = true
         pending.countryCodes = "XB,XC"
         ctx.insert(pending)
-        let twin = Trip(startDate: date(10))
-        twin.id = pending.id
-        twin.endDate = date(12)
-        twin.isComplete = true
-        twin.countryCodes = "XB"
-        ctx.insert(twin)
         let ongoing = Trip(startDate: date(20))
         ongoing.countryCodes = "XD"
         ctx.insert(ongoing)
@@ -603,16 +596,15 @@ struct P02RegressionTests {
         let stats = try Stay.widgetTravelStats(in: container, pageSize: 1)
         #expect(stats.countryCodes == ["XA", "XB", "XC"])
         #expect(stats.tripCount == 2)
-        #expect(try Stay.widgetVisitedCountryCodes(in: container, pageSize: 1) == ["XA", "XB", "XC"])
         let siri = try StatsAggregator.passportSummary(container: container, now: date(30))
         #expect(siri.countries == stats.countryCodes)
 
         // The new read is required: a failure throws, never a smaller set.
         #expect(throws: CocoaError.self) {
             try WidgetStoreRead.$failureForTesting.withValue({ read in
-                if read == .completedTripCountries { throw CocoaError(.fileReadUnknown) }
+                if read == .completedTripCount { throw CocoaError(.fileReadUnknown) }
             }) {
-                try Stay.widgetVisitedCountryCodes(in: container, pageSize: 1)
+                try Stay.widgetTravelStats(in: container, pageSize: 1)
             }
         }
     }

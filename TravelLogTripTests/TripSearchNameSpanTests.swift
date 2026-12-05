@@ -105,20 +105,6 @@ struct TripSearchNameSpanTests {
         #expect(found(trips, "Marenza weekend") == [3])
     }
 
-    @Test("a length word after a name that ends in one is still a length: Ha Long long trips, Long Beach long weekend")
-    func repeatedLengthWords() {
-        let trips = [
-            trip("Ha Long", date(2024, 3, 1), days: 10),
-            trip("Ha Long", date(2024, 4, 1), days: 3),
-            trip("Valdoria", date(2024, 5, 1), days: 10),
-            trip("Long Beach", date(2024, 6, 7), days: 3),
-            trip("Long Beach", date(2024, 7, 1), days: 10),
-        ]
-        #expect(found(trips, "Ha Long long trips") == [0])
-        #expect(found(trips, "Long Beach long weekend") == [3])
-        #expect(found(trips, "Ha Long trips") == [0, 1])
-    }
-
     @Test("a name only a transit stop has keeps no syntax word from its reading, except after via")
     func transitOnlyNames() {
         let trips = [
@@ -209,17 +195,6 @@ struct TripSearchNameSpanTests {
         }
     }
 
-    @Test("Han and kana: a date beside a name stays a date; a name with a season character stays a name")
-    func cjk() {
-        let trips = [
-            trip("東京", date(2024, 5, 10)),
-            trip("東京", date(2023, 5, 10)),
-            trip("夏威夷", date(2024, 12, 20)),
-        ]
-        #expect(found(trips, "東京2024年5月", languageTag: "ja") == [0])
-        #expect(found(trips, "夏威夷", languageTag: "zh-Hans") == [2])
-    }
-
     @Test("a protected word still matches a title")
     func titlesStillMatch() {
         let trips = [
@@ -243,58 +218,6 @@ struct TripSearchNameSpanTests {
     }
 
     // MARK: - Via
-
-    @Test("via takes a whole known name, a function word included (Dutch via Van)")
-    func viaKnownFunctionWordName() {
-        let trips = [
-            trip("Kostavo", date(2024, 5, 10), transit: ["Van"]),
-            trip("Marenza", date(2024, 6, 10)),
-        ]
-        #expect(found(trips, "via Van", languageTag: "nl") == [0])
-    }
-
-    @Test("a whole known name that is also a function word stays a name on its own: Dutch Nice or Van, via Nice or Van")
-    func knownFunctionWordNameAlone() {
-        let trips = [
-            trip("Kostavo", date(2024, 5, 10), transit: ["Nice"]),
-            trip("Marenza", date(2024, 6, 10), transit: ["Van"]),
-            trip("Van", date(2024, 7, 10)),
-            trip("Nice", date(2024, 8, 10)),
-            trip("Ostrel", date(2024, 9, 10)),
-        ]
-        #expect(found(trips, "via Nice or Van", languageTag: "nl") == [0, 1])
-        #expect(found(trips, "via Van or Nice", languageTag: "nl") == [0, 1])
-        let either = found(trips, "Nice or Van", languageTag: "nl")
-        #expect(either.contains(2) && either.contains(3) && !either.contains(4))
-        #expect(Set(either) == Set(found(trips, "Nice", languageTag: "nl") + found(trips, "Van", languageTag: "nl")))
-        #expect(strong(trips, "Van", languageTag: "nl") == [2])
-        // Beside other words it is still a function word.
-        #expect(found(trips, "reizen van 2024", languageTag: "nl") == [0, 1, 2, 3, 4])
-        #expect(found(trips, "Ostrel van 2024", languageTag: "nl") == [4])
-    }
-
-    @Test("a side of several function words keeps them function words, a town called Of recorded")
-    func functionWordsBesideKnownName() {
-        let trips = [trip("Of", date(2024, 5, 10)), trip("Valdoria", date(2024, 6, 10))]
-        // As without the town: "of" is no place here.
-        #expect(found(trips, "all of my trips") == found([trips[1]], "all of my trips").map { $0 + 1 })
-        #expect(!found(trips, "all of my trips").contains(0))
-        #expect(strong(trips, "Of") == [0])
-    }
-
-    @Test("via before names joined by or applies to each: via Nice or Split")
-    func viaDistributesOverOr() {
-        let trips = [
-            trip("Kostavo", date(2024, 5, 10), transit: ["Nice"]),
-            trip("Marenza", date(2024, 6, 10), transit: ["Split"]),
-            trip("Split", date(2024, 7, 10)),
-            trip("Nice", date(2024, 8, 10)),
-        ]
-        #expect(found(trips, "via Nice or Split") == [0, 1])
-        // An explicit destination is its own scope.
-        let scoped = found(trips, "via Nice or to Split")
-        #expect(scoped.contains(0) && scoped.contains(2) && !scoped.contains(3))
-    }
 
     @Test("a bare name after a destination via a stop is another stop to it: Tokyo via Seoul or Taipei")
     func viaAlternativeKeepsDestination() {

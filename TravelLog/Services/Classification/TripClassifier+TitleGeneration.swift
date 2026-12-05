@@ -6,8 +6,6 @@
 //
 
 import Foundation
-import SwiftData
-import WidgetKit
 import os.log
 
 extension TripClassifier {
@@ -57,7 +55,6 @@ extension TripClassifier {
         // Nothing Calendar-derived remains, so the durable marker can finish
         // now; if it cannot, the next launch retries the whole revocation.
         let revocationFinished = finishRevocationAfterClear()
-        await MainActor.run { WidgetCenter.shared.reloadAllTimelines() }
         return CalendarTitleWipeResult(
             cleared: true, revocationFinished: revocationFinished, generated: generated)
     }
@@ -190,9 +187,6 @@ extension TripClassifier {
         let title = await gate.runReturning(touching: [.trip]) {
             await self.fillUntitledTrip(tripID: tripID, tripIdentifier: tripIdentifier)
         }
-        if title != nil {
-            await MainActor.run { WidgetCenter.shared.reloadAllTimelines() }
-        }
         return title
     }
 
@@ -262,7 +256,6 @@ extension TripClassifier {
         }
         if written > 0 {
             logger.info("Stage 5: titled \(written) trip(s).")
-            await MainActor.run { WidgetCenter.shared.reloadAllTimelines() }
         }
         return written
     }

@@ -28,10 +28,15 @@
 
 import CoreLocation
 import Foundation
-import SwiftData
 
-@ModelActor
-actor DebugStayReferenceRepair {
+actor DebugStayReferenceRepair: ModelActor {
+    nonisolated let modelContainer: ModelContainer
+    let modelContext: ModelContext
+
+    init(modelContainer: ModelContainer) {
+        self.modelContainer = modelContainer
+        modelContext = ModelContext(modelContainer)
+    }
 
     struct Report: Sendable, Equatable {
         /// Stays with referenced pings or linked Visit evidence.

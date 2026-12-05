@@ -12,7 +12,6 @@
 
 import Testing
 import Foundation
-import SwiftData
 @testable import TravelLog
 
 // Each test binds its own snapshot file and wipe generation, including actor/gate calls.
@@ -254,42 +253,6 @@ struct StatsSnapshotStoreTests {
             StatsSnapshotStore.save(populatedAggregates(), generation: StatsSnapshotStore.clearGeneration)
             StatsSnapshotStore.clear()
             #expect(StatsSnapshotStore.load() == nil)
-        }
-    }
-
-    @MainActor
-    @Test("cached UUID twins preserve separate display identities without physical write authority")
-    func cachedTwinDisplayIdentityHasNoWriteAuthority() async throws {
-        try await withIsolatedStorage {
-            var aggregates = populatedAggregates()
-            var first = try #require(aggregates.collections.flights.first)
-            let row = Stay(startTime: first.date, endTime: first.date.addingTimeInterval(3600),
-                           centroidLatitude: 52, centroidLongitude: 4,
-                           h3IndexRes6: "", pingCount: 1, distanceFromHomeKm: 0, pingIDs: [])
-            first.arrivalIdentifier = row.persistentModelID
-            first.actionGuard = .init(target: row.persistentModelID, id: first.id, start: row.startTime,
-                                      end: row.endTime, modeRaw: nil, predecessor: nil,
-                                      predecessorID: nil, predecessorEnd: nil, memberIDs: [])
-            first.presentationToken = first.id.uuidString + ":0"
-            first.logicalIdentityIsAmbiguous = true
-            var second = first
-            second.presentationToken = first.id.uuidString + ":1"
-            aggregates.collections.flights = [first, second]
-            StatsSnapshotStore.save(aggregates, generation: StatsSnapshotStore.clearGeneration)
-            let loaded = try #require(StatsSnapshotStore.load())
-            let records = loaded.collections.flights
-            #expect(records.count == 2)
-            #expect(Set(records.map(\.presentationID)).count == 2)
-            #expect(records.first?.presentationID == .cached(first.id.uuidString + ":0"))
-            #expect(records.last?.presentationID == .cached(first.id.uuidString + ":1"))
-            #expect(records.allSatisfy { $0.presentationID != .physical(row.persistentModelID) })
-            #expect(records.allSatisfy { $0.arrivalIdentifier == nil && $0.actionGuard == nil })
-            #expect(records.allSatisfy { !$0.canUsePortablePreferences && $0.annotationSnapshot == nil })
-            #expect(records.allSatisfy { FlightLogAuthority.Target(record: $0) == nil })
-            let file = try String(contentsOf: #require(StatsSnapshotStore.fileURL), encoding: .utf8)
-            #expect(!file.contains("arrivalIdentifier"))
-            #expect(!file.contains("actionGuard"))
-            #expect(!file.contains("annotationSnapshot"))
         }
     }
 

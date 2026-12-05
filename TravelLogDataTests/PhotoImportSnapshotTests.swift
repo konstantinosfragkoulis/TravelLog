@@ -16,7 +16,6 @@
 
 import Testing
 import Foundation
-import SwiftData
 @testable import TravelLog
 
 @MainActor
@@ -58,23 +57,20 @@ struct PhotoImportSnapshotTests {
         #expect(abs(snap.progress - expected) < 1e-12)
     }
 
-    @Test("selection orders logical UUID before physical identity and ignores mutable lifecycle fields")
-    func deterministicTwinSelection() throws {
+    @Test("selection orders by logical UUID and ignores mutable lifecycle fields")
+    func deterministicSelection() throws {
         let container = try TestSupport.makeInMemoryContainer()
         let context = ModelContext(container)
         let higher = makeState()
         higher.id = UUID(uuidString: "FFFFFFFF-FFFF-FFFF-FFFF-FFFFFFFFFFFF")!
         context.insert(higher)
         try context.save()
-        let twins = (0..<12).map { _ in makeState() }
-        for row in twins {
-            row.id = UUID(uuidString: "00000000-0000-0000-0000-000000000001")!
-            context.insert(row)
-            try context.save()
-        }
-        let selectedID = try #require(twins.map(\.persistentModelID).min())
+        let selected = makeState()
+        selected.id = UUID(uuidString: "00000000-0000-0000-0000-000000000001")!
+        context.insert(selected)
+        try context.save()
+        let selectedID = selected.persistentModelID
         #expect(try PhotoImportStateSnapshot.fetch(in: ModelContext(container))?.persistentModelID == selectedID)
-        let selected = try #require(twins.first { $0.persistentModelID == selectedID })
         selected.status = .cancelled
         selected.startedAt = Date(timeIntervalSince1970: 2_000_000_000)
         selected.processedAssetCount = 500

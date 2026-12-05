@@ -2,25 +2,30 @@
 //  SwiftDataCrossContextRefetchTests.swift
 //  TravelLogTests
 //
-//  Pins a SwiftData behaviour weather invalidation relies on: a
-//  long-lived `@ModelActor` context (the app keeps one `StayClusterer` for
+//  Pins the store's freshness contract weather invalidation relies on: a
+//  long-lived `ModelActor` context (the app keeps one `StayClusterer` for
 //  the whole process) that already has a Stay registered sees the values
 //  another `ModelContext` saved to that row as soon as it FETCHES the row
-//  again. The clusterer only clears weather it can see, so if a platform
-//  release starts serving the registered row's stale snapshot on refetch,
-//  weather the enricher saved for the old geometry survives a boundary move.
+//  again. The clusterer only clears weather it can see, so if the store
+//  ever serves the registered row's stale snapshot on refetch, weather the
+//  enricher saved for the old geometry survives a boundary move.
 //
 
 import Foundation
-import SwiftData
 import Testing
 @testable import TravelLog
 
-/// A stand-in for any long-lived app `@ModelActor`: it registers a Stay once
+/// A stand-in for any long-lived app `ModelActor`: it registers a Stay once
 /// and keeps it, then refetches with the shapes the app's actors use.
-@ModelActor
-actor CrossContextStayReader {
+actor CrossContextStayReader: ModelActor {
+    nonisolated let modelContainer: ModelContainer
+    let modelContext: ModelContext
     private var held: Stay?
+
+    init(modelContainer: ModelContainer) {
+        self.modelContainer = modelContainer
+        modelContext = ModelContext(modelContainer)
+    }
 
     nonisolated enum FetchShape: String, Sendable, CaseIterable, CustomTestStringConvertible {
         /// A plain predicate fetch by id.
@@ -75,7 +80,7 @@ actor CrossContextStayReader {
 }
 
 @MainActor
-@Suite("SwiftData platform assumption: long-lived context refetch sees other contexts' saves")
+@Suite("Store freshness: long-lived context refetch sees other contexts' saves")
 struct SwiftDataCrossContextRefetchTests {
 
     /// A UTC instant on June `day`, 2025.
@@ -126,7 +131,7 @@ struct SwiftDataCrossContextRefetchTests {
             predicate: #Predicate { $0.id == id })).first)
     }
 
-    @Test("a long-lived @ModelActor context that holds a registered Stay sees another context's saved weather when it refetches the row",
+    @Test("a long-lived ModelActor context that holds a registered Stay sees another context's saved weather when it refetches the row",
           arguments: CrossContextStayReader.FetchShape.allCases)
     func longLivedActorRefetchSeesOtherContextSave(shape: CrossContextStayReader.FetchShape) async throws {
         let container = try TestSupport.makeInMemoryContainer()
@@ -144,7 +149,7 @@ struct SwiftDataCrossContextRefetchTests {
         let refetched = try #require(try await reader.refetch(id, shape: shape))
         #expect(refetched == CrossContextStayReader.WeatherSnapshot(
             avgTemperatureC: 23, conditionRaw: StayWeather.Condition.clear.rawValue, hasWeatherData: true),
-            "SwiftData served the registered row's stale snapshot on refetch; weather clearing in long-lived actors no longer holds")
+            "The store served the registered row's stale snapshot on refetch; weather clearing in long-lived actors no longer holds")
     }
 
     @Test("the one long-lived StayClusterer clears weather another context saved on its registered anchor when a ping moves the validity key across UTC midnight")

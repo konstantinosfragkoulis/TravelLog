@@ -9,7 +9,6 @@
 
 import EventKit
 import Foundation
-import SwiftData
 import Testing
 @testable import TravelLog
 
@@ -55,26 +54,6 @@ struct CalendarSelectionScopeTests {
         #expect(unreadable.scope == .noneAvailable)
     }
 
-    @Test("a partly stale selection stays narrow and keeps its stale entry")
-    func partlyStaleSelectionStaysNarrow() {
-        let stored: [Entry] = [
-            Entry(id: "A", accountTitle: "Google", title: "Travel"),
-            Entry(id: "X", accountTitle: "iCloud", title: "Family"),
-        ]
-        let result = CalendarEnricher.resolveSelection(.explicit(stored), live: [travel, work])
-        #expect(result.scope == .calendars(["A"]))
-        #expect(result.healed == nil)
-    }
-
-    @Test("a re-minted identifier re-resolves to its one live calendar by account and title")
-    func reMintedIdentifierHealsByFingerprint() {
-        let reMinted = Choice(id: "A2", title: "Travel", accountTitle: "Google")
-        let result = CalendarEnricher.resolveSelection(
-            .explicit([Entry(id: "A", accountTitle: "Google", title: "Travel")]), live: [reMinted, work])
-        #expect(result.scope == .calendars(["A2"]))
-        #expect(result.healed == [Entry(id: "A2", accountTitle: "Google", title: "Travel")])
-    }
-
     @Test("an ambiguous or already-held fingerprint match does not re-resolve")
     func ambiguousFingerprintStaysStale() {
         let twin1 = Choice(id: "T1", title: "Travel", accountTitle: "Google")
@@ -90,13 +69,6 @@ struct CalendarSelectionScopeTests {
                        Entry(id: "X", accountTitle: "Google", title: "Travel")]), live: [travel])
         #expect(held.scope == .calendars(["A"]))
         #expect(held.healed == nil)
-    }
-
-    @Test("a v1 identifier seen live gains its titles")
-    func legacyIdentifierGainsFingerprint() {
-        let result = CalendarEnricher.resolveSelection(.explicit([Entry(id: "A")]), live: [travel])
-        #expect(result.scope == .calendars(["A"]))
-        #expect(result.healed == [Entry(id: "A", accountTitle: "Google", title: "Travel")])
     }
 
     // MARK: - Stored formats

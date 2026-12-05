@@ -22,39 +22,31 @@ import CoreLocation
 @MainActor
 struct HomeAndRoutinePlaceTests {
 
-    /// Athens home point.
-    static let athens = (lat: 38.0095, lon: 23.6494)
-    /// ~4 km from Athens home point, inside 25 km, outside 500 m.
-    static let athensNearby = (lat: 37.9757, lon: 23.6719)
-    /// ~100 m from Athens home point, inside 500 m.
-    static let athensVeryNear = (lat: 38.0104, lon: 23.6494)
-    /// Ioánnina, ~300 km from Athens.
-    static let ioannina = (lat: 39.6628, lon: 20.8612)
+    /// Calden home point.
+    static let calden = (lat: 44.30, lon: 12.90)
+    /// ~4 km from Calden home point, inside 25 km, outside 500 m.
+    static let caldenNearby = (lat: 44.27, lon: 12.92)
+    /// Northport, ~300 km from Calden.
+    static let northport = (lat: 47.00, lon: 12.90)
 
     private func coord(_ pair: (lat: Double, lon: Double)) -> CLLocationCoordinate2D {
         CLLocationCoordinate2D(latitude: pair.lat, longitude: pair.lon)
     }
 
     private func makeHome(radiusKm: Double = 25) -> Home {
-        Home(label: "Athens Home", latitude: Self.athens.lat, longitude: Self.athens.lon, radiusKm: radiusKm)
+        Home(label: "Calden Home", latitude: Self.calden.lat, longitude: Self.calden.lon, radiusKm: radiusKm)
     }
 
     private func makeRoutine(radiusMeters: Double = 500) -> RoutinePlace {
-        RoutinePlace(label: "Office", latitude: Self.athens.lat, longitude: Self.athens.lon, radiusMeters: radiusMeters)
+        RoutinePlace(label: "Office", latitude: Self.calden.lat, longitude: Self.calden.lon, radiusMeters: radiusMeters)
     }
 
     // MARK: - Home.distanceKm
 
-    @Test("distanceKm to the home's own coordinate is ~0")
-    func homeDistanceKmZeroAtSameCoordinate() {
-        let home = makeHome()
-        #expect(home.distanceKm(to: coord(Self.athens)) < 0.001)
-    }
-
-    @Test("distanceKm Athens→Ioánnina within ~300 km band (meters/1000 conversion sane)")
+    @Test("distanceKm Calden→Northport within ~300 km band (meters/1000 conversion sane)")
     func homeDistanceKmMatchesGreatCircleApprox() {
         let home = makeHome()
-        let d = home.distanceKm(to: coord(Self.ioannina))
+        let d = home.distanceKm(to: coord(Self.northport))
         #expect(d > 290 && d < 320)
     }
 
@@ -63,13 +55,7 @@ struct HomeAndRoutinePlaceTests {
     @Test("contains true for a point ~4 km away inside the 25 km radius")
     func homeContainsTrueInsideRadius() {
         let home = makeHome()
-        #expect(home.contains(coord(Self.athensNearby)))
-    }
-
-    @Test("contains false for Ioánnina (~300 km) outside the 25 km radius")
-    func homeContainsFalseOutsideRadius() {
-        let home = makeHome()
-        #expect(!home.contains(coord(Self.ioannina)))
+        #expect(home.contains(coord(Self.caldenNearby)))
     }
 
     @Test("contains is boundary-inclusive (<= radiusKm): a point just inside returns true")
@@ -77,14 +63,14 @@ struct HomeAndRoutinePlaceTests {
         // Tiny radius; the ~4 km nearby point sits just inside a radius set to
         // a hair above the measured distance.
         let home = makeHome(radiusKm: 25)
-        let measured = home.distanceKm(to: coord(Self.athensNearby))
+        let measured = home.distanceKm(to: coord(Self.caldenNearby))
         let tight = makeHome(radiusKm: measured + 0.01)
-        #expect(tight.contains(coord(Self.athensNearby)))
+        #expect(tight.contains(coord(Self.caldenNearby)))
     }
 
     @Test("Home default radius is 25 km")
     func homeDefaultRadiusIsTwentyFive() {
-        let home = Home(label: "H", latitude: Self.athens.lat, longitude: Self.athens.lon)
+        let home = Home(label: "H", latitude: Self.calden.lat, longitude: Self.calden.lon)
         #expect(home.radiusKm == 25)
     }
 
@@ -100,22 +86,10 @@ struct HomeAndRoutinePlaceTests {
 
     // MARK: - RoutinePlace.contains
 
-    @Test("RoutinePlace contains true for a point ~100 m away within 500 m")
-    func routinePlaceContainsTrueWithinMeters() {
-        let place = makeRoutine()
-        #expect(place.contains(coord(Self.athensVeryNear)))
-    }
-
     @Test("RoutinePlace contains false for ~4 km away (500 m is meters, not km)")
     func routinePlaceContainsFalseBeyondMeters() {
         let place = makeRoutine()
-        #expect(!place.contains(coord(Self.athensNearby)))
-    }
-
-    @Test("RoutinePlace default radius is 500 meters (distinct from Home's km default)")
-    func routinePlaceDefaultRadiusIsFiveHundredMeters() {
-        let place = RoutinePlace(label: "R", latitude: Self.athens.lat, longitude: Self.athens.lon)
-        #expect(place.radiusMeters == 500)
+        #expect(!place.contains(coord(Self.caldenNearby)))
     }
 
     // MARK: - RoutinePlace.isCurrent

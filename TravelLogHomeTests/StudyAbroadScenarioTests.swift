@@ -2,7 +2,7 @@
 //  StudyAbroadScenarioTests.swift
 //  TravelLogTests
 //
-//  Characterization harness for a semester abroad ("Erasmus"). It builds one
+//  Characterization harness for a semester abroad. It builds one
 //  synthetic but realistic live trace and drives it through the real lanes:
 //  `PingRecorder.processLocations` → `StayClusterer` → the full
 //  `TripClassifier` pipeline (Foundation Models pinned off), with the
@@ -49,16 +49,15 @@
 import CoreLocation
 import EventKit
 import Foundation
-import SwiftData
 import Testing
 @testable import TravelLog
 
 // MARK: - Scenario clock
 
-/// Day 0 is Monday 2027-08-09, the flight from Athens to Brussels.
+/// Day 0 is Monday 2027-08-09, the flight from Bucharest to Toulouse.
 enum SAClock {
-    static let athens = TimeZone(identifier: "Europe/Athens")!
-    static let brussels = TimeZone(identifier: "Europe/Brussels")!
+    static let bucharest = TimeZone(identifier: "Europe/Bucharest")!
+    static let toulouse = TimeZone(identifier: "Europe/Paris")!
     static let utc = TimeZone(secondsFromGMT: 0)!
 
     static func calendar(_ zone: TimeZone) -> Calendar {
@@ -144,43 +143,43 @@ struct SAPlace: Sendable {
 }
 
 enum SAPlaces {
-    // Athens, ordinary life.
-    static let athHome = SAPlace("Athens home", 37.98, 23.73)
-    static let athUni = SAPlace("Athens university", 38.0006, 23.7151)
-    static let athGym = SAPlace("Athens gym, Moschato", 37.9479, 23.6788)
-    static let athNorth = SAPlace("Athens north, Gérakas", 38.0228, 23.8656)
-    static let athPort = SAPlace("Ellinikó", 37.8911, 23.7448)
-    static let athAirport = SAPlace("Athens airport", 37.936, 23.944)
-    // Brussels, ordinary life.
-    static let bruFlat = SAPlace("Brussels flat", 50.823, 4.286)
-    static let bruCampus = SAPlace("Brussels campus", 50.790, 4.316)
-    static let bruLunch = SAPlace("Brussels cafe, Churchill", 50.8116, 4.3535)
-    static let bruNorth = SAPlace("Brussels outing, Peterbos", 50.8417, 4.2984)
-    static let bruWest = SAPlace("Brussels west, Vogelzang", 50.8153, 4.2668)
-    static let bruEast = SAPlace("Brussels east, Scheutveld", 50.8464, 4.2989)
-    static let bruAirport = SAPlace("Brussels airport", 50.901, 4.484)
-    static let bruHotel = SAPlace("Brussels hotel", 50.8250, 4.2902)
-    static let bruAttraction = SAPlace("Brussels Asprokavos Tower", 50.8714, 4.2757)
+    // Bucharest, ordinary life.
+    static let bucHome = SAPlace("Bucharest home", 44.45, 26.10)
+    static let bucUni = SAPlace("Bucharest university", 44.47, 26.05)
+    static let bucGym = SAPlace("Bucharest gym", 44.42, 26.01)
+    static let bucNorth = SAPlace("Bucharest north", 44.50, 26.21)
+    static let bucSouth = SAPlace("Bucharest south", 44.37, 26.12)
+    static let bucAirport = SAPlace("Bucharest airport", 44.57, 26.08)
+    // Toulouse, ordinary life.
+    static let tlsFlat = SAPlace("Toulouse flat", 43.60, 1.41)
+    static let tlsCampus = SAPlace("Toulouse campus", 43.56, 1.40)
+    static let tlsLunch = SAPlace("Toulouse cafe", 43.58, 1.48)
+    static let tlsNorth = SAPlace("Toulouse outing", 43.62, 1.41)
+    static let tlsWest = SAPlace("Toulouse west", 43.59, 1.39)
+    static let tlsEast = SAPlace("Toulouse east", 43.63, 1.41)
+    static let tlsAirport = SAPlace("Toulouse airport", 43.63, 1.37)
+    static let tlsHotel = SAPlace("Toulouse hotel", 43.60, 1.40)
+    static let tlsAttraction = SAPlace("Toulouse tower", 43.65, 1.40)
     // Excursions.
-    static let ieper = SAPlace("Ieper", 50.851, 2.885)
-    static let wevelgemStation = SAPlace("Wevelgem station", 50.7857, 3.1605)
-    static let wevelgem = SAPlace("Wevelgem", 50.804, 3.175)
-    static let bedburg = SAPlace("Bedburg", 50.992, 6.572)
-    static let bedburgOutskirts = SAPlace("Bedburg outskirts", 50.9704, 6.5086)
-    static let sintTruiden = SAPlace("Sint-Truiden station", 50.8075, 5.1856)
-    static let amsterdam = SAPlace("Amsterdam", 52.37, 4.895)
-    static let amsterdamNorth = SAPlace("Indische Buurt", 52.3622, 4.9396)
-    static let soest = SAPlace("Soest", 52.1735, 5.2918)
-    static let schiphol = SAPlace("Schiphol", 52.31, 4.76)
-    static let zele = SAPlace("Zele station", 51.0624, 4.0612)
-    static let bergenOpZoom = SAPlace("Bergen op Zoom station", 51.4970, 4.2816)
-    static let dendermonde = SAPlace("Dendermonde", 51.028, 4.101)
+    static let cahors = SAPlace("Cahors", 44.45, 1.44)
+    static let cahorsLineStation = SAPlace("Cahors line station", 44.29, 1.49)
+    static let fontanes = SAPlace("Fontanes", 44.31, 1.50)
+    static let encamp = SAPlace("Encamp", 42.55, 1.62)
+    static let encampOutskirts = SAPlace("Encamp outskirts", 42.53, 1.58)
+    static let foix = SAPlace("Foix station", 42.97, 1.61)
+    static let montpellier = SAPlace("Montpellier", 43.61, 3.88)
+    static let montpellierNorth = SAPlace("Montpellier north", 43.63, 3.86)
+    static let pezenas = SAPlace("Pézenas", 43.46, 3.42)
+    static let montpellierAirport = SAPlace("Montpellier airport", 43.58, 3.96)
+    static let villefranche = SAPlace("Villefranche-de-Lauragais station", 43.40, 1.72)
+    static let castelnaudary = SAPlace("Castelnaudary station", 43.32, 1.95)
+    static let isleJourdain = SAPlace("L'Isle-Jourdain", 43.61, 1.08)
 
-    static let athensLife = [athHome, athUni, athGym, athNorth, athPort]
-    static let brusselsLife = [bruFlat, bruCampus, bruLunch, bruNorth, bruWest, bruEast,
-                               bruHotel, bruAttraction]
-    static let probes = athensLife + [athAirport] + brusselsLife
-        + [bruAirport, dendermonde, wevelgem, ieper, bedburg, amsterdam, schiphol]
+    static let bucharestLife = [bucHome, bucUni, bucGym, bucNorth, bucSouth]
+    static let toulouseLife = [tlsFlat, tlsCampus, tlsLunch, tlsNorth, tlsWest, tlsEast,
+                               tlsHotel, tlsAttraction]
+    static let probes = bucharestLife + [bucAirport] + toulouseLife
+        + [tlsAirport, isleJourdain, fontanes, cahors, encamp, montpellier, montpellierAirport]
 }
 
 // MARK: - Trace
@@ -191,10 +190,10 @@ struct SAFix: Sendable {
     let lon: Double
 }
 
-/// S1 "Erasmus": four weeks of Athens life, fly out on day 0, 150 days in
-/// Brussels (Ieper day 18, Bedburg days 39 to 41, Athens weekend days 60 to
-/// 63, Amsterdam days 100 to 105), fly back on day 150, Athens life, a
-/// four-day Brussels holiday on days 232 to 236, one more Athens week.
+/// S1 "Semester": four weeks of Bucharest life, fly out on day 0, 150 days in
+/// Toulouse (Cahors day 18, Encamp days 39 to 41, Bucharest weekend days 60 to
+/// 63, Montpellier days 100 to 105), fly back on day 150, Bucharest life, a
+/// four-day Toulouse holiday on days 232 to 236, one more Bucharest week.
 struct SATrace {
     struct DayTrip: Sendable {
         let day: Int
@@ -210,8 +209,8 @@ struct SATrace {
     }
 
     struct Options: Sendable {
-        /// V5: the Athens weekend leaves one live ping at home and nothing else.
-        var sparseAthensWeekend = false
+        /// V5: the Bucharest weekend leaves one live ping at home and nothing else.
+        var sparseHomeWeekend = false
         /// V8: no fix on the flight day and none for 48 hours after landing.
         var silentArrival = false
         /// V7: same-day returns from one nearby place.
@@ -325,8 +324,8 @@ struct SATrace {
 
     private mutating func emit(_ day: Int) {
         var random = SARandom.forDay(day, salt: Self.planSalt)
-        let athens = SAClock.athens
-        let brussels = SAClock.brussels
+        let bucharest = SAClock.bucharest
+        let toulouse = SAClock.toulouse
         let p = SAPlaces.self
 
         if let trip = options.dayTrips.first(where: { $0.day == day }) {
@@ -336,22 +335,22 @@ struct SATrace {
         if options.silentArrival, (0...2).contains(day) {
             // Landed about 12:35 on day 0; the first fix comes 48 hours later.
             if day == 2 {
-                dwell(p.bruFlat, day, 12.7, 16.8, brussels, &random)
-                dwell(p.bruFlat, day, 18.5, 22.4, brussels, &random)
+                dwell(p.tlsFlat, day, 12.7, 16.8, toulouse, &random)
+                dwell(p.tlsFlat, day, 18.5, 22.4, toulouse, &random)
             }
             return
         }
-        if options.sparseAthensWeekend, (60...63).contains(day) {
+        if options.sparseHomeWeekend, (60...63).contains(day) {
             switch day {
             case 60:
-                dwell(p.bruFlat, day, 7.8, 8.3, brussels, &random)
-                dwell(p.bruCampus, day, 9.0, 12.5, brussels, &random)
-                dwell(p.bruFlat, day, 13.0, 14.5, brussels, &random)
+                dwell(p.tlsFlat, day, 7.8, 8.3, toulouse, &random)
+                dwell(p.tlsCampus, day, 9.0, 12.5, toulouse, &random)
+                dwell(p.tlsFlat, day, 13.0, 14.5, toulouse, &random)
             case 61:
-                ping(p.athHome, day, 15.0, athens, &random)
+                ping(p.bucHome, day, 15.0, bucharest, &random)
             case 63:
-                dwell(p.bruFlat, day, 15.7, 18.2, brussels, &random)
-                dwell(p.bruFlat, day, 20.0, 22.4, brussels, &random)
+                dwell(p.tlsFlat, day, 15.7, 18.2, toulouse, &random)
+                dwell(p.tlsFlat, day, 20.0, 22.4, toulouse, &random)
             default:
                 break
             }
@@ -360,113 +359,113 @@ struct SATrace {
 
         switch day {
         case 0:
-            dwell(p.athHome, day, 6.7, 7.2, athens, &random)
-            dwell(p.athAirport, day, 8.2, 9.4, athens, &random, spread: 0.003)
-            dwell(p.bruAirport, day, 12.7, 13.2, brussels, &random, spread: 0.003)
-            dwell(p.bruFlat, day, 14.2, 17.2, brussels, &random)
-            dwell(p.bruFlat, day, 18.5, 22.6, brussels, &random)
+            dwell(p.bucHome, day, 6.7, 7.2, bucharest, &random)
+            dwell(p.bucAirport, day, 8.2, 9.4, bucharest, &random, spread: 0.003)
+            dwell(p.tlsAirport, day, 12.7, 13.2, toulouse, &random, spread: 0.003)
+            dwell(p.tlsFlat, day, 14.2, 17.2, toulouse, &random)
+            dwell(p.tlsFlat, day, 18.5, 22.6, toulouse, &random)
         case 18:
-            dwell(p.bruFlat, day, 7.5, 7.95, brussels, &random)
-            ping(p.wevelgemStation, day, 8.85, brussels, &random)
-            dwell(p.ieper, day, 9.6, 17.9, brussels, &random, spread: 0.005)
-            ping(p.wevelgemStation, day, 18.7, brussels, &random)
-            dwell(p.bruFlat, day, 19.75, 22.2, brussels, &random)
+            dwell(p.tlsFlat, day, 7.5, 7.95, toulouse, &random)
+            ping(p.cahorsLineStation, day, 8.85, toulouse, &random)
+            dwell(p.cahors, day, 9.6, 17.9, toulouse, &random, spread: 0.005)
+            ping(p.cahorsLineStation, day, 18.7, toulouse, &random)
+            dwell(p.tlsFlat, day, 19.75, 22.2, toulouse, &random)
         case 39:
-            dwell(p.bruFlat, day, 7.8, 8.3, brussels, &random)
-            dwell(p.bruCampus, day, 9.0, 12.5, brussels, &random)
-            dwell(p.bruFlat, day, 13.1, 14.0, brussels, &random)
-            ping(p.sintTruiden, day, 15.6, brussels, &random)
-            dwell(p.bedburg, day, 16.5, 22.6, brussels, &random, spread: 0.004)
+            dwell(p.tlsFlat, day, 7.8, 8.3, toulouse, &random)
+            dwell(p.tlsCampus, day, 9.0, 12.5, toulouse, &random)
+            dwell(p.tlsFlat, day, 13.1, 14.0, toulouse, &random)
+            ping(p.foix, day, 15.6, toulouse, &random)
+            dwell(p.encamp, day, 16.5, 22.6, toulouse, &random, spread: 0.004)
         case 40:
-            dwell(p.bedburg, day, 9.5, 12.5, brussels, &random, spread: 0.004)
-            dwell(p.bedburgOutskirts, day, 13.3, 15.3, brussels, &random)
-            dwell(p.bedburg, day, 16.0, 22.5, brussels, &random, spread: 0.004)
+            dwell(p.encamp, day, 9.5, 12.5, toulouse, &random, spread: 0.004)
+            dwell(p.encampOutskirts, day, 13.3, 15.3, toulouse, &random)
+            dwell(p.encamp, day, 16.0, 22.5, toulouse, &random, spread: 0.004)
         case 41:
-            dwell(p.bedburg, day, 9.0, 14.8, brussels, &random, spread: 0.004)
-            ping(p.sintTruiden, day, 15.8, brussels, &random)
-            dwell(p.bruFlat, day, 17.4, 22.2, brussels, &random)
+            dwell(p.encamp, day, 9.0, 14.8, toulouse, &random, spread: 0.004)
+            ping(p.foix, day, 15.8, toulouse, &random)
+            dwell(p.tlsFlat, day, 17.4, 22.2, toulouse, &random)
         case 60:
-            dwell(p.bruFlat, day, 7.8, 8.3, brussels, &random)
-            dwell(p.bruCampus, day, 9.0, 12.5, brussels, &random)
-            dwell(p.bruFlat, day, 13.0, 14.5, brussels, &random)
-            dwell(p.bruAirport, day, 15.5, 16.2, brussels, &random, spread: 0.003)
-            dwell(p.athAirport, day, 21.25, 21.8, athens, &random, spread: 0.003)
-            dwell(p.athHome, day, 22.5, 23.8, athens, &random)
+            dwell(p.tlsFlat, day, 7.8, 8.3, toulouse, &random)
+            dwell(p.tlsCampus, day, 9.0, 12.5, toulouse, &random)
+            dwell(p.tlsFlat, day, 13.0, 14.5, toulouse, &random)
+            dwell(p.tlsAirport, day, 15.5, 16.2, toulouse, &random, spread: 0.003)
+            dwell(p.bucAirport, day, 21.25, 21.8, bucharest, &random, spread: 0.003)
+            dwell(p.bucHome, day, 22.5, 23.8, bucharest, &random)
         case 61:
-            dwell(p.athHome, day, 10.5, 11.5, athens, &random)
-            dwell(p.athNorth, day, 12.5, 16.0, athens, &random)
-            dwell(p.athHome, day, 17.0, 19.0, athens, &random)
-            dwell(p.athHome, day, 21.0, 23.2, athens, &random)
+            dwell(p.bucHome, day, 10.5, 11.5, bucharest, &random)
+            dwell(p.bucNorth, day, 12.5, 16.0, bucharest, &random)
+            dwell(p.bucHome, day, 17.0, 19.0, bucharest, &random)
+            dwell(p.bucHome, day, 21.0, 23.2, bucharest, &random)
         case 62:
-            dwell(p.athHome, day, 11.0, 12.0, athens, &random)
-            dwell(p.athPort, day, 13.0, 15.5, athens, &random)
-            dwell(p.athHome, day, 16.5, 18.5, athens, &random)
-            dwell(p.athHome, day, 20.5, 22.9, athens, &random)
+            dwell(p.bucHome, day, 11.0, 12.0, bucharest, &random)
+            dwell(p.bucSouth, day, 13.0, 15.5, bucharest, &random)
+            dwell(p.bucHome, day, 16.5, 18.5, bucharest, &random)
+            dwell(p.bucHome, day, 20.5, 22.9, bucharest, &random)
         case 63:
-            dwell(p.athHome, day, 8.0, 8.6, athens, &random)
-            dwell(p.athAirport, day, 10.0, 11.3, athens, &random, spread: 0.003)
-            dwell(p.bruAirport, day, 14.2, 14.7, brussels, &random, spread: 0.003)
-            dwell(p.bruFlat, day, 15.7, 18.2, brussels, &random)
-            dwell(p.bruFlat, day, 20.0, 22.4, brussels, &random)
+            dwell(p.bucHome, day, 8.0, 8.6, bucharest, &random)
+            dwell(p.bucAirport, day, 10.0, 11.3, bucharest, &random, spread: 0.003)
+            dwell(p.tlsAirport, day, 14.2, 14.7, toulouse, &random, spread: 0.003)
+            dwell(p.tlsFlat, day, 15.7, 18.2, toulouse, &random)
+            dwell(p.tlsFlat, day, 20.0, 22.4, toulouse, &random)
         case 100:
-            dwell(p.bruFlat, day, 8.0, 8.5, brussels, &random)
-            ping(p.zele, day, 9.7, brussels, &random)
-            ping(p.bergenOpZoom, day, 10.85, brussels, &random)
-            ping(p.schiphol, day, 11.6, brussels, &random)
-            dwell(p.amsterdam, day, 12.2, 22.8, brussels, &random, spread: 0.006)
+            dwell(p.tlsFlat, day, 8.0, 8.5, toulouse, &random)
+            ping(p.villefranche, day, 9.7, toulouse, &random)
+            ping(p.castelnaudary, day, 10.85, toulouse, &random)
+            ping(p.montpellierAirport, day, 11.6, toulouse, &random)
+            dwell(p.montpellier, day, 12.2, 22.8, toulouse, &random, spread: 0.006)
         case 101:
-            dwell(p.amsterdam, day, 9.5, 13.0, brussels, &random, spread: 0.006)
-            dwell(p.amsterdamNorth, day, 13.6, 16.5, brussels, &random)
-            dwell(p.amsterdam, day, 17.2, 23.0, brussels, &random, spread: 0.006)
+            dwell(p.montpellier, day, 9.5, 13.0, toulouse, &random, spread: 0.006)
+            dwell(p.montpellierNorth, day, 13.6, 16.5, toulouse, &random)
+            dwell(p.montpellier, day, 17.2, 23.0, toulouse, &random, spread: 0.006)
         case 102:
-            dwell(p.amsterdam, day, 9.0, 9.8, brussels, &random, spread: 0.006)
-            dwell(p.soest, day, 10.6, 16.0, brussels, &random, spread: 0.004)
-            dwell(p.amsterdam, day, 17.0, 22.5, brussels, &random, spread: 0.006)
+            dwell(p.montpellier, day, 9.0, 9.8, toulouse, &random, spread: 0.006)
+            dwell(p.pezenas, day, 10.6, 16.0, toulouse, &random, spread: 0.004)
+            dwell(p.montpellier, day, 17.0, 22.5, toulouse, &random, spread: 0.006)
         case 103:
-            dwell(p.amsterdam, day, 10.0, 22.9, brussels, &random, spread: 0.008)
+            dwell(p.montpellier, day, 10.0, 22.9, toulouse, &random, spread: 0.008)
         case 104:
-            dwell(p.amsterdam, day, 10.5, 14.0, brussels, &random, spread: 0.006)
-            dwell(p.amsterdamNorth, day, 14.7, 18.0, brussels, &random)
-            dwell(p.amsterdam, day, 18.8, 23.3, brussels, &random, spread: 0.006)
+            dwell(p.montpellier, day, 10.5, 14.0, toulouse, &random, spread: 0.006)
+            dwell(p.montpellierNorth, day, 14.7, 18.0, toulouse, &random)
+            dwell(p.montpellier, day, 18.8, 23.3, toulouse, &random, spread: 0.006)
         case 105:
-            dwell(p.amsterdam, day, 9.0, 12.8, brussels, &random, spread: 0.006)
-            ping(p.schiphol, day, 13.6, brussels, &random)
-            ping(p.bergenOpZoom, day, 14.5, brussels, &random)
-            ping(p.zele, day, 15.7, brussels, &random)
-            dwell(p.bruFlat, day, 17.0, 22.2, brussels, &random)
+            dwell(p.montpellier, day, 9.0, 12.8, toulouse, &random, spread: 0.006)
+            ping(p.montpellierAirport, day, 13.6, toulouse, &random)
+            ping(p.castelnaudary, day, 14.5, toulouse, &random)
+            ping(p.villefranche, day, 15.7, toulouse, &random)
+            dwell(p.tlsFlat, day, 17.0, 22.2, toulouse, &random)
         case 150:
-            dwell(p.bruFlat, day, 7.5, 8.1, brussels, &random)
-            dwell(p.bruAirport, day, 9.5, 10.8, brussels, &random, spread: 0.003)
-            dwell(p.athAirport, day, 15.5, 16.0, athens, &random, spread: 0.003)
-            dwell(p.athHome, day, 17.0, 21.7, athens, &random)
+            dwell(p.tlsFlat, day, 7.5, 8.1, toulouse, &random)
+            dwell(p.tlsAirport, day, 9.5, 10.8, toulouse, &random, spread: 0.003)
+            dwell(p.bucAirport, day, 15.5, 16.0, bucharest, &random, spread: 0.003)
+            dwell(p.bucHome, day, 17.0, 21.7, bucharest, &random)
         case 232:
-            dwell(p.athHome, day, 6.5, 7.0, athens, &random)
-            dwell(p.athAirport, day, 8.0, 9.3, athens, &random, spread: 0.003)
-            dwell(p.bruAirport, day, 12.6, 13.1, brussels, &random, spread: 0.003)
-            dwell(p.bruHotel, day, 14.2, 22.6, brussels, &random, spread: 0.005)
+            dwell(p.bucHome, day, 6.5, 7.0, bucharest, &random)
+            dwell(p.bucAirport, day, 8.0, 9.3, bucharest, &random, spread: 0.003)
+            dwell(p.tlsAirport, day, 12.6, 13.1, toulouse, &random, spread: 0.003)
+            dwell(p.tlsHotel, day, 14.2, 22.6, toulouse, &random, spread: 0.005)
         case 233:
-            dwell(p.bruHotel, day, 9.0, 10.0, brussels, &random)
-            dwell(p.bruAttraction, day, 10.8, 13.2, brussels, &random)
-            dwell(p.bruHotel, day, 14.0, 23.0, brussels, &random, spread: 0.005)
+            dwell(p.tlsHotel, day, 9.0, 10.0, toulouse, &random)
+            dwell(p.tlsAttraction, day, 10.8, 13.2, toulouse, &random)
+            dwell(p.tlsHotel, day, 14.0, 23.0, toulouse, &random, spread: 0.005)
         case 234:
-            dwell(p.bruHotel, day, 9.5, 10.2, brussels, &random)
-            dwell(p.bruEast, day, 11.0, 14.0, brussels, &random)
-            dwell(p.bruHotel, day, 15.0, 23.0, brussels, &random, spread: 0.005)
+            dwell(p.tlsHotel, day, 9.5, 10.2, toulouse, &random)
+            dwell(p.tlsEast, day, 11.0, 14.0, toulouse, &random)
+            dwell(p.tlsHotel, day, 15.0, 23.0, toulouse, &random, spread: 0.005)
         case 235:
-            dwell(p.bruHotel, day, 10.0, 12.5, brussels, &random, spread: 0.005)
-            dwell(p.bruCampus, day, 13.2, 16.0, brussels, &random)
-            dwell(p.bruHotel, day, 17.0, 23.0, brussels, &random, spread: 0.005)
+            dwell(p.tlsHotel, day, 10.0, 12.5, toulouse, &random, spread: 0.005)
+            dwell(p.tlsCampus, day, 13.2, 16.0, toulouse, &random)
+            dwell(p.tlsHotel, day, 17.0, 23.0, toulouse, &random, spread: 0.005)
         case 236:
-            dwell(p.bruHotel, day, 8.5, 9.1, brussels, &random)
-            dwell(p.bruAirport, day, 10.8, 12.1, brussels, &random, spread: 0.003)
-            dwell(p.athAirport, day, 16.7, 17.2, athens, &random, spread: 0.003)
-            dwell(p.athHome, day, 18.2, 22.2, athens, &random)
+            dwell(p.tlsHotel, day, 8.5, 9.1, toulouse, &random)
+            dwell(p.tlsAirport, day, 10.8, 12.1, toulouse, &random, spread: 0.003)
+            dwell(p.bucAirport, day, 16.7, 17.2, bucharest, &random, spread: 0.003)
+            dwell(p.bucHome, day, 18.2, 22.2, bucharest, &random)
         case 1...149:
             guard !Self.isSilent(day) else { return }
-            brusselsDay(day, &random)
+            toulouseDay(day, &random)
         default:
             guard !Self.isSilent(day) else { return }
-            athensDay(day, &random)
+            bucharestDay(day, &random)
         }
     }
 
@@ -474,99 +473,99 @@ struct SATrace {
         ((day % 7) + 7) % 7 >= 5
     }
 
-    private mutating func brusselsDay(_ day: Int, _ random: inout SARandom) {
-        let zone = SAClock.brussels
+    private mutating func toulouseDay(_ day: Int, _ random: inout SARandom) {
+        let zone = SAClock.toulouse
         let p = SAPlaces.self
         if !Self.isWeekend(day) {
-            dwell(p.bruFlat, day, 7.8, 8.3, zone, &random)
-            dwell(p.bruCampus, day, 9.0, 12.8, zone, &random)
-            if random.chance(0.7) { dwell(p.bruLunch, day, 13.05, 13.8, zone, &random) }
-            if random.chance(0.85) { dwell(p.bruCampus, day, 14.05, 17.0, zone, &random) }
-            dwell(p.bruFlat, day, 17.7, 19.8, zone, &random)
+            dwell(p.tlsFlat, day, 7.8, 8.3, zone, &random)
+            dwell(p.tlsCampus, day, 9.0, 12.8, zone, &random)
+            if random.chance(0.7) { dwell(p.tlsLunch, day, 13.05, 13.8, zone, &random) }
+            if random.chance(0.85) { dwell(p.tlsCampus, day, 14.05, 17.0, zone, &random) }
+            dwell(p.tlsFlat, day, 17.7, 19.8, zone, &random)
             if random.chance(0.45) {
-                let out = [p.bruNorth, p.bruEast, p.bruWest][Int(random.next() % 3)]
+                let out = [p.tlsNorth, p.tlsEast, p.tlsWest][Int(random.next() % 3)]
                 dwell(out, day, 20.3, 22.6, zone, &random)
-                dwell(p.bruFlat, day, 23.1, 23.5, zone, &random)
+                dwell(p.tlsFlat, day, 23.1, 23.5, zone, &random)
             } else if random.chance(0.3) {
                 // A quick errand across town: one fix there, then home again.
-                let errand = [p.bruNorth, p.bruEast, p.bruWest][Int(random.next() % 3)]
+                let errand = [p.tlsNorth, p.tlsEast, p.tlsWest][Int(random.next() % 3)]
                 ping(errand, day, 20.6, zone, &random)
-                ping(p.bruFlat, day, 21.5, zone, &random)
-                if random.chance(0.5) { ping(p.bruFlat, day, 23.0, zone, &random) }
+                ping(p.tlsFlat, day, 21.5, zone, &random)
+                if random.chance(0.5) { ping(p.tlsFlat, day, 23.0, zone, &random) }
             } else {
-                if random.chance(0.6) { ping(p.bruFlat, day, 21.5, zone, &random) }
-                if random.chance(0.5) { ping(p.bruFlat, day, 23.0, zone, &random) }
+                if random.chance(0.6) { ping(p.tlsFlat, day, 21.5, zone, &random) }
+                if random.chance(0.5) { ping(p.tlsFlat, day, 23.0, zone, &random) }
             }
             return
         }
         switch random.next() % 3 {
         case 0:
-            dwell(p.bruFlat, day, 10.5, 11.2, zone, &random)
-            dwell(p.bruWest, day, 11.8, 13.1, zone, &random)
-            dwell(p.bruFlat, day, 13.7, 17.0, zone, &random)
-            dwell(p.bruEast, day, 17.7, 19.5, zone, &random)
-            dwell(p.bruFlat, day, 20.2, 22.2, zone, &random)
+            dwell(p.tlsFlat, day, 10.5, 11.2, zone, &random)
+            dwell(p.tlsWest, day, 11.8, 13.1, zone, &random)
+            dwell(p.tlsFlat, day, 13.7, 17.0, zone, &random)
+            dwell(p.tlsEast, day, 17.7, 19.5, zone, &random)
+            dwell(p.tlsFlat, day, 20.2, 22.2, zone, &random)
         case 1:
-            dwell(p.bruFlat, day, 11.0, 12.0, zone, &random)
-            dwell(p.bruNorth, day, 12.7, 15.5, zone, &random)
-            dwell(p.bruFlat, day, 16.2, 18.0, zone, &random)
-            if random.chance(0.7) { ping(p.bruFlat, day, 20.0, zone, &random) }
-            if random.chance(0.6) { ping(p.bruFlat, day, 22.5, zone, &random) }
+            dwell(p.tlsFlat, day, 11.0, 12.0, zone, &random)
+            dwell(p.tlsNorth, day, 12.7, 15.5, zone, &random)
+            dwell(p.tlsFlat, day, 16.2, 18.0, zone, &random)
+            if random.chance(0.7) { ping(p.tlsFlat, day, 20.0, zone, &random) }
+            if random.chance(0.6) { ping(p.tlsFlat, day, 22.5, zone, &random) }
         default:
-            dwell(p.bruFlat, day, 9.5, 10.0, zone, &random)
-            dwell(p.bruCampus, day, 10.6, 16.0, zone, &random)
-            dwell(p.bruFlat, day, 16.7, 19.0, zone, &random)
-            dwell(p.bruEast, day, 20.0, 23.5, zone, &random)
-            dwell(p.bruFlat, day, 24.2, 24.5, zone, &random)
+            dwell(p.tlsFlat, day, 9.5, 10.0, zone, &random)
+            dwell(p.tlsCampus, day, 10.6, 16.0, zone, &random)
+            dwell(p.tlsFlat, day, 16.7, 19.0, zone, &random)
+            dwell(p.tlsEast, day, 20.0, 23.5, zone, &random)
+            dwell(p.tlsFlat, day, 24.2, 24.5, zone, &random)
         }
     }
 
-    private mutating func athensDay(_ day: Int, _ random: inout SARandom) {
-        let zone = SAClock.athens
+    private mutating func bucharestDay(_ day: Int, _ random: inout SARandom) {
+        let zone = SAClock.bucharest
         let p = SAPlaces.self
         if !Self.isWeekend(day) {
-            dwell(p.athHome, day, 7.9, 8.4, zone, &random)
-            dwell(p.athUni, day, 9.1, 13.0, zone, &random)
-            if random.chance(0.5) { dwell(p.athGym, day, 13.6, 15.0, zone, &random) }
-            if random.chance(0.6) { dwell(p.athUni, day, 15.6, 17.5, zone, &random) }
-            dwell(p.athHome, day, 18.2, 20.0, zone, &random)
+            dwell(p.bucHome, day, 7.9, 8.4, zone, &random)
+            dwell(p.bucUni, day, 9.1, 13.0, zone, &random)
+            if random.chance(0.5) { dwell(p.bucGym, day, 13.6, 15.0, zone, &random) }
+            if random.chance(0.6) { dwell(p.bucUni, day, 15.6, 17.5, zone, &random) }
+            dwell(p.bucHome, day, 18.2, 20.0, zone, &random)
             if random.chance(0.4) {
-                dwell(p.athNorth, day, 20.8, 23.3, zone, &random)
-                dwell(p.athHome, day, 24.0, 24.4, zone, &random)
+                dwell(p.bucNorth, day, 20.8, 23.3, zone, &random)
+                dwell(p.bucHome, day, 24.0, 24.4, zone, &random)
             } else if random.chance(0.3) {
-                let errand = [p.athGym, p.athPort, p.athUni][Int(random.next() % 3)]
+                let errand = [p.bucGym, p.bucSouth, p.bucUni][Int(random.next() % 3)]
                 ping(errand, day, 20.8, zone, &random)
-                ping(p.athHome, day, 21.7, zone, &random)
-                if random.chance(0.5) { ping(p.athHome, day, 23.2, zone, &random) }
+                ping(p.bucHome, day, 21.7, zone, &random)
+                if random.chance(0.5) { ping(p.bucHome, day, 23.2, zone, &random) }
             } else {
-                if random.chance(0.6) { ping(p.athHome, day, 21.7, zone, &random) }
-                if random.chance(0.5) { ping(p.athHome, day, 23.2, zone, &random) }
+                if random.chance(0.6) { ping(p.bucHome, day, 21.7, zone, &random) }
+                if random.chance(0.5) { ping(p.bucHome, day, 23.2, zone, &random) }
             }
             return
         }
-        dwell(p.athHome, day, 10.5, 11.5, zone, &random)
+        dwell(p.bucHome, day, 10.5, 11.5, zone, &random)
         if random.chance(0.5) {
-            dwell(p.athPort, day, 12.3, 15.0, zone, &random)
+            dwell(p.bucSouth, day, 12.3, 15.0, zone, &random)
         } else {
-            dwell(p.athNorth, day, 12.5, 16.0, zone, &random)
+            dwell(p.bucNorth, day, 12.5, 16.0, zone, &random)
         }
-        dwell(p.athHome, day, 16.8, 18.2, zone, &random)
-        if random.chance(0.5) { dwell(p.athGym, day, 18.8, 20.5, zone, &random) }
-        dwell(p.athHome, day, 21.2, 23.0, zone, &random)
+        dwell(p.bucHome, day, 16.8, 18.2, zone, &random)
+        if random.chance(0.5) { dwell(p.bucGym, day, 18.8, 20.5, zone, &random) }
+        dwell(p.bucHome, day, 21.2, 23.0, zone, &random)
     }
 
     /// Flat, out to the place for `dwellHours`, back to the flat the same day.
     /// The fix on the way is explicit here, never drawn, so a variant controls
     /// exactly which excursions hold a stay outside the place itself.
     private mutating func dayTrip(_ trip: DayTrip, _ random: inout SARandom) {
-        let zone = SAClock.brussels
+        let zone = SAClock.toulouse
         let p = SAPlaces.self
         let day = trip.day
-        dwell(p.bruFlat, day, 8.0, 8.5, zone, &random)
+        dwell(p.tlsFlat, day, 8.0, 8.5, zone, &random)
         let arrive = 9.5
         let leave = arrive + trip.dwellHours
-        let midway = SAPlace("on the way", (p.bruFlat.lat + trip.place.lat) / 2,
-                             (p.bruFlat.lon + trip.place.lon) / 2)
+        let midway = SAPlace("on the way", (p.tlsFlat.lat + trip.place.lat) / 2,
+                             (p.tlsFlat.lon + trip.place.lon) / 2)
         if trip.sparseWaypoints {
             ping(midway, day, arrive - 0.6, zone, &random, spread: 0.002)
         } else if trip.fixOnTheWay {
@@ -579,20 +578,20 @@ struct SATrace {
             ping(midway, day, back - 0.6, zone, &random, spread: 0.002)
         }
         lastDwell = nil
-        dwell(p.bruFlat, day, back, back + 0.7, zone, &random)
-        if back < 13.0 { dwell(p.bruCampus, day, 14.0, 17.0, zone, &random) }
-        dwell(p.bruFlat, day, 17.7, 19.8, zone, &random)
-        ping(p.bruFlat, day, 21.5, zone, &random)
-        ping(p.bruFlat, day, 23.0, zone, &random)
+        dwell(p.tlsFlat, day, back, back + 0.7, zone, &random)
+        if back < 13.0 { dwell(p.tlsCampus, day, 14.0, 17.0, zone, &random) }
+        dwell(p.tlsFlat, day, 17.7, 19.8, zone, &random)
+        ping(p.tlsFlat, day, 21.5, zone, &random)
+        ping(p.tlsFlat, day, 23.0, zone, &random)
     }
 
     // MARK: Imported pre-history (V4)
 
-    /// A four-day Brussels holiday in March 2026, with Athens photos before
-    /// and after it. Every date precedes the Athens Home row.
+    /// A four-day Toulouse holiday in March 2026, with Bucharest photos before
+    /// and after it. Every date precedes the Bucharest Home row.
     static func importedHoliday() -> [ImportedPingCandidate] {
-        let athens = SAClock.athens
-        let brussels = SAClock.brussels
+        let bucharest = SAClock.bucharest
+        let toulouse = SAClock.toulouse
         let p = SAPlaces.self
         var random = SARandom(seed: 0x5A_E2A5_0003)
         var out: [ImportedPingCandidate] = []
@@ -604,27 +603,27 @@ struct SATrace {
                 longitude: place.lon + random.range(-0.003, 0.003),
                 horizontalAccuracy: 10))
         }
-        photo(p.athHome, 3, 28, 13, 0, athens)
-        photo(p.athHome, 4, 5, 12, 0, athens)
-        photo(p.athHome, 4, 5, 12, 20, athens)
-        photo(p.bruHotel, 4, 10, 14, 0, brussels)
-        photo(p.bruHotel, 4, 10, 16, 30, brussels)
-        photo(p.bruHotel, 4, 10, 20, 0, brussels)
-        photo(p.bruAttraction, 4, 11, 10, 0, brussels)
-        photo(p.bruAttraction, 4, 11, 11, 15, brussels)
-        photo(p.bruHotel, 4, 11, 13, 30, brussels)
-        photo(p.bruHotel, 4, 11, 18, 0, brussels)
-        photo(p.bruHotel, 4, 11, 21, 0, brussels)
-        photo(p.bruLunch, 4, 12, 11, 0, brussels)
-        photo(p.bruHotel, 4, 12, 15, 0, brussels)
-        photo(p.bruHotel, 4, 12, 19, 30, brussels)
-        photo(p.bruHotel, 4, 13, 10, 0, brussels)
-        photo(p.bruHotel, 4, 13, 12, 30, brussels)
-        photo(p.athHome, 4, 16, 13, 0, athens)
-        photo(p.athHome, 4, 16, 13, 30, athens)
-        photo(p.athHome, 7, 1, 19, 0, athens)
-        photo(p.athHome, 12, 25, 14, 0, athens)
-        photo(p.athHome, 5, 10, 18, 0, athens, year: 2027)
+        photo(p.bucHome, 3, 28, 13, 0, bucharest)
+        photo(p.bucHome, 4, 5, 12, 0, bucharest)
+        photo(p.bucHome, 4, 5, 12, 20, bucharest)
+        photo(p.tlsHotel, 4, 10, 14, 0, toulouse)
+        photo(p.tlsHotel, 4, 10, 16, 30, toulouse)
+        photo(p.tlsHotel, 4, 10, 20, 0, toulouse)
+        photo(p.tlsAttraction, 4, 11, 10, 0, toulouse)
+        photo(p.tlsAttraction, 4, 11, 11, 15, toulouse)
+        photo(p.tlsHotel, 4, 11, 13, 30, toulouse)
+        photo(p.tlsHotel, 4, 11, 18, 0, toulouse)
+        photo(p.tlsHotel, 4, 11, 21, 0, toulouse)
+        photo(p.tlsLunch, 4, 12, 11, 0, toulouse)
+        photo(p.tlsHotel, 4, 12, 15, 0, toulouse)
+        photo(p.tlsHotel, 4, 12, 19, 30, toulouse)
+        photo(p.tlsHotel, 4, 13, 10, 0, toulouse)
+        photo(p.tlsHotel, 4, 13, 12, 30, toulouse)
+        photo(p.bucHome, 4, 16, 13, 0, bucharest)
+        photo(p.bucHome, 4, 16, 13, 30, bucharest)
+        photo(p.bucHome, 7, 1, 19, 0, bucharest)
+        photo(p.bucHome, 12, 25, 14, 0, bucharest)
+        photo(p.bucHome, 5, 10, 18, 0, bucharest, year: 2027)
         return out.sorted { $0.timestamp < $1.timestamp }
     }
 }
@@ -697,8 +696,8 @@ final class SAHarness {
     let clusterer: StayClusterer
     let classifier: TripClassifier
     let gate = PipelineGate(forTesting: ())
-    let athensShape: HomeShape
-    let brusselsShape: HomeShape
+    let bucharestShape: HomeShape
+    let toulouseShape: HomeShape
 
     private let healSuite: String
     private let healDefaults: UserDefaults
@@ -716,31 +715,31 @@ final class SAHarness {
     private(set) var healMoved = 0
     private(set) var snapshots: [SASnapshot] = []
 
-    static let installDate = SAClock.at(SATrace.firstDay, 0, SAClock.athens)
+    static let installDate = SAClock.at(SATrace.firstDay, 0, SAClock.bucharest)
     static let traceEnd = SAClock.at(SATrace.lastDay + 1, 12, SAClock.utc)
 
     static func make(_ options: SATrace.Options = .init()) async throws -> SAHarness {
         let p = SAPlaces.self
-        let athens = await HomeShapeProvider.shared.shape(
-            latitude: p.athHome.lat, longitude: p.athHome.lon)
-        let brussels = await HomeShapeProvider.shared.shape(
-            latitude: p.bruFlat.lat, longitude: p.bruFlat.lon)
-        let harness = try SAHarness(options: options, athensShape: athens, brusselsShape: brussels)
+        let bucharest = await HomeShapeProvider.shared.shape(
+            latitude: p.bucHome.lat, longitude: p.bucHome.lon)
+        let toulouse = await HomeShapeProvider.shared.shape(
+            latitude: p.tlsFlat.lat, longitude: p.tlsFlat.lon)
+        let harness = try SAHarness(options: options, bucharestShape: bucharest, toulouseShape: toulouse)
         await harness.classifier.setDissolvedRecordSink { [parked = harness.parked] records in
             parked.append(records)
         }
-        // Onboarding: the Athens Home exists before any live fix.
-        try await harness.insertHome(label: "Athens", place: p.athHome, startedAt: installDate)
+        // Onboarding: the Bucharest Home exists before any live fix.
+        try await harness.insertHome(label: "Bucharest", place: p.bucHome, startedAt: installDate)
         return harness
     }
 
-    private init(options: SATrace.Options, athensShape: HomeShape, brusselsShape: HomeShape) throws {
+    private init(options: SATrace.Options, bucharestShape: HomeShape, toulouseShape: HomeShape) throws {
         container = try TestSupport.makeInMemoryContainer()
         recorder = PingRecorder(modelContainer: container)
         clusterer = StayClusterer(modelContainer: container)
         classifier = TripClassifier(modelContainer: container)
-        self.athensShape = athensShape
-        self.brusselsShape = brusselsShape
+        self.bucharestShape = bucharestShape
+        self.toulouseShape = toulouseShape
         healSuite = "StudyAbroadScenario-\(UUID().uuidString)"
         healDefaults = UserDefaults(suiteName: healSuite)!
         fixes = SATrace.build(options)
@@ -814,8 +813,7 @@ final class SAHarness {
             },
             generateTitles: {},
             coverage: { try await classifier.homeAreaCoverage() },
-            bumpChanges: {},
-            reloadWidgets: {})
+            bumpChanges: {})
         _ = await HomeAreaHealing.healIfNeeded(defaults: healDefaults, stages: stages)
     }
 
@@ -941,14 +939,14 @@ final class SAHarness {
     // MARK: Reading the store
 
     private enum Region: String, CaseIterable {
-        case athens = "Athens centre"
-        case brussels = "Brussels centre"
+        case bucharest = "Bucharest centre"
+        case toulouse = "Toulouse centre"
         case elsewhere = "elsewhere"
     }
 
     private func region(_ latitude: Double, _ longitude: Double) -> Region {
-        if athensShape.contains(latitude: latitude, longitude: longitude) { return .athens }
-        if brusselsShape.contains(latitude: latitude, longitude: longitude) { return .brussels }
+        if bucharestShape.contains(latitude: latitude, longitude: longitude) { return .bucharest }
+        if toulouseShape.contains(latitude: latitude, longitude: longitude) { return .toulouse }
         return .elsewhere
     }
 
@@ -1094,7 +1092,7 @@ final class SAHarness {
             lines.append(String(
                 format: "trace   %ld live fixes over %.0f days (%.1f a day), gaps over 24 h: %ld, over 48 h: %ld, longest %.1f h",
                 fixes.count, span, Double(fixes.count) / span, gaps24, gaps48, longest))
-            lines.append("seeds   Athens: \(Self.describe(athensShape)); Brussels: \(Self.describe(brusselsShape))")
+            lines.append("seeds   Bucharest: \(Self.describe(bucharestShape)); Toulouse: \(Self.describe(toulouseShape))")
             lines.append("run     \(passCount) pipeline passes, \(healChecks) healing checks "
                          + "(\(healRuns) found the home area changed and ran, moving \(healMoved) trips or stays)")
         }
@@ -1121,29 +1119,29 @@ final class SAHarness {
 enum SAVariant: String, CaseIterable, Sendable {
     case v0, v1, v2, v3, v3b, v3c, v4, v5a, v5b, v6, v7, v7b, v7c, v8, v8b
 
-    /// Just before the first Belgian fix on day 0 (the airport, 12:42 local).
-    static let arrival = SAClock.at(0, 12.6, SAClock.brussels)
-    /// The evening of day 45, at the flat, after Ieper and Bedburg.
-    static let lateDeclaration = SAClock.at(45, 20.5, SAClock.brussels)
-    /// The evening of day 150, back at the Athens home.
-    static let finalReturn = SAClock.at(150, 22, SAClock.athens)
+    /// Just before the first French fix on day 0 (the airport, 12:42 local).
+    static let arrival = SAClock.at(0, 12.6, SAClock.toulouse)
+    /// The evening of day 45, at the flat, after Cahors and Encamp.
+    static let lateDeclaration = SAClock.at(45, 20.5, SAClock.toulouse)
+    /// The evening of day 150, back at the Bucharest home.
+    static let finalReturn = SAClock.at(150, 22, SAClock.bucharest)
     /// The morning of day 150, still at the flat, before the first fix of the day.
-    static let beforeLeaving = SAClock.at(150, 7, SAClock.brussels)
+    static let beforeLeaving = SAClock.at(150, 7, SAClock.toulouse)
 
     var title: String {
         switch self {
-        case .v0: "V0 nothing declared: only the Athens Home"
-        case .v1: "V1 second Home at the Brussels flat, declared at arrival, never ended"
+        case .v0: "V0 nothing declared: only the Bucharest Home"
+        case .v1: "V1 second Home at the Toulouse flat, declared at arrival, never ended"
         case .v2: "V2 late declaration on day 45, the way Settings adds a Home"
-        case .v3: "V3 as V1, Brussels Home ended at the final return, then the Brussels holiday"
-        case .v3b: "V3b as V1, the user forgets to end the Brussels Home, then the Brussels holiday"
-        case .v3c: "V3c as V1, Brussels Home ended on the last morning at the flat, before leaving"
-        case .v4: "V4 prehistory: a photo-imported Brussels holiday from before every Home, then V1"
-        case .v5a: "V5a sparse Athens weekend (one live fix, no visit), nothing declared"
-        case .v5b: "V5b sparse Athens weekend (one live fix, no visit), Brussels Home as V1"
+        case .v3: "V3 as V1, Toulouse Home ended at the final return, then the Toulouse holiday"
+        case .v3b: "V3b as V1, the user forgets to end the Toulouse Home, then the Toulouse holiday"
+        case .v3c: "V3c as V1, Toulouse Home ended on the last morning at the flat, before leaving"
+        case .v4: "V4 prehistory: a photo-imported Toulouse holiday from before every Home, then V1"
+        case .v5a: "V5a sparse Bucharest weekend (one live fix, no visit), nothing declared"
+        case .v5b: "V5b sparse Bucharest weekend (one live fix, no visit), Toulouse Home as V1"
         case .v6: "V6 as V2, but the open big trip is renamed (userEdited) before the late declaration"
-        case .v7: "V7 as V1 with four same-day returns from Dendermonde, 2 h each"
-        case .v7b: "V7b as V1 with four same-day returns from Wevelgem, 5 h each"
+        case .v7: "V7 as V1 with four same-day returns from L'Isle-Jourdain, 2 h each"
+        case .v7b: "V7b as V1 with four same-day returns from Fontanes, 5 h each"
         case .v7c: "V7c as V7b, but every visit leaves one fix on the way out and one on the way back, each 36 min before the next fix"
         case .v8: "V8 as V1, no fix on the flight day and 48 h of silence after landing"
         case .v8b: "V8b nothing declared, no fix on the flight day and 48 h of silence after landing"
@@ -1153,14 +1151,14 @@ enum SAVariant: String, CaseIterable, Sendable {
     var options: SATrace.Options {
         switch self {
         case .v5a, .v5b:
-            return .init(sparseAthensWeekend: true)
+            return .init(sparseHomeWeekend: true)
         case .v7:
-            return .init(dayTrips: Self.dayTrips(to: SAPlaces.dendermonde, dwellHours: 2))
+            return .init(dayTrips: Self.dayTrips(to: SAPlaces.isleJourdain, dwellHours: 2))
         case .v7b:
-            return .init(dayTrips: Self.dayTrips(to: SAPlaces.wevelgem, dwellHours: 5))
+            return .init(dayTrips: Self.dayTrips(to: SAPlaces.fontanes, dwellHours: 5))
         case .v7c:
             return .init(dayTrips: SATrace.dayTripDays.map {
-                .init(day: $0, place: SAPlaces.wevelgem, dwellHours: 5, fixOnTheWay: false,
+                .init(day: $0, place: SAPlaces.fontanes, dwellHours: 5, fixOnTheWay: false,
                       sparseWaypoints: true)
             })
         case .v8, .v8b:
@@ -1179,41 +1177,41 @@ enum SAVariant: String, CaseIterable, Sendable {
 
     @MainActor
     func run(_ harness: SAHarness) async throws {
-        let flat = SAPlaces.bruFlat
+        let flat = SAPlaces.tlsFlat
         switch self {
         case .v0, .v5a, .v8b:
             break
 
         case .v1, .v5b, .v8:
             await harness.advance(to: Self.arrival)
-            try await harness.declareHome(label: "Brussels", place: flat, at: Self.arrival)
+            try await harness.declareHome(label: "Toulouse", place: flat, at: Self.arrival)
 
         case .v2:
             await harness.advance(to: Self.lateDeclaration)
             await harness.pass(at: Self.lateDeclaration)
             try await harness.snapshot("V2 checkpoint: day 45, before the declaration", closing: false)
-            try await harness.declareHome(label: "Brussels", place: flat, at: Self.lateDeclaration)
+            try await harness.declareHome(label: "Toulouse", place: flat, at: Self.lateDeclaration)
             try await harness.snapshot("V2 checkpoint: day 45, right after the declaration",
                                        closing: false)
 
         case .v3:
             await harness.advance(to: Self.arrival)
-            let brussels = try await harness.declareHome(
-                label: "Brussels", place: flat, at: Self.arrival)
+            let toulouse = try await harness.declareHome(
+                label: "Toulouse", place: flat, at: Self.arrival)
             await harness.advance(to: Self.finalReturn)
-            try await harness.endHome(brussels, at: Self.finalReturn)
+            try await harness.endHome(toulouse, at: Self.finalReturn)
 
         case .v3c:
             await harness.advance(to: Self.arrival)
-            let brussels = try await harness.declareHome(
-                label: "Brussels", place: flat, at: Self.arrival)
+            let toulouse = try await harness.declareHome(
+                label: "Toulouse", place: flat, at: Self.arrival)
             await harness.advance(to: Self.beforeLeaving)
-            try await harness.endHome(brussels, at: Self.beforeLeaving)
+            try await harness.endHome(toulouse, at: Self.beforeLeaving)
 
         case .v3b:
             await harness.advance(to: Self.arrival)
-            try await harness.declareHome(label: "Brussels", place: flat, at: Self.arrival)
-            let eve = SAClock.at(231, 22, SAClock.athens)
+            try await harness.declareHome(label: "Toulouse", place: flat, at: Self.arrival)
+            let eve = SAClock.at(231, 22, SAClock.bucharest)
             await harness.advance(to: eve)
             await harness.pass(at: eve)
             try await harness.snapshot("V3b checkpoint: day 231, the evening before the holiday",
@@ -1228,30 +1226,30 @@ enum SAVariant: String, CaseIterable, Sendable {
             await harness.pass(at: Self.arrival)
             try await harness.snapshot("V4 checkpoint: day 0 on landing, before the declaration",
                                        closing: false)
-            try await harness.declareHome(label: "Brussels", place: flat, at: Self.arrival)
+            try await harness.declareHome(label: "Toulouse", place: flat, at: Self.arrival)
             try await harness.snapshot(
                 "V4 checkpoint: day 0, after the declaration and its healing check", closing: false)
 
         case .v6:
-            let renameTime = SAClock.at(44, 21, SAClock.brussels)
+            let renameTime = SAClock.at(44, 21, SAClock.toulouse)
             await harness.advance(to: renameTime)
-            try await harness.renameOpenTrip("Erasmus", at: renameTime)
+            try await harness.renameOpenTrip("Semester", at: renameTime)
             await harness.advance(to: Self.lateDeclaration)
-            try await harness.declareHome(label: "Brussels", place: flat, at: Self.lateDeclaration)
+            try await harness.declareHome(label: "Toulouse", place: flat, at: Self.lateDeclaration)
             try harness.noteTripStays(since: renameTime)
             try await harness.snapshot("V6 checkpoint: day 45, right after the declaration",
                                        closing: false)
 
         case .v7, .v7b, .v7c:
             await harness.advance(to: Self.arrival)
-            try await harness.declareHome(label: "Brussels", place: flat, at: Self.arrival)
+            try await harness.declareHome(label: "Toulouse", place: flat, at: Self.arrival)
             let name = self == .v7 ? "V7" : (self == .v7b ? "V7b" : "V7c")
             for (index, day) in SATrace.dayTripDays.enumerated() {
                 if index == 2 {
                     // The third return. The last fix of the day is at 23:00
                     // local; this pass runs before that night's healing check.
                     await harness.advance(to: SAClock.at(day, 20.9, SAClock.utc))
-                    await harness.pass(at: SAClock.at(day, 23.2, SAClock.brussels))
+                    await harness.pass(at: SAClock.at(day, 23.2, SAClock.toulouse))
                     try await harness.snapshot(
                         "\(name) checkpoint: evening of visit 3 (day \(day)), before that night's healing check",
                         closing: false)
@@ -1353,34 +1351,34 @@ struct StudyAbroadScenarioTests {
 
     @Test("premises: real home seeds resolve, and the trace's places sit where the scenario assumes")
     func premises() async throws {
-        let athens = await HomeShapeProvider.shared.shape(
-            latitude: P.athHome.lat, longitude: P.athHome.lon)
-        let brussels = await HomeShapeProvider.shared.shape(
-            latitude: P.bruFlat.lat, longitude: P.bruFlat.lon)
+        let bucharest = await HomeShapeProvider.shared.shape(
+            latitude: P.bucHome.lat, longitude: P.bucHome.lon)
+        let toulouse = await HomeShapeProvider.shared.shape(
+            latitude: P.tlsFlat.lat, longitude: P.tlsFlat.lon)
         var lines = ["", "=== Premises: where each place sits ==="]
         lines.append("place".padding(toLength: 30, withPad: " ", startingAt: 0)
-                     + "in Athens seed  km beyond  in Brussels seed  km beyond  airport")
+                     + "in Bucharest seed  km beyond  in Toulouse seed  km beyond  airport")
         for place in P.probes {
             let coordinate = CLLocationCoordinate2D(latitude: place.lat, longitude: place.lon)
             lines.append(place.name.padding(toLength: 30, withPad: " ", startingAt: 0) + String(
                 format: "%@  %9.1f  %@  %9.1f  %@",
-                (athens.contains(latitude: place.lat, longitude: place.lon) ? "yes" : "no")
+                (bucharest.contains(latitude: place.lat, longitude: place.lon) ? "yes" : "no")
                     .padding(toLength: 14, withPad: " ", startingAt: 0),
-                athens.distanceKm(toLatitude: place.lat, longitude: place.lon),
-                (brussels.contains(latitude: place.lat, longitude: place.lon) ? "yes" : "no")
+                bucharest.distanceKm(toLatitude: place.lat, longitude: place.lon),
+                (toulouse.contains(latitude: place.lat, longitude: place.lon) ? "yes" : "no")
                     .padding(toLength: 16, withPad: " ", startingAt: 0),
-                brussels.distanceKm(toLatitude: place.lat, longitude: place.lon),
+                toulouse.distanceKm(toLatitude: place.lat, longitude: place.lon),
                 AirportDetector.shared.isNearAirport(coordinate) ? "yes" : "no"))
         }
         SAReport.emit(lines.joined(separator: "\n"))
 
-        for place in P.athensLife {
-            #expect(athens.contains(latitude: place.lat, longitude: place.lon),
-                    "\(place.name) must be ordinary Athens life")
+        for place in P.bucharestLife {
+            #expect(bucharest.contains(latitude: place.lat, longitude: place.lon),
+                    "\(place.name) must be ordinary Bucharest life")
         }
-        for place in P.brusselsLife {
-            #expect(brussels.contains(latitude: place.lat, longitude: place.lon),
-                    "\(place.name) must be ordinary Brussels life")
+        for place in P.toulouseLife {
+            #expect(toulouse.contains(latitude: place.lat, longitude: place.lon),
+                    "\(place.name) must be ordinary Toulouse life")
         }
     }
 
@@ -1389,26 +1387,26 @@ struct StudyAbroadScenarioTests {
     // Spans are whole scenario days in UTC ("d0→d60"); day 0 is the flight out.
     // These expectations describe the observed classification output.
 
-    /// Ieper (day 18), Bedburg (days 39 to 41), Amsterdam (days 100 to 105).
+    /// Cahors (day 18), Encamp (days 39 to 41), Montpellier (days 100 to 105).
     private static let excursions = ["d18→d18", "d39→d41", "d100→d105"]
     private static let holiday = "d232→d236"
 
-    @Test("V0 nothing declared: only the Athens Home",
+    @Test("V0 nothing declared: only the Bucharest Home",
           .enabled(if: StudyAbroadScenarioTests.requested, StudyAbroadScenarioTests.optIn))
     func v0NothingDeclared() async throws {
         let run = try await report(.v0)
-        // The weekend in Athens cuts the semester in two; the excursions sit inside.
+        // The weekend in Bucharest cuts the semester in two; the excursions sit inside.
         #expect(run.closing.spans == ["d0→d60", "d63→d150", Self.holiday])
         #expect(run.closing.travelDays == [2026: 0, 2027: 143, 2028: 11])
-        #expect(run.closing.homeStaysByHome.keys.sorted() == ["Athens"])
+        #expect(run.closing.homeStaysByHome.keys.sorted() == ["Bucharest"])
     }
 
-    @Test("V1 second Home at the Brussels flat, declared at arrival, never ended",
+    @Test("V1 second Home at the Toulouse flat, declared at arrival, never ended",
           .enabled(if: StudyAbroadScenarioTests.requested, StudyAbroadScenarioTests.optIn))
     func v1SecondHomeAtArrival() async throws {
         let run = try await report(.v1)
         // The excursions are trips of their own; neither flight day nor the
-        // later Brussels holiday is travel.
+        // later Toulouse holiday is travel.
         #expect(run.closing.spans == Self.excursions)
         #expect(run.closing.travelDays == [2026: 0, 2027: 10, 2028: 0])
     }
@@ -1420,19 +1418,19 @@ struct StudyAbroadScenarioTests {
         let before = try #require(run.all.first)
         let after = try #require(run.all.dropFirst().first)
         #expect(before.spans == ["d0→open"])
-        // The Home backdates to the return from Bedburg, not to the arrival:
-        // days 0 to 41 stay one completed trip with Ieper and Bedburg inside.
+        // The Home backdates to the return from Encamp, not to the arrival:
+        // days 0 to 41 stay one completed trip with Cahors and Encamp inside.
         #expect(after.spans == ["d0→d41"])
-        #expect(after.homeStartDays["Brussels"].map { Int($0) } == 41)
+        #expect(after.homeStartDays["Toulouse"].map { Int($0) } == 41)
         #expect(run.closing.spans == ["d0→d41", "d100→d105"])
-        // Bedburg lies in no metro area; the geocoder names it by Cologne, the
-        // big city nearby. The station fix on the way to Ieper is a transit stop.
-        #expect(run.closing.trips.first?.summary == "Ieper, Cologne")
-        #expect(before.trips.first?.summary == "Brussels, Ieper, Cologne")
+        // Encamp lies in no metro area, so the trip names each village its
+        // stays fall in. The station fix on the way to Cahors is a transit stop.
+        #expect(run.closing.trips.first?.summary == "Cahors, Canillo, Les Bons, Encamp")
+        #expect(before.trips.first?.summary == "Toulouse, Cahors, Canillo, Les Bons, Encamp")
         #expect(run.closing.travelDays == [2026: 0, 2027: 48, 2028: 0])
     }
 
-    @Test("V3 as V1, Brussels Home ended at the final return, then the Brussels holiday",
+    @Test("V3 as V1, Toulouse Home ended at the final return, then the Toulouse holiday",
           .enabled(if: StudyAbroadScenarioTests.requested, StudyAbroadScenarioTests.optIn))
     func v3EndedAtFinalReturn() async throws {
         let run = try await report(.v3)
@@ -1440,7 +1438,7 @@ struct StudyAbroadScenarioTests {
         #expect(run.closing.travelDays == [2026: 0, 2027: 10, 2028: 5])
     }
 
-    @Test("V3b as V1, the user forgets to end the Brussels Home, then the Brussels holiday",
+    @Test("V3b as V1, the user forgets to end the Toulouse Home, then the Toulouse holiday",
           .enabled(if: StudyAbroadScenarioTests.requested, StudyAbroadScenarioTests.optIn))
     func v3bNeverEnded() async throws {
         let run = try await report(.v3b)
@@ -1449,7 +1447,7 @@ struct StudyAbroadScenarioTests {
         #expect(run.closing.travelDays == [2026: 0, 2027: 10, 2028: 0])
     }
 
-    @Test("V3c as V1, Brussels Home ended on the last morning at the flat, before leaving",
+    @Test("V3c as V1, Toulouse Home ended on the last morning at the flat, before leaving",
           .enabled(if: StudyAbroadScenarioTests.requested, StudyAbroadScenarioTests.optIn))
     func v3cEndedBeforeLeaving() async throws {
         let run = try await report(.v3c)
@@ -1458,7 +1456,7 @@ struct StudyAbroadScenarioTests {
         #expect(run.closing.travelDays == [2026: 0, 2027: 10, 2028: 6])
     }
 
-    @Test("V4 prehistory: a photo-imported Brussels holiday from before every Home, then V1",
+    @Test("V4 prehistory: a photo-imported Toulouse holiday from before every Home, then V1",
           .enabled(if: StudyAbroadScenarioTests.requested, StudyAbroadScenarioTests.optIn))
     func v4ImportedPrehistory() async throws {
         let run = try await report(.v4)
@@ -1467,17 +1465,17 @@ struct StudyAbroadScenarioTests {
         #expect(imported.trips.count == 1)
         #expect(imported.travelDays[2026] == 4)
         #expect(landing.trips.count == 1)
-        // Declaring the Brussels Home dissolves the 2026 holiday at the healing
+        // Declaring the Toulouse Home dissolves the 2026 holiday at the healing
         // check that follows the save; its stays become home stays.
         #expect(declared.trips.isEmpty)
         #expect(declared.dissolvedTrips == 1)
         #expect(declared.travelDays[2026] == 0)
-        #expect(declared.homeStaysByHome["Brussels"] == imported.trips.first?.stays)
+        #expect(declared.homeStaysByHome["Toulouse"] == imported.trips.first?.stays)
         #expect(run.closing.spans == Self.excursions)
         #expect(run.closing.dissolvedTrips == 1)
     }
 
-    @Test("V5a sparse Athens weekend (one live fix, no visit), nothing declared",
+    @Test("V5a sparse Bucharest weekend (one live fix, no visit), nothing declared",
           .enabled(if: StudyAbroadScenarioTests.requested, StudyAbroadScenarioTests.optIn))
     func v5aSparseWeekendNothingDeclared() async throws {
         let run = try await report(.v5a)
@@ -1486,7 +1484,7 @@ struct StudyAbroadScenarioTests {
         #expect(run.closing.travelDays == [2026: 0, 2027: 145, 2028: 11])
     }
 
-    @Test("V5b sparse Athens weekend (one live fix, no visit), Brussels Home as V1",
+    @Test("V5b sparse Bucharest weekend (one live fix, no visit), Toulouse Home as V1",
           .enabled(if: StudyAbroadScenarioTests.requested, StudyAbroadScenarioTests.optIn))
     func v5bSparseWeekendSecondHome() async throws {
         let run = try await report(.v5b)
@@ -1500,23 +1498,23 @@ struct StudyAbroadScenarioTests {
         let run = try await report(.v6)
         let after = try #require(run.all.first)
         // The Home backdates as in V2, but no stay of the renamed trip is
-        // reset: the trip stays open and no Brussels stay is a home stay yet.
+        // reset: the trip stays open and no Toulouse stay is a home stay yet.
         #expect(after.spans == ["d0→open"])
-        #expect(after.homeStartDays["Brussels"].map { Int($0) } == 41)
-        #expect(after.homeStaysByHome["Brussels"] == nil)
+        #expect(after.homeStartDays["Toulouse"].map { Int($0) } == 41)
+        #expect(after.homeStaysByHome["Toulouse"] == nil)
         let big = try #require(run.closing.trips.first)
         // The trip keeps the evening at the flat that began before the
         // declaration: one stay with the short outing nearby, which the
         // night's silence extends past midnight UTC, so the trip ends on day 46.
         #expect(run.closing.spans == ["d0→d46", "d100→d105"])
         #expect(big.userEdited)
-        #expect(big.customName == "Erasmus")
+        #expect(big.customName == "Semester")
         #expect(run.closing.travelDays == [2026: 0, 2027: 53, 2028: 0])
     }
 
-    @Test("V7 as V1 with four same-day returns from Dendermonde, 2 h each",
+    @Test("V7 as V1 with four same-day returns from L'Isle-Jourdain, 2 h each",
           .enabled(if: StudyAbroadScenarioTests.requested, StudyAbroadScenarioTests.optIn))
-    func v7DendermondeOrbit() async throws {
+    func v7IsleJourdainOrbit() async throws {
         let run = try await report(.v7)
         // Tables: after visit 1, after visit 2, evening of visit 3, after
         // visit 3, after visit 4, closing.
@@ -1536,27 +1534,28 @@ struct StudyAbroadScenarioTests {
         #expect(run.closing.dissolvedTrips == 0)
     }
 
-    @Test("V7b as V1 with four same-day returns from Wevelgem, 5 h each",
+    @Test("V7b as V1 with four same-day returns from Fontanes, 5 h each",
           .enabled(if: StudyAbroadScenarioTests.requested, StudyAbroadScenarioTests.optIn))
-    func v7bWevelgemOrbit() async throws {
+    func v7bFontanesOrbit() async throws {
         let run = try await report(.v7b)
         // Tables: after visit 1, after visit 2, evening of visit 3, after
         // visit 3, after visit 4, closing.
         try #require(run.all.count == 6)
-        // Visits 1 and 2 are trips. The third return teaches a disc, and that
-        // night's healing dissolves every visit inside it: a fix on the way
-        // (visits 1 and 3) is a transit stop and keeps no trip. Visit 3 is a
-        // trip only from the noon pass, which runs before the disc exists,
-        // until that night. Visit 4 is home time.
+        // Visits 1 and 2 are trips. The third return teaches a disc; by that
+        // evening's pass visit 3 is a destination stay with no trip, and that
+        // night's healing makes it home and dissolves both earlier visits: a
+        // fix on the way (visits 1 and 3) is a transit stop and keeps no trip.
+        // Visit 4 is home time.
         #expect(run.all[0].spans == ["d18→d18", "d25→d25"])
         #expect(run.all[1].spans == ["d18→d18", "d25→d25", "d39→d41", "d53→d53"])
-        #expect(run.all[2].spans == run.all[1].spans + ["d81→d81"])
+        #expect(run.all[2].spans == run.all[1].spans)
+        #expect(run.all[2].triplessDestinations == 1)
         #expect(run.all[2].learnedDiscs == 1)
         #expect(run.all[3].spans == ["d18→d18", "d39→d41"])
-        #expect(run.all[3].dissolvedTrips == 3)
+        #expect(run.all[3].dissolvedTrips == 2)
         #expect(run.all[4].spans == Self.excursions)
         #expect(run.closing.spans == Self.excursions)
-        #expect(run.closing.dissolvedTrips == 3)
+        #expect(run.closing.dissolvedTrips == 2)
         #expect(run.closing.travelDays == [2026: 0, 2027: 10, 2028: 0])
     }
 
@@ -1568,7 +1567,7 @@ struct StudyAbroadScenarioTests {
         // The two single-fix stays on the way get about 18 minutes each from
         // the clusterer's midpoint extension, which meets the orbit's 30-minute
         // dwell floor: the waypoint earns a disc of its own on the third
-        // return, and healing then dissolves BOTH earlier Wevelgem trips.
+        // return, and healing then dissolves BOTH earlier Fontanes trips.
         #expect(run.all[0].spans == ["d18→d18", "d25→d25"])
         #expect(run.all[1].spans == ["d18→d18", "d25→d25", "d39→d41", "d53→d53"])
         #expect(run.all[2].learnedDiscs == 2)
@@ -1592,7 +1591,7 @@ struct StudyAbroadScenarioTests {
           .enabled(if: StudyAbroadScenarioTests.requested, StudyAbroadScenarioTests.optIn))
     func v8bSilentArrivalNothingDeclared() async throws {
         let run = try await report(.v8b)
-        // The trip starts with the first Brussels fix, two days after landing.
+        // The trip starts with the first Toulouse fix, two days after landing.
         #expect(run.closing.spans == ["d2→d60", "d63→d150", Self.holiday])
         #expect(run.closing.travelDays == [2026: 0, 2027: 141, 2028: 11])
     }

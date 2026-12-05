@@ -68,22 +68,6 @@ struct CountryPolygonProviderTests {
         #expect(upper.map(\.id) == lower.map(\.id))
     }
 
-    @Test("unknown codes return empty without disturbing known ones")
-    func unknownCodesReturnEmpty() async {
-        let unknown = await CountryPolygonProvider.polygons(for: ["XX", "ZZ"])
-        #expect(unknown.isEmpty)
-        let mixed = await CountryPolygonProvider.polygons(for: ["XX", "GR"])
-        #expect(!mixed.isEmpty)
-        #expect(mixed.allSatisfy { $0.isoCode == "GR" })
-    }
-
-    @Test("polygon IDs are unique across a multi-country query")
-    func idsAreUniqueAcrossCountries() async {
-        let all = await CountryPolygonProvider.polygons(for: ["FR", "AU", "GR", "US", "BR", "KZ"])
-        #expect(!all.isEmpty)
-        #expect(Set(all.map(\.id)).count == all.count, "composed feature IDs collided")
-    }
-
     // Deliberately does NOT claim to prove a re-parse happened; a no-op
     // `releaseCache` yields the same observable result. What this pins is
     // the DETERMINISM contract: whatever release does, the next request

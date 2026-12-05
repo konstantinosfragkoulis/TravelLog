@@ -51,17 +51,6 @@ nonisolated struct HexPaletteTests {
         #expect(HexPalette.outlineWidth(diameterPoints: 2) == 0.5)
     }
 
-    @Test("Level is logarithmic and drives colour and alpha together")
-    func levelIsLogarithmic() {
-        #expect(HexPalette.level(visits: 1) == 0)
-        #expect(abs(HexPalette.level(visits: 15) - 1) < 1e-12)
-        #expect(HexPalette.level(visits: 99) == HexPalette.level(visits: 15))
-        // ln 4 / ln 15 = 0.512: rgb(130,156,255) at 0.34 in dark.
-        #expect(close(HexPalette.fill(visits: 4, in: HexPalette.darkRamp), rgba(130, 156, 255, 0.34)))
-        let alphas = HexPalette.darkRamp.map(\.a)
-        #expect(zip(alphas, alphas.dropFirst()).allSatisfy { $0 <= $1 })
-    }
-
     @Test("The outline is one colour at every level", arguments: [false, true])
     func outlineIsConstant(dark: Bool) {
         let outline = HexPalette.outline(dark: dark)

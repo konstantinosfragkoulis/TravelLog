@@ -4,7 +4,6 @@
 //
 
 import Foundation
-import SwiftData
 import os.log
 
 // MARK: - Importer
@@ -24,10 +23,19 @@ import os.log
 ///     the original store owed, and a processed one already backs its stay.
 ///   - **Idempotent by UUID:** a trip whose id already exists is skipped
 ///     wholesale (importing the same backup twice is a no-op); a stay, ping,
-///     Visit or record whose id exists is skipped individually.
-///   - **Hex cells keep their ids and re-entry counts.** A cell the store
-///     holds under another id absorbs the file's as the deduplicator would,
-///     and keeps its own id (`restoreHexVisits`).
+///     Visit or record whose id exists is skipped individually. Ids are
+///     unique per table in the store, so an entry repeating an id earlier in
+///     the file is skipped too (or merged where the rules below say so),
+///     never written as a twin, and a reused id is checked against every
+///     stored row of its table before insert.
+///   - **Natural keys:** hex cells are keyed by H3 cell and Wrapped recaps
+///     by year. A cell or year the store holds absorbs the file's entries as
+///     the deduplicators would and keeps its id; any other lands once, its
+///     entries merged, under the natural-key id (`restoreHexVisits`,
+///     `restoreRecords`).
+///   - **Accounted:** the outcome's `ledger` says, per table, how many file
+///     entries were imported, merged or skipped and why; the preview's
+///     `idCollisions` counts repeated identities before anything is written.
 ///
 /// Gate contract: callers wrap `importTrips(from:)` in
 /// `PipelineGate.shared.runReturning` — a store-mutating operation like
@@ -37,8 +45,14 @@ import os.log
 /// (`pendingGeocodes()`); the caller runs `healPendingGeocodes(_:)` AFTER
 /// its unit ends (never inside one — the gate is non-reentrant), which
 /// resolves ungated and applies in short per-chunk gate units.
-@ModelActor
-actor TripDataImporter {
+actor TripDataImporter: ModelActor {
+    nonisolated let modelContainer: ModelContainer
+    let modelContext: ModelContext
+
+    init(modelContainer: ModelContainer) {
+        self.modelContainer = modelContainer
+        modelContext = ModelContext(modelContainer)
+    }
     let logger = Logger(subsystem: "com.travellog.app", category: "TripDataImporter")
     private struct DeferredTitleArtifacts {
         let trip: Trip
@@ -186,6 +200,20 @@ actor TripDataImporter {
         }
         let retainedRevisions = retainedTemporaryHomeRevisions(
             stored: storedTemporaryHomeRows, payload: payload)
+        // Per-table accounting of every file entry (`ImportOutcome.ledger`).
+        var ledger = RestoreLedger()
+        let storedTripIDs = existingTripIDs
+        let storedStayIDs = existingStayIDs
+        ledger.entries(.trip, payload.trips.count + payload.malformedTrips)
+        ledger.skipped(.trip, .malformed, payload.malformedTrips)
+        ledger.entries(.stay, payload.totalStays + payload.malformedStays)
+        ledger.skipped(.stay, .malformed, payload.malformedStays)
+        let fileTitleEntries = payload.trips.reduce(0) { $0 + $1.localizedTitles.count }
+        ledger.entries(.tripTitleVariant, fileTitleEntries)
+        let collisions = payload.idCollisions()
+        if !collisions.isEmpty {
+            logger.info("JSON import identity collisions in the file: \(collisions.summary, privacy: .public)")
+        }
 
         // v11: declared temporary homes, id-idempotent like Homes. A row
         // already in the store wins over the file: a backup never rewrites
@@ -221,22 +249,41 @@ actor TripDataImporter {
             for tripID in keptTripIDs { temporaryHome.addKeptTrip(tripID) }
             return temporaryHome
         }
+        // v13 (applied below): a declaration the store keeps takes the file's
+        // kept trips it lacks on every row, and nothing else: kept trips only
+        // grow, and its content, revision and `modifiedAt` stay as they are.
+        let keptTripMerges = keptTripsToMerge(payload, into: storedTemporaryHomeRows)
+        ledger.entries(.temporaryHome, payload.temporaryHomes.count + payload.removedTemporaryHomes.count)
         var insertedTemporaryHomeIDs: [UUID] = []
         var knownTemporaryHomeIDs = existingTemporaryHomeIDs
-        for imported in payload.temporaryHomes
-        where !knownTemporaryHomeIDs.contains(imported.id)
-            && !fileRemovedTemporaryHomeIDs.contains(imported.id) {
+        var seenLiveTemporaryHomeIDs = Set<UUID>()
+        for imported in payload.temporaryHomes {
+            let firstEntry = seenLiveTemporaryHomeIDs.insert(imported.id).inserted
+            if fileRemovedTemporaryHomeIDs.contains(imported.id) {
+                ledger.skipped(.temporaryHome, .removedInFile)
+                continue
+            }
+            if existingTemporaryHomeIDs.contains(imported.id) {
+                if keptTripMerges[imported.id] != nil {
+                    ledger.merged(.temporaryHome)
+                } else {
+                    ledger.skipped(.temporaryHome, firstEntry ? .alreadyStored : .duplicateInFile)
+                }
+                continue
+            }
+            if knownTemporaryHomeIDs.contains(imported.id) {
+                // The row its first entry landed as carries this entry's kept trips.
+                ledger.merged(.temporaryHome)
+                continue
+            }
             let temporaryHome = newTemporaryHome(
                 imported, keptTripIDs: fileKeptTripIDs[imported.id] ?? [])
             modelContext.insert(temporaryHome)
             knownTemporaryHomeIDs.insert(imported.id)
             insertedTemporaryHomeIDs.append(imported.id)
+            ledger.imported(.temporaryHome)
         }
 
-        // v13: a declaration the store keeps takes the file's kept trips it
-        // lacks on every row, and nothing else: kept trips only grow, and its
-        // content, revision and `modifiedAt` stay as they are.
-        let keptTripMerges = keptTripsToMerge(payload, into: storedTemporaryHomeRows)
         let storedTemporaryHomeRowsByID = Dictionary(
             grouping: storedTemporaryHomeRows, by: \.id)
         for (id, tripIDs) in keptTripMerges {
@@ -267,17 +314,27 @@ actor TripDataImporter {
                 return outcome
             }
             let storedRowsByID = Dictionary(grouping: storedRows, by: \.id)
-            var removedIDs = HomeAnchors.removedIDs(storedRows)
+            let storedRemovedIDs = HomeAnchors.removedIDs(storedRows)
+            var removedIDs = storedRemovedIDs
             for imported in payload.removedTemporaryHomes {
-                guard let removedAt = imported.removedAt,
-                      !removedIDs.contains(imported.id) else { continue }
+                guard let removedAt = imported.removedAt else {
+                    ledger.skipped(.temporaryHome, .noRemovalDate)
+                    continue
+                }
+                guard !removedIDs.contains(imported.id) else {
+                    ledger.skipped(.temporaryHome,
+                                   storedRemovedIDs.contains(imported.id) ? .alreadyStored : .duplicateInFile)
+                    continue
+                }
                 if let rows = storedRowsByID[imported.id] {
                     for row in rows { row.removedAt = removedAt }
+                    ledger.merged(.temporaryHome)
                 } else {
                     let temporaryHome = newTemporaryHome(
                         imported, keptTripIDs: fileKeptTripIDs[imported.id] ?? [])
                     temporaryHome.removedAt = removedAt
                     modelContext.insert(temporaryHome)
+                    ledger.imported(.temporaryHome)
                 }
                 removedIDs.insert(imported.id)
                 appliedTemporaryHomeRemovalIDs.append(imported.id)
@@ -300,6 +357,8 @@ actor TripDataImporter {
         for importedTrip in payload.trips {
             if existingTripIDs.contains(importedTrip.id) {
                 skippedExistingTrips += 1
+                ledger.skipped(.trip, storedTripIDs.contains(importedTrip.id) ? .alreadyStored : .duplicateInFile)
+                ledger.skipped(.stay, .parentNotRestored, importedTrip.stays.count)
                 if !titleCompletionTripIDs.contains(importedTrip.id),
                    let target = titleCompletionTarget(
                        for: importedTrip,
@@ -359,12 +418,14 @@ actor TripDataImporter {
             }) {
                 guard !existingStayIDs.contains(importedStay.id) else {
                     skippedInvalidStays += 1
+                    ledger.skipped(.stay, storedStayIDs.contains(importedStay.id) ? .alreadyStored : .duplicateInFile)
                     continue
                 }
                 // Degenerate coordinates that H3 can't index are skipped,
                 // the photo-import path's policy.
                 guard let h3Index = importedStay.admittedH3Index else {
                     skippedInvalidStays += 1
+                    ledger.skipped(.stay, .invalidCoordinates)
                     continue
                 }
 
@@ -376,6 +437,7 @@ actor TripDataImporter {
                 attachedStays.append(stay)
                 existingStayIDs.insert(importedStay.id)
                 insertedStays += 1
+                ledger.imported(.stay)
             }
 
             // Phantom-trip guard: the Trip row is
@@ -388,8 +450,10 @@ actor TripDataImporter {
             // name, Favorite and photo choices come back with it.
             if attached == 0 && !ownedEmptyTrips.admits(importedTrip) {
                 modelContext.delete(trip)
+                ledger.skipped(.trip, .emptyTrip)
                 continue
             }
+            ledger.imported(.trip)
             tripsInsertedThisRun.append(trip)
 
             // AI title/summary artifacts describe the complete exported trip.
@@ -491,16 +555,19 @@ actor TripDataImporter {
             .sorted(by: { $0.startTime < $1.startTime }) {
             guard !existingStayIDs.contains(importedStay.id) else {
                 skippedInvalidStays += 1
+                ledger.skipped(.stay, storedStayIDs.contains(importedStay.id) ? .alreadyStored : .duplicateInFile)
                 continue
             }
             guard let h3Index = importedStay.admittedH3Index else {
                 skippedInvalidStays += 1
+                ledger.skipped(.stay, .invalidCoordinates)
                 continue
             }
             _ = insertImportedStay(
                 importedStay, h3Index: h3Index, retainedRevisions: retainedRevisions)
             existingStayIDs.insert(importedStay.id)
             insertedStays += 1
+            ledger.imported(.stay)
         }
 
         // v6: declared home rows before their overrides (era anchors
@@ -529,7 +596,12 @@ actor TripDataImporter {
                 return outcome
             }
             var existingHomeIDs = fetchedHomeIDs
-            for imported in payload.homes where !existingHomeIDs.contains(imported.id) {
+            ledger.entries(.home, payload.homes.count)
+            for imported in payload.homes {
+                guard !existingHomeIDs.contains(imported.id) else {
+                    ledger.skipped(.home, fetchedHomeIDs.contains(imported.id) ? .alreadyStored : .duplicateInFile)
+                    continue
+                }
                 let home = Home(
                     label: imported.label,
                     latitude: imported.latitude, longitude: imported.longitude,
@@ -543,6 +615,7 @@ actor TripDataImporter {
                 modelContext.insert(home)
                 existingHomeIDs.insert(imported.id)
                 insertedHomes += 1
+                ledger.imported(.home)
             }
         }
 
@@ -564,8 +637,13 @@ actor TripDataImporter {
                 return outcome
             }
             var existingPlaceIDs = fetchedPlaceIDs
-            for imported in payload.routinePlaces
-            where !existingPlaceIDs.contains(imported.id) {
+            ledger.entries(.routinePlace, payload.routinePlaces.count)
+            for imported in payload.routinePlaces {
+                guard !existingPlaceIDs.contains(imported.id) else {
+                    ledger.skipped(.routinePlace,
+                                   fetchedPlaceIDs.contains(imported.id) ? .alreadyStored : .duplicateInFile)
+                    continue
+                }
                 let place = RoutinePlace(
                     label: imported.label,
                     latitude: imported.latitude, longitude: imported.longitude,
@@ -577,6 +655,7 @@ actor TripDataImporter {
                 modelContext.insert(place)
                 existingPlaceIDs.insert(imported.id)
                 insertedRoutinePlaces += 1
+                ledger.imported(.routinePlace)
             }
         }
 
@@ -598,12 +677,18 @@ actor TripDataImporter {
                 return outcome
             }
             var existingOverrideIDs = fetchedOverrideIDs
-            for imported in payload.homeAreaOverrides
-            where !existingOverrideIDs.contains(imported.id) {
+            ledger.entries(.homeAreaOverride, payload.homeAreaOverrides.count)
+            for imported in payload.homeAreaOverrides {
+                guard !existingOverrideIDs.contains(imported.id) else {
+                    ledger.skipped(.homeAreaOverride,
+                                   fetchedOverrideIDs.contains(imported.id) ? .alreadyStored : .duplicateInFile)
+                    continue
+                }
                 // Only KNOWN kinds land (the summarySourceRaw rule) — a
                 // hand-edited file can't smuggle a value the membership
                 // would misread.
                 guard let kind = HomeAreaOverride.Kind(rawValue: imported.kindRaw) else {
+                    ledger.skipped(.homeAreaOverride, .unknownKind)
                     continue
                 }
                 let row = HomeAreaOverride(
@@ -618,6 +703,7 @@ actor TripDataImporter {
                 modelContext.insert(row)
                 existingOverrideIDs.insert(imported.id)
                 insertedOverrides += 1
+                ledger.imported(.homeAreaOverride)
             }
         }
 
@@ -639,12 +725,16 @@ actor TripDataImporter {
                 return outcome
             }
             var existingVisitIDs = fetchedVisitIDs
+            ledger.entries(.visit, payload.visits.count)
             for imported in payload.visits
                 .sorted(by: {
                     ($0.arrivalDate, $0.id.uuidString)
                         < ($1.arrivalDate, $1.id.uuidString)
-                })
-            where !existingVisitIDs.contains(imported.id) {
+                }) {
+                guard !existingVisitIDs.contains(imported.id) else {
+                    ledger.skipped(.visit, fetchedVisitIDs.contains(imported.id) ? .alreadyStored : .duplicateInFile)
+                    continue
+                }
                 modelContext.insert(Visit(
                     id: imported.id,
                     arrivalDate: imported.arrivalDate,
@@ -659,8 +749,12 @@ actor TripDataImporter {
                     isProcessed: imported.isProcessed))
                 existingVisitIDs.insert(imported.id)
                 insertedVisits += 1
+                ledger.imported(.visit)
             }
         }
+        // Damaged Visit entries the parser dropped.
+        ledger.entries(.visit, payload.malformedVisits)
+        ledger.skipped(.visit, .malformed, payload.malformedVisits)
 
         // Photo choices land with the final transaction, only on a trip that
         // exists after this import (stored, or inserted by this run), and only
@@ -685,8 +779,9 @@ actor TripDataImporter {
                     skippedExistingTrips: skippedExistingTrips,
                     skippedInvalidStays: skippedInvalidStays)
             }
-            let hidden = Self.photoChoicesToRestore(
+            let hidden = Self.photoChoiceRestorePlan(
                 payload.hiddenPhotos, held: held.hidden, tripIDs: tripIDsAfterImport)
+            hidden.tally(into: &ledger, as: .hiddenPhoto)
             for choice in hidden.restore {
                 let row = HiddenPhoto(localIdentifier: choice.localIdentifier, tripID: choice.tripID)
                 row.id = choice.id
@@ -694,8 +789,9 @@ actor TripDataImporter {
                 row.hiddenAt = choice.chosenAt
                 modelContext.insert(row)
             }
-            let pinned = Self.photoChoicesToRestore(
+            let pinned = Self.photoChoiceRestorePlan(
                 payload.pinnedPhotos, held: held.pinned, tripIDs: tripIDsAfterImport)
+            pinned.tally(into: &ledger, as: .pinnedPhoto)
             for choice in pinned.restore {
                 let row = PinnedPhoto(localIdentifier: choice.localIdentifier, tripID: choice.tripID)
                 row.id = choice.id
@@ -711,7 +807,8 @@ actor TripDataImporter {
         // cells land with the final transaction too.
         let insertedRecordRows: Int
         do {
-            insertedRecordRows = try restoreRecords(payload) + restoreHexVisits(payload.hexVisits)
+            let records = try restoreRecords(payload, ledger: &ledger)
+            insertedRecordRows = try records + restoreHexVisits(payload.hexVisits, ledger: &ledger)
         } catch {
             return failImport(
                 "JSON import record read failed: \(error.localizedDescription)",
@@ -776,6 +873,14 @@ actor TripDataImporter {
                 Self.expectedActiveHomeTitleInputs(of: payload),
                 try TripTitleStore.fetchActiveHomeTitleInputs(in: modelContext))
             if importedTitlesStillMatch {
+                // Variant ids are unique in the store: one the store holds
+                // (on this trip or any other), or that an earlier entry of
+                // this file landed, is not inserted again.
+                var storedVariantIDs = Set<UUID>()
+                if !deferredTitleArtifacts.isEmpty {
+                    storedVariantIDs = Set(try modelContext.fetch(FetchDescriptor<TripTitleVariant>()).map(\.id))
+                }
+                var knownVariantIDs = storedVariantIDs
                 for artifacts in deferredTitleArtifacts
                 where !artifacts.trip.isDeleted {
                     if artifacts.completesExistingTrip {
@@ -786,11 +891,19 @@ actor TripDataImporter {
                     // Derivatives carry no independent authority: restore
                     // only deterministic winners for this exact canonical
                     // source and revision.
-                    for importedTitle in BackupLocalizedTitle.selected(
+                    let winners = BackupLocalizedTitle.selected(
                         artifacts.localizedTitles,
                         canonicalTitle: artifacts.canonicalTitle,
-                        sourceRevision: artifacts.sourceRevision
-                    ) {
+                        sourceRevision: artifacts.sourceRevision)
+                    ledger.skipped(.tripTitleVariant, .notTitleWinner,
+                                   artifacts.localizedTitles.count - winners.count)
+                    for importedTitle in winners {
+                        guard knownVariantIDs.insert(importedTitle.id).inserted else {
+                            ledger.skipped(.tripTitleVariant,
+                                           storedVariantIDs.contains(importedTitle.id) ? .alreadyStored : .duplicateInFile)
+                            continue
+                        }
+                        ledger.imported(.tripTitleVariant)
                         modelContext.insert(TripTitleVariant(
                             id: importedTitle.id,
                             languageTag: importedTitle.languageTag,
@@ -910,11 +1023,25 @@ actor TripDataImporter {
                     logger.error("JSON import Removed Trips restore failed: \(error.localizedDescription)")
                 }
             }
-            let pings = restorePings(payload.pings)
+            let pings = restorePings(payload.pings, ledger: &ledger)
             insertedPings = pings.inserted
             if pings.failed { afterCommitFailed = true }
         }
 
+        // The ledger stands only for a restore that committed in full. A
+        // trip's titles the restore did not restore (partial membership,
+        // changed Homes, no canonical title) are the titles not met above.
+        var committedLedger = RestoreLedger()
+        if !anySaveFailed, !afterCommitFailed {
+            let tallied = ledger[.tripTitleVariant]
+            ledger.skipped(.tripTitleVariant, .titleNotRestored,
+                           tallied.fileEntries - tallied.imported - tallied.skippedTotal)
+            committedLedger = ledger
+            logger.info("JSON import ledger: \(ledger.summary, privacy: .public)")
+            if ledger.unexplained != 0 {
+                logger.error("JSON import ledger leaves \(ledger.unexplained, privacy: .public) entries unexplained.")
+            }
+        }
         let outcome = ImportOutcome(
             insertedTrips: committedInsertedTrips,
             insertedStays: committedInsertedStays,
@@ -936,7 +1063,8 @@ actor TripDataImporter {
             restorableFavouriteTripIDs: finalSaved
                 ? payload.favouriteTripIDs.intersection(tripIDsAfterImport) : [],
             insertedPings: insertedPings,
-            insertedRecords: (finalSaved ? insertedRecordRows : 0) + queuedRemovedTrips
+            insertedRecords: (finalSaved ? insertedRecordRows : 0) + queuedRemovedTrips,
+            ledger: committedLedger
         )
         logger.info("JSON import: \(insertedTrips) trip(s), \(insertedStays) stay(s), \(insertedVisits) visit(s), \(insertedPings) ping(s), \(insertedPhotoChoices) photo choice(s) inserted; \(skippedExistingTrips) trip(s) already existed; \(skippedInvalidStays) stay(s), \(skippedPhotoChoices) photo choice(s) without a trip skipped.")
         return outcome
@@ -1035,6 +1163,13 @@ actor TripDataImporter {
     ) throws -> Set<UUID> {
         var descriptor = descriptor
         descriptor.propertiesToFetch = [id]
+        let rows = try fetchIdentityRows(descriptor)
+        return Set(rows.map { $0[keyPath: id] })
+    }
+
+    /// The rows an identity check reads (counted like `fetchExistingIDs`
+    /// for the failure-injection hook).
+    func fetchIdentityRows<T: PersistentModel>(_ descriptor: FetchDescriptor<T>) throws -> [T] {
         #if DEBUG
         identityFetchCallCountForTesting += 1
         if failingIdentityFetchCallForTesting == identityFetchCallCountForTesting {
@@ -1042,8 +1177,7 @@ actor TripDataImporter {
             throw CocoaError(.fileReadUnknown)
         }
         #endif
-        let rows = try modelContext.fetch(descriptor)
-        return Set(rows.map { $0[keyPath: id] })
+        return try modelContext.fetch(descriptor)
     }
 
     /// Rolls back the uncommitted batch and reports the checkpointed totals

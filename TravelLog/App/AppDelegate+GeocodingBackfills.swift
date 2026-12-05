@@ -6,12 +6,9 @@
 //
 
 import UIKit
-import SwiftData
 import BackgroundTasks
 import UserNotifications
-import WidgetKit
 import CoreLocation
-import CoreData
 import os.log
 
 extension AppDelegate {
@@ -328,12 +325,9 @@ extension AppDelegate {
         logger.info("Starting Stage 1 offline-geocoder backfill.")
 
         let passStartedAt = Date.now
+        // Its gate units publish `.stay`/`.trip`/`.home` changes, so the widget snapshot
+        // writer rewrites the trip countries and titles the widgets show.
         let result = await backfillOfflineGeocoder(modelContainer: container, defaults: defaults)
-        // Widgets read trip countries and titles from the shared store; the extension does not
-        // see in-process change bumps.
-        if result.recomputedTrips > 0 || result.updatedHomes > 0 {
-            await MainActor.run { WidgetCenter.shared.reloadAllTimelines() }
-        }
 
         // Latch only after successful saves so stale place data remains retryable.
         guard result.saved else {

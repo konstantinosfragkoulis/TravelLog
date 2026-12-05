@@ -2,7 +2,6 @@
 import Photos
 import UIKit
 import CoreLocation
-import SwiftData
 import os.log
 
 extension PhotoService {

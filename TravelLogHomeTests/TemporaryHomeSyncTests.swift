@@ -15,7 +15,6 @@
 //
 
 import Foundation
-import SwiftData
 import Testing
 @testable import TravelLog
 
@@ -237,21 +236,18 @@ struct TemporaryHomeSyncTests {
             },
             generateTitles: {},
             coverage: { try await classifier.homeAreaCoverage() },
-            bumpChanges: {},
-            reloadWidgets: {})
+            bumpChanges: {})
         return await HomeAreaHealing.healIfNeeded(defaults: defaults, stages: stages)
     }
 
     // MARK: - Provenance pairs
 
-    @Test("the ordinary pass stamps a temporary home's stay with the revision of the copy readers resolve to, not a losing twin's, and a real Home's stay with neither half")
-    func ordinaryStampCarriesTheCollapsedRevision() async throws {
+    @Test("the ordinary pass stamps a temporary home's stay with its revision, and a real Home's stay with neither half")
+    func ordinaryStampCarriesTheRevision() async throws {
         let container = try TestSupport.makeInMemoryContainer()
         let ctx = ModelContext(container)
         seedAthens(ctx)
         let semester = temporaryHome(ctx, revision: 3, modifiedDay: 5)
-        let twin = temporaryHome(ctx, revision: 7, modifiedDay: 4)
-        twin.id = semester.id
         let during = stay(ctx, Self.brussels, day: 20)
         let atHome = stay(ctx, Self.athens, day: 21)
         try ctx.save()
@@ -362,7 +358,7 @@ struct TemporaryHomeSyncTests {
 
     // MARK: - The save worker's revision
 
-    @Test("the save worker moves the revision once per coverage change, past every row of the id, on every row it writes; a label or place-name change and an End that changes nothing leave it")
+    @Test("the save worker moves the revision once per coverage change; a label or place-name change and an End that changes nothing leave it")
     func workerMovesTheRevisionOncePerCoverageChange() throws {
         let suite = "TemporaryHomeSyncTests-\(UUID().uuidString)"
         let defaults = try #require(UserDefaults(suiteName: suite))
@@ -392,40 +388,30 @@ struct TemporaryHomeSyncTests {
         #expect(try revisions() == [1])
         let id = try #require(try ModelContext(container).fetch(FetchDescriptor<TemporaryHome>()).first).id
 
-        // A twin from a backup restored on another device, at a higher revision.
-        let seed = ModelContext(container)
-        let twin = TemporaryHome(label: "Erasmus", latitude: Self.brussels.lat,
-                                 longitude: Self.brussels.lon, startedAt: start)
-        twin.id = id
-        twin.coverageRevision = 3
-        twin.modifiedAt = start
-        seed.insert(twin)
-        try seed.save()
-
-        // New dates: one revision above both rows, on both.
+        // New dates: one revision up.
         #expect(!TemporaryHomeSaveWorker.apply(
             payload(.edit(id), from: start.addingTimeInterval(86_400)),
             context: ctx, pendingDefaults: defaults).failed)
-        #expect(try revisions() == [4, 4])
+        #expect(try revisions() == [2])
         // A new label or place name moves no stay.
         #expect(!TemporaryHomeSaveWorker.apply(
             payload(.edit(id), label: "Brussels year", locality: "Bruxelles",
                     from: start.addingTimeInterval(86_400)),
             context: ctx, pendingDefaults: defaults).failed)
-        #expect(try revisions() == [4, 4])
+        #expect(try revisions() == [2])
         // End, then End on the same day again.
         #expect(!TemporaryHomeSaveWorker.apply(
             .ending(id, on: now.addingTimeInterval(-10 * 86_400), now: now),
             context: ctx, pendingDefaults: defaults).failed)
-        #expect(try revisions() == [5, 5])
+        #expect(try revisions() == [3])
         #expect(!TemporaryHomeSaveWorker.apply(
             .ending(id, on: now.addingTimeInterval(-10 * 86_400), now: now),
             context: ctx, pendingDefaults: defaults).failed)
-        #expect(try revisions() == [5, 5])
+        #expect(try revisions() == [3])
         // Removal is a coverage change too.
         #expect(!TemporaryHomeSaveWorker.apply(
             .removing(id, now: now), context: ctx, pendingDefaults: defaults).failed)
-        #expect(try revisions() == [6, 6])
+        #expect(try revisions() == [4])
         #expect(try ModelContext(container).fetch(FetchDescriptor<TemporaryHome>())
             .allSatisfy { $0.removedAt != nil })
     }
@@ -507,16 +493,14 @@ struct TemporaryHomeSyncTests {
 
     // MARK: - The losing branch
 
-    @Test("a newer copy's stamp that waited a whole day is released by reissuing the winning copy above every revision seen, on every row, its place and dates unchanged")
+    @Test("a newer copy's stamp that waited a whole day is released by reissuing the declaration above every revision seen, its place and dates unchanged")
     func losingBranchIsReissuedAfterADay() async throws {
         let container = try TestSupport.makeInMemoryContainer()
         let ctx = ModelContext(container)
         seedAthens(ctx)
-        // The End that won at revision 5, and a losing twin at 4 with a later end.
+        // The End that won at revision 5.
         let winner = temporaryHome(ctx, until: 30, revision: 5, modifiedDay: 120)
         let id = winner.id
-        let loser = temporaryHome(ctx, until: 60, revision: 4, modifiedDay: 110)
-        loser.id = id
         // Stamped by the other device's revision 6, which lost.
         let late = stamp(ctx, Self.brussels, day: 40, by: id, revision: 6)
         try ctx.save()
@@ -526,13 +510,13 @@ struct TemporaryHomeSyncTests {
         // Not a day yet: still deferred, nothing written.
         #expect(await reconcile(classifier, id, deferredSince: now.addingTimeInterval(-23 * 3600), now: now)
                 == .deferred(stamped: 0, freed: 0, rebuiltTrips: 0, protectedTrips: 0))
-        #expect(try declarationRows(id, container).map(\.coverageRevision).sorted() == [4, 5])
+        #expect(try declarationRows(id, container).map(\.coverageRevision) == [5])
         #expect(try stored(late.id, container).category == .home)
 
         #expect(await reconcile(classifier, id, deferredSince: now.addingTimeInterval(-25 * 3600), now: now)
                 == .committed(stamped: 0, freed: 1, rebuiltTrips: 0, protectedTrips: 0))
         let rows = try declarationRows(id, container)
-        #expect(rows.count == 2)
+        #expect(rows.count == 1)
         for row in rows {
             #expect(row.coverageRevision == 7)
             #expect(row.startedAt == date(10))

@@ -6,7 +6,6 @@
 //
 
 import Foundation
-import SwiftData
 
 /// A photo the user has chosen to suppress from a specific trip.
 ///
@@ -17,16 +16,15 @@ import SwiftData
 ///
 /// Per-trip (not global) so that if the same photo legitimately matches two
 /// different trips, hiding it from one doesn't silently hide it from both.
-@Model
-final class HiddenPhoto {
+final class HiddenPhoto: PersistentModel {
 
-    var id: UUID = UUID()
+    @Field var id: UUID = UUID()
 
     /// The `PHAsset.localIdentifier` of the suppressed photo. Per-device:
     /// on iCloud Photos the same photo has a different `localIdentifier` on
     /// each device. We always store this for same-device matching, and where
     /// possible we also store `cloudIdentifier` for cross-device matching.
-    var localIdentifier: String = ""
+    @Field var localIdentifier: String = ""
 
     /// The `PHCloudIdentifier.archivalStringValue` for the same photo — device-
     /// independent and stable across an iCloud-Photos-synced library.
@@ -41,13 +39,13 @@ final class HiddenPhoto {
     /// Read path: `PhotoService.cloudToLocalCache` maps this back to *this
     /// device's* `PHAsset.localIdentifier` so the filter can match the
     /// same photo across devices.
-    var cloudIdentifier: String?
+    @Field var cloudIdentifier: String? = nil
 
     /// The Trip this photo was hidden from.
-    var tripID: UUID = UUID()
+    @Field var tripID: UUID = UUID()
 
     /// When the user hid this photo (for future "recently hidden" UI).
-    var hiddenAt: Date = Date.now
+    @Field var hiddenAt: Date = Date.now
 
     init(localIdentifier: String, tripID: UUID) {
         self.id = UUID()
@@ -55,4 +53,20 @@ final class HiddenPhoto {
         self.tripID = tripID
         self.hiddenAt = .now
     }
+
+    // MARK: - Store
+
+    private(set) var persistentBackingData = ModelBacking()
+
+    init(backing: ModelBacking) { persistentBackingData = backing }
+
+    static let table = ModelTable<HiddenPhoto>(
+        entity: "HiddenPhoto", table: "hidden_photo",
+        columns: [
+            .field("id", \.id, get: { $0._id.stored }, set: { $0._id.stored = $1 }),
+            .field("local_identifier", \.localIdentifier, get: { $0._localIdentifier.stored }, set: { $0._localIdentifier.stored = $1 }),
+            .field("cloud_identifier", \.cloudIdentifier, get: { $0._cloudIdentifier.stored }, set: { $0._cloudIdentifier.stored = $1 }),
+            .field("trip_id", \.tripID, get: { $0._tripID.stored }, set: { $0._tripID.stored = $1 }),
+            .field("hidden_at", \.hiddenAt, get: { $0._hiddenAt.stored }, set: { $0._hiddenAt.stored = $1 }),
+        ])
 }

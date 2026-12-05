@@ -8,7 +8,6 @@
 
 import EventKit
 import Foundation
-import SwiftData
 import Testing
 @testable import TravelLog
 
@@ -336,16 +335,16 @@ struct SearchTripsPartialMatchTests {
     }
 }
 
-// MARK: - SEARCH-003: a search result opens the row it matched
+// MARK: - SEARCH-003: a search result opens the trip it matched
 
 @MainActor
-@Suite("Trip entities keep the physical row they were built from")
+@Suite("Trip entities open the trip they were built from")
 struct TripEntityRowIdentityTests {
 
     private let start = Date(timeIntervalSinceReferenceDate: 790_000_000)
 
     @discardableResult
-    private func trip(_ name: String, id: UUID, stays: Int, in context: ModelContext) -> Trip {
+    private func trip(_ name: String, id: UUID = UUID(), stays: Int, in context: ModelContext) -> Trip {
         let trip = Trip(startDate: start)
         trip.id = id
         trip.endDate = start.addingTimeInterval(3 * 86_400)
@@ -365,85 +364,61 @@ struct TripEntityRowIdentityTests {
         return trip
     }
 
-    @Test("a search result for one of two divergent twins resolves to that twin, also after serialization")
-    func searchResultKeepsItsRow() throws {
+    @Test("a search result resolves to the trip it matched, also after serialization")
+    func searchResultKeepsItsTrip() throws {
         let container = try TestSupport.makeInMemoryContainer()
         let context = ModelContext(container)
-        let shared = UUID()
-        trip("Mountain Week", id: shared, stays: 0, in: context)
-        let harbor = trip("Harbor Week", id: shared, stays: 2, in: context)
-        trip("Mountain Week", id: shared, stays: 1, in: context)
+        trip("Mountain Week", stays: 1, in: context)
+        let harbor = trip("Harbor Week", stays: 2, in: context)
         try context.save()
 
         let result = try #require(try TripIntentSearch.localMatches(query: "harbor", container: container, languageTag: "en").first)
         #expect(result.title == "Harbor Week")
-        #expect(result.id.row == harbor.persistentModelID)
+        #expect(result.id == TripEntityID(tripID: harbor.id))
 
         let restored = try #require(TripEntityID.entityIdentifier(for: result.id.entityIdentifierString))
-        #expect(restored.tripID == shared)
-        #expect(restored.row != nil)
-        #expect(TripEntityID.entityIdentifier(for: shared.uuidString) == TripEntityID(tripID: shared))
-        #expect(TripEntityID.entityIdentifier(for: "\(shared.uuidString)~not-a-row") == nil)
+        #expect(restored.tripID == harbor.id)
+        #expect(result.id.entityIdentifierString == harbor.id.uuidString)
+        // An earlier build's "UUID~row" form names the UUID's trip.
+        #expect(TripEntityID.entityIdentifier(for: "\(harbor.id.uuidString)~legacy-row") == restored)
+        #expect(TripEntityID.entityIdentifier(for: "not-a-uuid") == nil)
         let resolved = try TripEntityFetcher.entities(for: [restored], container: container)
         #expect(resolved.map(\.title) == ["Harbor Week"])
 
         let rows = try context.fetch(FetchDescriptor<Trip>())
         #expect(TripEntityFetcher.resolve(restored, among: rows)?.persistentModelID == harbor.persistentModelID)
-        // The UUID alone is ambiguous: the populated twins disagree.
-        #expect(try TripEntityFetcher.entities(for: [shared], container: container).isEmpty)
-        #expect(TripEntityFetcher.resolve(TripEntityID(tripID: shared), among: rows) == nil)
+        #expect(try TripEntityFetcher.entities(for: [harbor.id], container: container).map(\.title) == ["Harbor Week"])
     }
 
-    @Test("a row that is gone resolves to nothing, never to its twin")
-    func deletedRowRefusesSubstitution() throws {
+    @Test("a trip that is gone resolves to nothing, never to another trip")
+    func deletedTripRefusesSubstitution() throws {
         let container = try TestSupport.makeInMemoryContainer()
         let context = ModelContext(container)
-        let shared = UUID()
-        trip("Mountain Week", id: shared, stays: 1, in: context)
-        let harbor = trip("Harbor Week", id: shared, stays: 2, in: context)
+        let mountain = trip("Mountain Week", stays: 1, in: context)
+        let harbor = trip("Harbor Week", stays: 2, in: context)
         try context.save()
-        let identity = TripEntityID(tripID: shared, row: harbor.persistentModelID)
+        let identity = TripEntityID(tripID: harbor.id)
         context.delete(harbor)
         try context.save()
 
         #expect(try TripEntityFetcher.entities(for: [identity], container: container).isEmpty)
-        // With one row left, the UUID alone opens it.
-        #expect(try TripEntityFetcher.entities(for: [shared], container: container).map(\.title) == ["Mountain Week"])
-    }
-
-    @Test("a UUID-only route opens the only populated twin, and one of identical twins")
-    func uuidRouteRepresentative() throws {
-        let container = try TestSupport.makeInMemoryContainer()
-        let context = ModelContext(container)
-        let shellID = UUID()
-        trip("Harbor Week", id: shellID, stays: 0, in: context)
-        let populated = trip("Harbor Week", id: shellID, stays: 2, in: context)
-        let twinID = UUID()
-        trip("Lake Days", id: twinID, stays: 0, in: context)
-        trip("Lake Days", id: twinID, stays: 0, in: context)
-        try context.save()
-
         let rows = try context.fetch(FetchDescriptor<Trip>())
-        #expect(TripEntityFetcher.representative(of: rows.filter { $0.id == shellID })?.persistentModelID
-                == populated.persistentModelID)
-        let identical = rows.filter { $0.id == twinID }
-        let chosen = try #require(TripEntityFetcher.representative(of: identical))
-        #expect(TripEntityFetcher.representative(of: identical.reversed())?.persistentModelID == chosen.persistentModelID)
-        #expect(try TripEntityFetcher.entities(for: [twinID], container: container).count == 1)
+        #expect(TripEntityFetcher.resolve(identity, among: rows) == nil)
+        #expect(try TripEntityFetcher.entities(for: [mountain.id], container: container).map(\.title) == ["Mountain Week"])
     }
 
-    @Test("Spotlight lists divergent twins one row each, and agreeing twins once")
-    func allEntitiesListsDivergentRows() throws {
+    @Test("Spotlight lists every trip once, and each listed entity resolves back to its own trip")
+    func allEntitiesListsEachTrip() throws {
         let container = try TestSupport.makeInMemoryContainer()
         let context = ModelContext(container)
-        let shared = UUID()
-        trip("Mountain Week", id: shared, stays: 1, in: context)
-        trip("Harbor Week", id: shared, stays: 2, in: context)
+        trip("Mountain Week", stays: 1, in: context)
+        trip("Harbor Week", stays: 2, in: context)
+        trip("Lake Days", stays: 0, in: context)
         try context.save()
 
         let all = try TripEntityFetcher.allEntities(container: container)
-        #expect(Set(all.map(\.title)) == ["Mountain Week", "Harbor Week"])
-        #expect(all.allSatisfy { $0.id.row != nil && $0.tripID == shared })
+        #expect(all.map(\.title).sorted() == ["Harbor Week", "Lake Days", "Mountain Week"])
+        #expect(Set(all.map(\.tripID)).count == all.count)
         for entity in all {
             #expect(try TripEntityFetcher.entities(for: [entity.id], container: container).map(\.title) == [entity.title])
         }
@@ -582,7 +557,7 @@ private final class RedonationIndex: @unchecked Sendable {
 @Suite("Spotlight redonation after a failed index write", .timeLimit(.minutes(1)))
 struct SpotlightRedonationTokenTests {
 
-    private let tokenKey = "spotlightDonatedToken_v1"
+    private let tokenKey = "spotlightDonatedToken_v2"
 
     private func trip(_ title: String) -> TripEntity {
         TripEntity(

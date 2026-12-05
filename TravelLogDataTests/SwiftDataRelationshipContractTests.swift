@@ -2,16 +2,14 @@
 //  SwiftDataRelationshipContractTests.swift
 //  TravelLogTests
 //
-//  Checks when SwiftData realizes a to-many inverse relationship.
-//  Assignment updates the inverse before save; pending deletion does not
-//  remove a stay from `trip.stays`. Repair paths must explicitly detach a
-//  stay before deleting it and recomputing the trip's dates, as covered in
-//  `DiscardTeardownRepairTests`. These tests also detect changes in that
-//  behavior across SwiftData releases.
+//  Checks when the store realizes a to-many inverse relationship.
+//  Assignment updates the inverse before save, and a pending deletion
+//  leaves `trip.stays` at once (SwiftData kept it until save, so repair
+//  paths still detach a stay before deleting it, as covered in
+//  `DiscardTeardownRepairTests`; harmless now).
 //
 
 import Foundation
-import SwiftData
 import Testing
 @testable import TravelLog
 
@@ -55,14 +53,14 @@ struct SwiftDataRelationshipContractTests {
         #expect((target.stays ?? []).count == 2)
     }
 
-    /// DELETING a stay: is it nullified out of the inverse array immediately?
+    /// DELETING a stay: is it dropped from the inverse array immediately?
     ///
-    /// This is the one that was assumed and is FALSE. Photo-discard and the
-    /// ping deduplicator both delete stays and then repair the trip's dates
-    /// from `trip.orderedStays` in the same unit, so both must clear
-    /// `stay.trip` explicitly first — which they now do.
-    @Test("deleting a stay does NOT remove it from the inverse array before save")
-    func deleteIsNotNullifiedPreSave() throws {
+    /// SwiftData kept a pending delete in the array until save, so
+    /// photo-discard and the ping deduplicator clear `stay.trip` explicitly
+    /// before deleting and repairing the trip's dates from
+    /// `trip.orderedStays`. The SQLite store drops it at once.
+    @Test("deleting a stay removes it from the inverse array before save")
+    func deleteIsRealizedPreSave() throws {
         let container = try TestSupport.makeInMemoryContainer()
         let ctx = ModelContext(container)
 
@@ -76,13 +74,10 @@ struct SwiftDataRelationshipContractTests {
 
         ctx.delete(doomed)
 
-        // The pending delete is STILL in the relationship array. If this ever
-        // starts failing, SwiftData has changed and the explicit detaches in
-        // PhotoImportService / PhotoImportPingDeduplicator became redundant
-        // (harmless, but the comments there should be updated).
-        #expect((trip.stays ?? []).count == 2)
+        // The pending delete has left the relationship array.
+        #expect((trip.stays ?? []).map(\.id) == [keep.id])
 
-        // …and the explicit detach is what actually removes it.
+        // An explicit detach removes a live stay the same way.
         let other = makeStay(in: ctx, dayOffset: 2)
         other.trip = trip
         other.trip = nil
@@ -113,8 +108,7 @@ struct SwiftDataRelationshipContractTests {
 
     /// Healing's trip read and the open-trip closure check prefetch the
     /// trips' stays. A prefetch must read what faulting them one by one reads:
-    /// the same rows in the same relationship order (exact UUID twins tie in
-    /// `orderedStays`, so that order picks the last stay), the same values,
+    /// the same rows in the same relationship order, the same values,
     /// unsaved attribute edits, membership moves and inserts included.
     @Test("prefetching trips' stays reads what faulting them reads, in the same order, unsaved edits included")
     func staysPrefetchMatchesFaulting() throws {
@@ -137,31 +131,19 @@ struct SwiftDataRelationshipContractTests {
             }
             stayIDs.append(ids)
         }
-        // Exact UUID twins: trip 0's first stay, and trip 1's last (same id,
-        // order and start; ends 200 s and 400 s after the start).
-        let firstTwin = makeStay(in: writer, dayOffset: 0)
-        firstTwin.id = stayIDs[0][0]
-        firstTwin.orderInTrip = 0
-        firstTwin.endTime = firstTwin.endTime.addingTimeInterval(600)
-        firstTwin.trip = trips[0]
-        rows.append((firstTwin, "t0twin"))
+        // Trip 1's last stay ends 200 s after its start.
         let lastStart = Self.base.addingTimeInterval(14 * 86_400)
-        let lastID = UUID()
-        for (end, label) in [(200.0, "t1lastA"), (400.0, "t1lastB")] {
-            let stay = makeStay(in: writer, dayOffset: 14)
-            stay.id = lastID
-            stay.startTime = lastStart
-            stay.endTime = lastStart.addingTimeInterval(end)
-            stay.orderInTrip = 4
-            stay.trip = trips[1]
-            rows.append((stay, label))
-        }
+        let last = makeStay(in: writer, dayOffset: 14)
+        last.startTime = lastStart
+        last.endTime = lastStart.addingTimeInterval(200)
+        last.orderInTrip = 4
+        last.trip = trips[1]
+        rows.append((last, "t1last"))
         let tripIDs = trips.map(\.id)
         try writer.save()
         var labels: [PersistentIdentifier: String] = [:]
         for (stay, label) in rows { labels[stay.persistentModelID] = label }
-        // A qualifying home starting between the twins' ends closes trip 1
-        // only when the 200 s twin is the last stay.
+        // A qualifying home starting after the last stay's end closes trip 1.
         let homeStart = lastStart.addingTimeInterval(300)
 
         func read(prefetch: Bool) throws -> PrefetchRead {
@@ -206,14 +188,41 @@ struct SwiftDataRelationshipContractTests {
             return result
         }
         let faulted = try read(prefetch: false)
-        #expect(faulted.content.map(\.count) == [6, 5, 5])
-        #expect(faulted.ordered[1].suffix(2).allSatisfy { $0.hasPrefix("t1last") })
+        #expect(faulted.content.map(\.count) == [5, 4, 5])
+        #expect(faulted.ordered[1].last == "t1last")
+        #expect(faulted.closes[1])
         let prefetched = try read(prefetch: true)
         #expect(prefetched.order == faulted.order)
         #expect(prefetched.ordered == faulted.ordered)
         #expect(prefetched.content == faulted.content)
         #expect(prefetched.closes == faulted.closes)
         #expect(prefetched.endDates == faulted.endDates)
+    }
+
+    /// Title variants belong to their trip: the inverse is linked on save and
+    /// deleting the trip deletes them (the cascade rule), never leaving
+    /// orphan variants behind.
+    @Test("localized titles are inverse-linked and cascade with the trip's deletion")
+    func localizedTitleRelationshipCascades() throws {
+        let container = try TestSupport.makeInMemoryContainer()
+        let context = ModelContext(container)
+        let trip = Trip(startDate: Self.base)
+        let variant = TripTitleVariant(
+            languageTag: "el",
+            title: "Κόλπος Φαναριών",
+            sourceTitle: "Lantern Bay")
+        context.insert(trip)
+        context.insert(variant)
+        trip.localizedTitles = [variant]
+        try context.save()
+
+        #expect(variant.trip?.id == trip.id)
+        #expect(trip.localizedTitles?.map(\.id) == [variant.id])
+
+        context.delete(trip)
+        try context.save()
+        #expect(try context.fetchCount(FetchDescriptor<TripTitleVariant>()) == 0)
+        #expect(try ModelContext(container).fetchCount(FetchDescriptor<TripTitleVariant>()) == 0)
     }
 }
 

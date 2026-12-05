@@ -7,10 +7,8 @@
 //
 
 import SwiftUI
-import SwiftData
 import Combine
 import CoreLocation
-import WidgetKit
 import os.log
 
 let temporaryHomeLogger = Logger(

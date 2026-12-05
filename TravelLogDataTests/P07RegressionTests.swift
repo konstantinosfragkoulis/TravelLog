@@ -11,7 +11,6 @@
 
 import CoreLocation
 import Foundation
-import SwiftData
 import Testing
 import UIKit
 @testable import TravelLog

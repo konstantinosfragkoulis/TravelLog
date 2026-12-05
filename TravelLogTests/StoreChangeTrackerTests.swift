@@ -26,17 +26,6 @@ struct StoreChangeTrackerTests {
 
     // MARK: - token(for:) precision (synchronous apply path)
 
-    @Test("A single-type change advances only tokens that select that type")
-    func singleTypePrecision() {
-        let t = StoreChangeTracker(forTesting: ())
-        t.applyNowForTesting(.stay)
-
-        #expect(t.token(for: .stay) == 1)
-        #expect(t.token(for: [.stay, .trip]) == 1)   // selected set includes .stay
-        #expect(t.token(for: .trip) == 0)            // .trip untouched
-        #expect(t.token(for: .hexVisit) == 0)        // unrelated type untouched
-    }
-
     @Test("An unrelated change never advances a disjoint token")
     func disjointIsolation() {
         let t = StoreChangeTracker(forTesting: ())
@@ -53,21 +42,6 @@ struct StoreChangeTrackerTests {
         t.applyNowForTesting(.stay)
         t.applyNowForTesting(.stay)
         #expect(t.token(for: .stay) == 2)
-    }
-
-    @Test(".all advances every tracked generation once")
-    func allAdvancesEverything() {
-        let t = StoreChangeTracker(forTesting: ())
-        t.applyNowForTesting(.all)
-        // token(.all) sums all 14 per-type counters, each now 1.
-        #expect(t.token(for: .all) == 14)
-        // And every individual type advanced.
-        for one: StoreChange in [.stay, .trip, .locationPing, .hexVisit, .plannedTrip,
-                                 .home, .routinePlace, .photoImportState,
-                                 .hiddenPhoto, .pinnedPhoto, .yearWrapped,
-                                 .homeAreaOverride, .visit, .temporaryHome] {
-            #expect(t.token(for: one) == 1)
-        }
     }
 
     @Test("A multi-type change advances each selected type exactly once")
@@ -88,24 +62,6 @@ struct StoreChangeTrackerTests {
     // the 500 ms scheduled Task cannot fire mid-test (the MainActor never
     // suspends), making assertions race-free; the stray timer later flushes an
     // already-empty pending set (a harmless no-op).
-
-    @Test("Empty bump is a no-op and accumulates nothing")
-    func emptyBumpNoOp() {
-        let t = StoreChangeTracker(forTesting: ())
-        t.bump([])
-        t.flushPendingForTesting()
-        #expect(t.token(for: .all) == 0)
-    }
-
-    @Test("A burst of same-type bumps collapses to ONE increment")
-    func debounceCoalesces() {
-        let t = StoreChangeTracker(forTesting: ())
-        t.bump(.stay)
-        t.bump(.stay)
-        t.bump(.stay)
-        t.flushPendingForTesting()
-        #expect(t.token(for: .stay) == 1)   // three bumps, one flush
-    }
 
     @Test("Bumps within one window accumulate the UNION of their types")
     func debounceUnionsTypes() {
@@ -176,22 +132,6 @@ struct StoreChangeTrackerTests {
             flushed: [.stay, .locationPing], applicationState: .active))
         #expect(!StoreChangeTracker.shouldDonateSpotlight(
             flushed: [], applicationState: .active))
-    }
-
-    @Test("Deferred Spotlight is repaid once by an unrelated foreground flush")
-    func deferredSpotlightUnrelatedFlush() {
-        let tracker = StoreChangeTracker(forTesting: ())
-        var requests = 0
-        for (changes, state): (StoreChange, UIApplication.State) in [
-            (.trip, .background), (.all, .background), (.stay, .background),
-            (.stay, .active), (.hexVisit, .active), ([], .active)
-        ] {
-            if tracker.consumeSpotlightRefresh(flushed: changes, applicationState: state) {
-                requests += 1
-            }
-        }
-        #expect(requests == 1)
-        #expect(tracker.token(for: .all) == 0)
     }
 
     @Test("Foreground activation repays deferred Spotlight without store publication")

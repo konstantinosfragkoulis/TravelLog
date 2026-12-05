@@ -6,9 +6,7 @@
 //
 
 import Foundation
-import SwiftData
 import CoreLocation
-import WidgetKit
 import os.log
 
 extension TripClassifier {
@@ -266,6 +264,9 @@ extension TripClassifier {
         let admitted: @Sendable () -> Bool = {
             gate.revocationEpoch == epoch && unitPolicy?() != false
         }
+        // The timeline the units share lives as long as the pass.
+        classificationTimelineCache = nil
+        defer { classificationTimelineCache = nil }
         let preparedWork: Stage2Work? = await gate.runReturning(touching: []) {
             guard admitted() else { return nil }
             let prepared = await self.prepareGatedClassification(reclassifyRecentStays: reclassifyRecentStays,
@@ -473,7 +474,7 @@ extension TripClassifier {
     /// Throws on a failed read. Returns how many stays it classified and the
     /// stays it settled, the unit's planned stays.
     private func settleStage2Batch(_ batch: [Stay]) throws -> (classified: Int, settled: [Stay]) {
-        let ordered = try batch.isEmpty ? [] : orderedClassificationStays(in: modelContext)
+        let ordered = try batch.isEmpty ? [] : passClassificationTimeline()
         let batch = batch + stopsBefore(batch, in: ordered)
         let deterministic = try resolveDeterministicOutcomes(batch, timeline: ordered)
         let heuristic = try classifyWithHeuristics(stays: deterministic.ambiguous, ordered: ordered)
@@ -548,6 +549,105 @@ extension TripClassifier {
 
     func orderedClassificationStays(in context: ModelContext) throws -> [Stay] {
         Self.sortedForClassification(try context.fetch(FetchDescriptor<Stay>()).filter { !$0.isDeleted })
+    }
+
+    /// The timeline an uncapped pass's units read once and keep: the Stay
+    /// objects of its last read and the change token read just before it.
+    ///
+    /// Why a kept timeline is the one a fresh read would return
+    /// (`orderedClassificationStays`, which a unit used to call every time):
+    /// - It is kept and used only while this context holds no unsaved Stay
+    ///   insert, change or delete and is `settled` (no other context's save
+    ///   left to apply, no unsaved object owing a refresh). A fresh read then
+    ///   returns exactly the stored rows: its only additions, unsaved objects,
+    ///   are none (a child following a trip's unsaved new UUID is answered from
+    ///   memory by both reads, see below).
+    /// - One object per row per context: while the cache holds an object, a
+    ///   fetch of its row returns that object. A clean object shows its row
+    ///   as loaded, saved or rolled back to, and every later save of another
+    ///   context is applied to it before any field read.
+    /// - Every commit writes the change log in its own transaction. The rows
+    ///   it lists after the token are dropped and fetched again by row
+    ///   (a fetch refreshes clean objects from the store, leaves out deleted
+    ///   rows and answers pending ones from memory, as the full read does);
+    ///   the log is read again until it lists no new Stay row, so the result
+    ///   is the stored timeline as of that last read. Rows it does not list
+    ///   are unchanged since the token, so their objects already show them.
+    /// - The order is total (`classificationOrder`: start, UUID, row), so
+    ///   sorting the same objects gives the same timeline.
+    /// A log that cannot vouch for every change (`completeChanges`), too many
+    /// changed rows, or rows still changing reads the whole timeline again.
+    struct ClassificationTimelineCache {
+        var token: StoreChangeToken
+        var rows: [Stay]
+    }
+
+    /// Rows changed since the cache's token past which reading them one by
+    /// one costs more than reading the timeline: a share of the whole.
+    nonisolated static let timelineRereadShare = 2
+
+    /// `orderedClassificationStays`, kept across the pass's units
+    /// (`ClassificationTimelineCache`). Throws on a failed read.
+    func passClassificationTimeline() throws -> [Stay] {
+        guard Self.reuses(.timeline) else { return try orderedClassificationStays(in: modelContext) }
+        if let cache = classificationTimelineCache, timelineReusable(),
+           let rows = try refreshedClassificationTimeline(cache) {
+            Self.noteReused(.timeline)
+            let timeline = Self.sortedForClassification(rows)
+            if StoreReadReuse.crossChecking {
+                let fresh = try orderedClassificationStays(in: modelContext)
+                StoreReadReuse.noteCrossCheck(.timeline,
+                    same: fresh.map(ObjectIdentifier.init) == timeline.map(ObjectIdentifier.init))
+            }
+            return timeline
+        }
+        classificationTimelineCache = nil
+        let reusable = timelineReusable()
+        // Dated before the read, so a commit during it is read next time.
+        let token = reusable ? newestStoreHistoryToken() : nil
+        let ordered = try orderedClassificationStays(in: modelContext)
+        if let token, timelineReusable() {
+            classificationTimelineCache = ClassificationTimelineCache(token: token, rows: ordered)
+        }
+        return ordered
+    }
+
+    /// True when a read of every Stay returns exactly the stored rows: no
+    /// unsaved Stay insert, change or delete, and the context `settled`.
+    private func timelineReusable() -> Bool {
+        guard StoreReadReuse.settled(modelContext) else { return false }
+        let pending = modelContext.insertedModelsArray + modelContext.changedModelsArray
+            + modelContext.deletedModelsArray
+        return !pending.contains { $0 is Stay }
+    }
+
+    /// The cached rows brought up to the store, unsorted; nil when they must
+    /// be read whole (see `ClassificationTimelineCache`).
+    private func refreshedClassificationTimeline(_ cache: ClassificationTimelineCache) throws -> [Stay]? {
+        let stay = Schema.entityName(for: Stay.self)
+        var token = cache.token
+        var rows = cache.rows
+        for _ in 0..<3 {
+            guard let records = StoreReadReuse.completeChanges(after: token, in: modelContext) else { return nil }
+            token = records.map(\.token).max() ?? token
+            let changed = Set(records.lazy.filter { $0.identifier.entityName == stay }.map(\.identifier))
+            if changed.isEmpty {
+                let live = rows.filter { !$0.isDeleted }
+                classificationTimelineCache = ClassificationTimelineCache(token: token, rows: live)
+                return live
+            }
+            guard changed.count * Self.timelineRereadShare <= rows.count else { return nil }
+            rows.removeAll { changed.contains($0.persistentModelID) }
+            let identifiers = Array(changed)
+            for start in stride(from: 0, to: identifiers.count, by: 500) {
+                let chunk = Array(identifiers[start..<min(start + 500, identifiers.count)])
+                rows += try modelContext.fetch(FetchDescriptor<Stay>(predicate: #Predicate {
+                    chunk.contains($0.persistentModelID)
+                })).filter { !$0.isDeleted }
+            }
+            guard timelineReusable() else { return nil }
+        }
+        return nil
     }
 
     /// `sorted(by: classificationOrder)`, reading each start once: only rows

@@ -9,7 +9,6 @@
 
 import AppIntents
 import Foundation
-import SwiftData
 import SwiftUI
 
 // MainActor-isolated (target default): `@Parameter` is a mutable stored

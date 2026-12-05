@@ -4,7 +4,6 @@
 //
 
 import Foundation
-import SwiftData
 
 /// What a stay's own observations say about how long it lasted, derived at
 /// classification time from what the store holds. Every duration-driven
@@ -197,8 +196,6 @@ extension TripClassifier {
                     let middle = (low + high) / 2
                     if starts[middle] <= stay.startTime { low = middle + 1 } else { high = middle }
                 }
-                // A later-starting UUID twin is the same logical stay, not its successor.
-                while low < timeline.count, timeline[low].id == stay.id { low += 1 }
                 next = low < timeline.count ? starts[low] : nil
             } else {
                 let start = stay.startTime

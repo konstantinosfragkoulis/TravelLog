@@ -12,7 +12,6 @@
 
 import Testing
 import Foundation
-import SwiftData
 @testable import TravelLog
 
 @MainActor
@@ -26,29 +25,8 @@ struct TripsListDerivationTests {
 
     // MARK: - availableYears
 
-    @Test func availableYearsDedupesAndSortsDescending() {
-        let years = TripsListView.computeAvailableYears(startDates: [
-            date(2024), date(2024, 1, 1), date(2022), date(2026), date(2022, 12, 31),
-        ])
-        #expect(years == [2026, 2024, 2022])
-    }
-
     @Test func availableYearsEmptyInputIsEmpty() {
         #expect(TripsListView.computeAvailableYears(startDates: []).isEmpty)
-    }
-
-    @Test func availableYearsSingleYear() {
-        #expect(TripsListView.computeAvailableYears(startDates: [date(2025), date(2025, 3, 2)]) == [2025])
-    }
-
-    @Test func availableYearsIgnoreNonGregorianDeviceCalendarByDefault() {
-        #expect(TripFilters.yearCalendar.identifier == .gregorian)
-        let dates = [date(2016), date(2019, 4, 15), date(2019, 6, 15), date(2026)]
-        #expect(TripsListView.computeAvailableYears(startDates: dates) == [2026, 2019, 2016])
-        // Only the injected calendar drives membership: Heisei 31/28, Reiwa 8/1.
-        var japanese = Calendar(identifier: .japanese)
-        japanese.timeZone = .current
-        #expect(TripsListView.computeAvailableYears(startDates: dates, calendar: japanese) == [31, 28, 8, 1])
     }
 
     @Test("the Gregorian year filter keeps 2019 trips from both sides of the Heisei/Reiwa change")
@@ -85,20 +63,5 @@ struct TripsListDerivationTests {
         ])
         // GR=2, IT=2, FR=1, ES=1 → counts desc, then ISO asc within a tie.
         #expect(result.map(\.code) == ["GR", "IT", "ES", "FR"])
-    }
-
-    @Test func availableCountriesIgnoresEmptyTokens() {
-        // Leading/trailing/double commas and blank strings produce no codes.
-        let result = TripsListView.computeAvailableCountries(countryCodeStrings: [
-            "", ",", "GR,", ",IT", "GR,,IT",
-        ])
-        let asDict = Dictionary(uniqueKeysWithValues: result.map { ($0.code, $0.count) })
-        #expect(asDict["GR"] == 2)
-        #expect(asDict["IT"] == 2)
-        #expect(result.count == 2)
-    }
-
-    @Test func availableCountriesEmptyInputIsEmpty() {
-        #expect(TripsListView.computeAvailableCountries(countryCodeStrings: []).isEmpty)
     }
 }

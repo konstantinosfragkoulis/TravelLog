@@ -1,5 +1,4 @@
 import Foundation
-import SwiftData
 import Testing
 @testable import TravelLog
 
@@ -210,25 +209,6 @@ struct FlightLogAuthorityTests {
         #expect(try storedMode(fixture) == TransitMode.unknown.rawValue)
         #expect(FlightTimeOverrides.times(for: fixture.arrival.id, defaults: fixture.defaults) == nil)
         #expect(dismissals(fixture).isEmpty)
-    }
-
-    @Test("a UUID several rows share takes no answers, while the tapped row still confirms")
-    func twinRefusesCorrections() throws {
-        let fixture = try fixture()
-        let target = try candidateTarget(fixture)
-        let twin = stay(start: 100, end: 124)
-        twin.id = fixture.arrival.id
-        fixture.context.insert(twin)
-        try fixture.context.save()
-        #expect(apply(.confirm(times: times(2.5, 4.5)), target, fixture) == .rejected)
-        #expect(apply(.dismiss, target, fixture) == .rejected)
-        #expect(FlightTimeOverrides.times(for: fixture.arrival.id, defaults: fixture.defaults) == nil)
-        #expect(apply(.confirm(), target, fixture) == .committed)
-        #expect(try storedMode(fixture) == TransitMode.flight.rawValue)
-        let storedTwin = try #require(try ModelContext(fixture.container).fetch(FetchDescriptor<Stay>()).first {
-            $0.persistentModelID == twin.persistentModelID
-        })
-        #expect(storedTwin.transitFromPreviousRaw == TransitMode.unknown.rawValue)
     }
 
     @Test("an existing dismissal of the journey vetoes confirmation")

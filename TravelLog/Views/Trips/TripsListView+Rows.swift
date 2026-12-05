@@ -8,7 +8,6 @@
 import SwiftUI
 import TipKit
 import UIKit
-import SwiftData
 import WidgetKit
 import os.log
 

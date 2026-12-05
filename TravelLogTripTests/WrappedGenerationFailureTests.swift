@@ -13,7 +13,6 @@
 
 import Testing
 import Foundation
-import SwiftData
 @testable import TravelLog
 
 @MainActor
@@ -101,11 +100,16 @@ struct WrappedGenerationFailureTests {
     func hexesVisitedCountsCells() async throws {
         let container = try makeEligibleContainer()
         let context = ModelContext(container)
+        // One row per cell: a later visit to a known cell is a re-entry.
+        var cells: [String: HexVisit] = [:]
         func visit(_ cell: String, _ date: Date) {
-            context.insert(HexVisit(h3Index: cell, firstVisited: date, centerLatitude: 0, centerLongitude: 0))
+            if let known = cells[cell] { known.recordReentry(at: date); return }
+            let row = HexVisit(h3Index: cell, firstVisited: date, centerLatitude: 0, centerLongitude: 0)
+            context.insert(row)
+            cells[cell] = row
         }
         visit("new", utc(2025, 5, 1))
-        visit("new", utc(2025, 6, 1))   // a retained same-cell duplicate
+        visit("new", utc(2025, 6, 1))   // the same cell again
         visit("old", utc(2024, 5, 1))
         visit("old", utc(2025, 6, 1))   // the cell was first visited in 2024
         visit("single", utc(2025, 7, 1))
@@ -189,6 +193,7 @@ struct WrappedGenerationFailureTests {
         seed.insert(original)
         try seed.save()
         let originalID = original.id
+        let originalRow = original.persistentModelID
 
         let gate = PipelineGate(forTesting: ())
         let generator = YearWrappedGenerator(modelContainer: container)
@@ -216,7 +221,10 @@ struct WrappedGenerationFailureTests {
         #expect(regenerated)
         rows = try committedRows(container)
         #expect(rows.count == 1)
-        #expect(rows.first?.id != originalID)
+        // The id is the year's natural key, so the new row is told apart by
+        // its physical row.
+        #expect(rows.first?.id == originalID)
+        #expect(rows.first?.persistentModelID != originalRow)
         #expect(rows.first?.statsData.flatMap(WrappedStats.decoded(from:))?.tripsCompleted == 3)
     }
 }

@@ -9,7 +9,6 @@
 
 import Testing
 import Foundation
-import SwiftData
 @testable import TravelLog
 
 @MainActor
@@ -207,26 +206,6 @@ struct FlightConfirmFlowTests {
         #expect(saved.distanceFromPreviousKm == 999)
     }
 
-    @Test("confirm changes only the captured physical arrival among UUID twins")
-    func confirmActsOnTheCandidateRow() throws {
-        let container = try TestSupport.makeInMemoryContainer()
-        let ctx = ModelContext(container)
-        let original = makePair(in: ctx, storedKm: 999)
-        let twin = makePair(in: ctx, storedKm: 888, dayOffset: 3)
-        twin.arrival.id = original.arrival.id
-        try ctx.save()
-        let displayed = try candidate(for: twin.arrival, in: ctx)
-        let target = try #require(FlightLogAuthority.Target(candidate: displayed))
-        #expect(FlightLogAuthority.apply(.confirm(), target: target, context: ctx,
-                                        defaults: try isolatedDefaults()).status == .committed)
-        let savedTwin = try stored(twin.arrival.persistentModelID, in: container)
-        let savedOriginal = try stored(original.arrival.persistentModelID, in: container)
-        #expect(savedTwin.transitFromPreviousRaw == TransitMode.flight.rawValue)
-        #expect(savedTwin.distanceFromPreviousKm == displayed.record.distanceKm)
-        #expect(savedOriginal.transitFromPreviousRaw == TransitMode.unknown.rawValue)
-        #expect(savedOriginal.distanceFromPreviousKm == 999)
-    }
-
     @Test("a cached candidate cannot authorize writes even when its UUID names exactly one row")
     func candidateSnapshotCannotGrantWriteAuthority() throws {
         let container = try TestSupport.makeInMemoryContainer()
@@ -245,25 +224,24 @@ struct FlightConfirmFlowTests {
         #expect(saved.distanceFromPreviousKm == 999)
     }
 
-    @Test("Not a Flight and its receipt-based Undo act on one physical UUID twin and retain distance")
+    @Test("Not a Flight and its receipt-based Undo act on the targeted flight only and retain distance")
     func notAFlightAndUndoActOnTheFlightRow() throws {
         let container = try TestSupport.makeInMemoryContainer()
         let ctx = ModelContext(container)
         let original = makePair(in: ctx, storedKm: 312, mode: .flight)
-        let twin = makePair(in: ctx, storedKm: 312, dayOffset: 3, mode: .flight)
-        twin.arrival.id = original.arrival.id
+        let flagged = makePair(in: ctx, storedKm: 312, dayOffset: 3, mode: .flight)
         try ctx.save()
-        let target = try #require(FlightLogAuthority.Target(record: try flight(for: twin.arrival, in: ctx)))
+        let target = try #require(FlightLogAuthority.Target(record: try flight(for: flagged.arrival, in: ctx)))
         let defaults = try isolatedDefaults()
         let result = FlightLogAuthority.apply(.markNotFlight, target: target, context: ctx, defaults: defaults)
         #expect(result.status == .committed)
         let receipt = try #require(result.receipt)
-        #expect(try stored(twin.arrival.persistentModelID, in: container).transitFromPreviousRaw == TransitMode.notFlight.rawValue)
+        #expect(try stored(flagged.arrival.persistentModelID, in: container).transitFromPreviousRaw == TransitMode.notFlight.rawValue)
         #expect(try stored(original.arrival.persistentModelID, in: container).transitFromPreviousRaw == TransitMode.flight.rawValue)
-        #expect(try stored(twin.arrival.persistentModelID, in: container).distanceFromPreviousKm == 312)
+        #expect(try stored(flagged.arrival.persistentModelID, in: container).distanceFromPreviousKm == 312)
         #expect(FlightLogAuthority.apply(.undo(receipt), target: target, context: ctx,
                                         defaults: defaults).status == .committed)
-        let restored = try stored(twin.arrival.persistentModelID, in: container)
+        let restored = try stored(flagged.arrival.persistentModelID, in: container)
         #expect(restored.transitFromPreviousRaw == TransitMode.flight.rawValue)
         #expect(restored.distanceFromPreviousKm == 312)
     }

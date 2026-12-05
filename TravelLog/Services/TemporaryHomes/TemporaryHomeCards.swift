@@ -4,7 +4,6 @@
 //
 
 import Foundation
-import SwiftData
 
 /// Value snapshots behind the Temporary Homes section of the trips list and
 /// the temporary home detail page, built off the main actor on their own
@@ -203,8 +202,7 @@ nonisolated enum TemporaryHomeCards {
             var tripCountryCodes: [String] = []
             for index in tripsFromHome[row.id] ?? [] {
                 let trip = trips[index]
-                // A same-id twin trip is listed once.
-                if !tripIDs.contains(trip.id) { tripIDs.append(trip.id) }
+                tripIDs.append(trip.id)
                 for code in trip.countryCodes.split(separator: ",").map(String.init)
                 where !tripCountryCodes.contains(code) {
                     tripCountryCodes.append(code)
@@ -363,19 +361,12 @@ nonisolated enum TemporaryHomeCards {
 
     // MARK: - Evidence after the declaration
 
-    /// Time order, then id; same-id twins by end, zone (nil and empty
-    /// apart), then the ledger's rank of everything the hints read (category,
-    /// source, fixes, coordinates, provenance), so the fetch order never
-    /// decides: twins that tie on all of it are identical.
+    /// Time order, then id, so the fetch order never decides.
     static func timelineOrder(
         _ a: TemporaryHomeLedger.StaySample, _ b: TemporaryHomeLedger.StaySample
     ) -> Bool {
         if a.start != b.start { return a.start < b.start }
-        if a.id != b.id { return a.id.uuidString < b.id.uuidString }
-        if a.end != b.end { return a.end < b.end }
-        let zones = (TemporaryHomeLedger.zoneRank(a), TemporaryHomeLedger.zoneRank(b))
-        if zones.0 != zones.1 { return zones.0 < zones.1 }
-        return TemporaryHomeLedger.barrierRank(a).lexicographicallyPrecedes(TemporaryHomeLedger.barrierRank(b))
+        return a.id.uuidString < b.id.uuidString
     }
 
     /// A stretch at a real Home: from a home stay no temporary home records

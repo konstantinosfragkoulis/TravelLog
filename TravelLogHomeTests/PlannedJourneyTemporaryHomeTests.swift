@@ -10,7 +10,6 @@
 //
 
 import Foundation
-import SwiftData
 import Testing
 @testable import TravelLog
 
@@ -96,22 +95,5 @@ struct PlannedJourneyTemporaryHomeTests {
         #expect(try nextJourney(in: endingDuringFlight).destinations == ["Rome"])
         let notStarted = try store(temporaryHomeFrom: 6, to: 120)
         #expect(try nextJourney(in: notStarted).destinations == ["Rome"])
-    }
-
-    @Test("two rows with one id name the temporary home once")
-    func twinRowsNameTheHomeOnce() throws {
-        let context = try store(temporaryHomeFrom: -30, to: 120)
-        let original = try #require(try context.fetch(FetchDescriptor<TemporaryHome>()).first)
-        let twin = TemporaryHome(
-            label: original.label, latitude: original.latitude, longitude: original.longitude,
-            startedAt: original.startedAt, endedAt: original.endedAt)
-        twin.id = original.id
-        twin.locality = original.locality
-        twin.administrativeArea = original.administrativeArea
-        context.insert(twin)
-        try context.save()
-
-        let inputs = try PlannedTripChainer.storeInputs(in: context, now: now)
-        #expect(inputs.homeNames.temporary.filter { $0.names.contains("Erasmus") }.count == 1)
     }
 }

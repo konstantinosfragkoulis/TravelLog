@@ -6,15 +6,87 @@
 //
 
 import UIKit
-import SwiftData
 import BackgroundTasks
 import UserNotifications
-import WidgetKit
 import CoreLocation
-import CoreData
 import os.log
 
+/// The kinds of sync event the Settings diagnostic and the completed-import
+/// pass tell apart. The sync engine reports fetches as imports and sends as
+/// exports; `setup` is a failure to start, which no event clears.
+nonisolated enum CloudSyncEventType: Sendable, Equatable {
+    case setup
+    case `import`
+    case export
+}
+
 extension AppDelegate {
+
+    // MARK: - Sync engine
+
+    /// The container the sync engine serves, recorded once at launch.
+    nonisolated private static let cloudSyncedContainer =
+        OSAllocatedUnfairLock<ObjectIdentifier?>(initialState: nil)
+
+    /// Hands the persistent store to the sync engine and points its events at
+    /// the app's import/export bookkeeping. The controller then starts and
+    /// stops the engine on the `iCloudSyncEnabled` switch, in this process.
+    /// Call once at launch, before a push or background task can arrive. The
+    /// in-memory fallback never syncs: it would upload nothing and hold
+    /// whatever it fetched only until the process ends.
+    static func configureCloudSync() {
+        _ = modelContainer
+        guard containerMode.isPersistent else { return }
+        cloudSyncedContainer.withLock { $0 = ObjectIdentifier(modelContainer) }
+        CloudSyncController.shared.configure(
+            store: StoreSyncAdapter(container: modelContainer),
+            hooks: CloudSyncController.Hooks(
+                // The first sync after local-only running re-arms the dataset
+                // repairs for the history it brings in (also mid-process).
+                engineStarted: { rearmDatasetRepairsOnCloudTransition(syncsWithCloud: true) },
+                // Repairs latched from here on ran without sync.
+                engineStopped: { rearmDatasetRepairsOnCloudTransition(syncsWithCloud: false) },
+                importStarted: { cloudImportStarted(at: $0) },
+                importFinished: { cloudImportFinished(start: $0, end: $1, succeeded: $2, error: $3) },
+                exportFinished: { cloudExportFinished(at: $0, succeeded: $1, error: $2) },
+                remoteChangesApplied: { _ in cloudRemoteChangesApplied() }))
+    }
+
+    /// Remote rows landed outside a fetch (a send's conflict merge, held
+    /// versions applied at start): no completed import will follow, so run
+    /// the post-import pass for them. Inside a fetch the completed import does.
+    nonisolated static func cloudRemoteChangesApplied() {
+        guard !cloudImportInFlight.withLock({ $0 }),
+              UserDefaults.standard.bool(forKey: iCloudSyncEnabledKey) else { return }
+        Task.detached(priority: .utility) {
+            await remotePushCoalescer.schedule(authoritative: true) {
+                await runPostCloudImportMaintenance()
+            }
+        }
+    }
+
+    /// Whether the sync engine runs now. It starts and stops mid-process.
+    nonisolated static var storeSyncsWithCloud: Bool {
+        CloudSyncController.syncsWithCloud.withLock { $0 }
+    }
+
+    /// Whether rows may arrive from iCloud in this process: the engine runs,
+    /// or the switch is on and it may start any moment (it is still asking
+    /// for the account, or waits for a sign-in). Latches and hydration checks
+    /// read this, so they never latch over a store the engine is about to fill.
+    nonisolated static var storeMaySyncWithCloud: Bool {
+        guard containerMode.isPersistent else { return false }
+        return storeSyncsWithCloud || UserDefaults.standard.bool(forKey: iCloudSyncEnabledKey)
+    }
+
+    /// Whether `container` may receive rows from iCloud: it is the store the
+    /// engine serves and `storeMaySyncWithCloud` holds, or its configuration
+    /// names a CloudKit container (how tests declare a synced store).
+    nonisolated static func containerMaySyncWithCloud(_ container: ModelContainer) -> Bool {
+        if container.configurations.contains(where: { $0.cloudKitContainerIdentifier != nil }) { return true }
+        guard cloudSyncedContainer.withLock({ $0 }) == ObjectIdentifier(container) else { return false }
+        return storeMaySyncWithCloud
+    }
 
     /// Dedup of rows that duplicate through sync, shared by launch, the
     /// completed import and the push; each runs it only with iCloud on (local
@@ -24,23 +96,15 @@ extension AppDelegate {
     /// earlier one failed. True when all of them completed.
     @discardableResult
     nonisolated static func deduplicateSyncedRows() async -> Bool {
-        var completed: Bool = await PipelineGate.shared.runReturning(touching: [.hexVisit]) {
-            await HexVisitDeduplicator.deduplicateAll(
-                modelContainer: Self.modelContainer)
-        }
         // Trip ghost sweep BEFORE the annotation dedup: a carry re-keys
         // hidden/pinned rows onto the winner, and the annotation pass then
         // collapses any (trip, photo) pair the user had marked on both rows.
-        completed = await PipelineGate.shared.runReturning(touching: [.trip, .hiddenPhoto, .pinnedPhoto]) {
+        var completed: Bool = await PipelineGate.shared.runReturning(touching: [.trip, .hiddenPhoto, .pinnedPhoto]) {
             await TripDeduplicator.deduplicateAll(
                 modelContainer: Self.modelContainer)
-        } && completed
+        }
         completed = await PipelineGate.shared.runReturning(touching: [.hiddenPhoto, .pinnedPhoto]) {
             await PhotoAnnotationDeduplicator.deduplicateAll(
-                modelContainer: Self.modelContainer)
-        } && completed
-        completed = await PipelineGate.shared.runReturning(touching: [.photoImportState]) {
-            await PhotoImportStateDeduplicator.deduplicateAll(
                 modelContainer: Self.modelContainer)
         } && completed
         // `.trip` too: reconciliation repairs and deletes emptied open trips. Its Stay
@@ -64,25 +128,20 @@ extension AppDelegate {
         return completed
     }
 
-    /// YearWrapped and Places dedup, each in its own gate unit: two devices
-    /// can generate the same recap or onboard the same places before sync
-    /// propagates. Proximity guards keep distinct places apart. Both units run
-    /// even if the first failed. True when both completed.
+    /// Places dedup in its own gate unit: two devices can onboard the same
+    /// places before sync propagates. Proximity guards keep distinct places
+    /// apart. (A recap is one row per year by its natural key, so two devices
+    /// can no longer mint twin recaps.) True when it completed.
     @discardableResult
-    nonisolated static func deduplicateWrappedAndPlaces() async -> Bool {
-        var completed: Bool = await PipelineGate.shared.runReturning(touching: [.yearWrapped]) {
-            await YearWrappedDeduplicator.deduplicateAll(
-                modelContainer: Self.modelContainer)
-        }
-        completed = await PipelineGate.shared.runReturning(touching: [.home, .routinePlace, .trip, .homeAreaOverride]) {
+    nonisolated static func deduplicatePlaces() async -> Bool {
+        await PipelineGate.shared.runReturning(touching: [.home, .routinePlace, .trip, .homeAreaOverride]) {
             await PlacesDeduplicator.deduplicateAll(
                 modelContainer: Self.modelContainer)
-        } && completed
-        return completed
+        }
     }
 
-    /// Authoritative post-merge maintenance. A silent push merely asks Core
-    /// Data to import; every operation that depends on imported rows must run
+    /// Authoritative post-merge maintenance. A silent push merely asks for an
+    /// import; every operation that depends on imported rows must run
     /// again after the successful completed-import event. The speculative push
     /// pass remains a latency optimization, never the sole correctness path.
     nonisolated static func runPostCloudImportMaintenance() async {
@@ -95,7 +154,7 @@ extension AppDelegate {
         // merged rows. Holds no token: a cell that cannot be judged stays queued.
         await PhotoImportService.sweepPhantomHexCells(modelContainer: Self.modelContainer)
 
-        // Skip when no authored row landed since the last completed pass; the token
+        // Skip when no remote row landed since the last completed pass; the token
         // then moves past this device's own saves.
         let history = postImportHistoryWindow()
         guard history.mustRun else {
@@ -109,7 +168,7 @@ extension AppDelegate {
         // pass drops the token. Rescue, classification and title work inside healing have
         // their own triggers and do not hold the token.
         var completed = await deduplicateSyncedRows()
-        completed = await deduplicateWrappedAndPlaces() && completed
+        completed = await deduplicatePlaces() && completed
         completed = await Self.reconcileActiveHomeTitleFingerprint() != nil && completed
         completed = await HomeAreaHealing.healIfNeeded() && completed
         completed = await PipelineGate.shared.runReturning(touching: [.hiddenPhoto, .pinnedPhoto]) {
@@ -145,18 +204,23 @@ extension AppDelegate {
         if await MainActor.run(body: { UIApplication.shared.applicationState != .background }) {
             await refillLocalizedTitlesIfOwed()
         }
-        // The in-process bump cannot reach the widget extension. Unthrottled:
-        // a merged import is the one remote reload that must not be dropped.
-        await MainActor.run { WidgetCenter.shared.reloadAllTimelines() }
+        // The `.all` bump above has the widget snapshot writer rewrite the
+        // App Group snapshot and reload the widgets whose part changed.
         // The title stages, photo refresh and widget reload have their own triggers.
         finishPostImportPass(history, completed: completed && !Task.isCancelled)
     }
 
-    /// Newest persistent-history token the completed-import pass accounted for,
-    /// JSON, with the schema version it was read under. Device-local. Absent,
-    /// unreadable or from another schema means a full pass.
-    nonisolated static let postImportHistoryTokenKey = "postImportHistoryToken_v1"
-    nonisolated static let postImportHistorySchemaKey = "postImportHistorySchema_v1"
+    /// Newest store change token the completed-import pass accounted for,
+    /// JSON, with the store schema version it was read under. Device-local.
+    /// Absent, unreadable or from another schema means a full pass.
+    nonisolated static let postImportHistoryTokenKey = "postImportHistoryToken_v2"
+    nonisolated static let postImportHistorySchemaKey = "postImportHistorySchema_v2"
+
+    /// The schema stamp recorded beside the token.
+    nonisolated static var postImportHistorySchema: String {
+        String(StoreSchemaSQL.currentVersion)
+    }
+
     /// When the last full pass completed: one whose title unit checked every
     /// titled trip (no other unit is scoped by the history window). A day
     /// without one runs a full pass whatever the history says: a backstop
@@ -213,7 +277,7 @@ extension AppDelegate {
     /// token it records after completing, and its stored-title check scope.
     nonisolated struct PostImportHistoryWindow: Sendable {
         let mustRun: Bool
-        let latest: DefaultHistoryToken?
+        let latest: StoreChangeToken?
         let titleRepairScope: StoredTitleCheckScope
     }
 
@@ -225,7 +289,7 @@ extension AppDelegate {
         isPersistentStore: Bool = AppDelegate.containerMode.isPersistent,
         fileManager: FileManager = .default,
         now: Date = .now
-    ) -> (mustRun: Bool, latest: DefaultHistoryToken?) {
+    ) -> (mustRun: Bool, latest: StoreChangeToken?) {
         let window = postImportHistoryWindow(
             modelContainer: modelContainer, defaults: defaults,
             isPersistentStore: isPersistentStore, fileManager: fileManager, now: now)
@@ -234,8 +298,8 @@ extension AppDelegate {
     #endif
 
     /// Must the completed-import pass run, and which token does it record after
-    /// it completes? The app never sets `ModelContext.author`, so an authored
-    /// transaction is CloudKit (import, reset) or a schema migration. Ghost and
+    /// it completes? Every save logs its rows in the store's change log with
+    /// its origin, so a remote change is one the sync engine wrote. Ghost and
     /// orphan sweeps mature on a later import whether or not it merged rows, so
     /// their pending observations run the pass too. Titles from an older build
     /// can only have arrived in the window since the last completed pass (an
@@ -263,30 +327,24 @@ extension AppDelegate {
             PhotoAnnotationDeduplicator.firstObservedOrphansKey,
             PhotoImportPingDeduplicator.orphanPingFirstObservedKey,
         ].contains { defaults.dictionary(forKey: $0)?.isEmpty == false }
-        guard defaults.string(forKey: postImportHistorySchemaKey)
-                == CurrentTravelLogSchema.versionIdentifier.description,
+        guard defaults.string(forKey: postImportHistorySchemaKey) == postImportHistorySchema,
               let data = defaults.data(forKey: postImportHistoryTokenKey),
-              let stored = try? JSONDecoder().decode(DefaultHistoryToken.self, from: data)
+              let stored = try? JSONDecoder().decode(StoreChangeToken.self, from: data)
         else {
             return PostImportHistoryWindow(
                 mustRun: true, latest: newestHistoryToken(in: context), titleRepairScope: .all)
         }
-        // A token minted by another store file, or one ahead of this file's
-        // history, cannot bound it: a fetch past such a token returns nothing.
-        let newest = newestHistoryToken(in: context)
-        guard let storedValue = stored.tokenValue, let newestValue = newest?.tokenValue,
-              newestValue.allSatisfy({ store, transaction in
-                  storedValue[store].map { $0 <= transaction } ?? false
-              })
-        else { return PostImportHistoryWindow(mustRun: true, latest: newest, titleRepairScope: .all) }
-        let transactions: [DefaultHistoryTransaction]
+        // A token minted by another store file, one ahead of this file's log,
+        // or one older than the oldest change the log still holds cannot bound
+        // it: reading past such a token throws.
+        let records: [StoreChangeRecord]
         do {
-            transactions = try context.fetchHistory(HistoryDescriptor<DefaultHistoryTransaction>(
-                predicate: #Predicate<DefaultHistoryTransaction> { $0.token > stored }))
+            records = try context.changes(after: stored)
         } catch {
-            return PostImportHistoryWindow(mustRun: true, latest: newest, titleRepairScope: .all)
+            return PostImportHistoryWindow(
+                mustRun: true, latest: newestHistoryToken(in: context), titleRepairScope: .all)
         }
-        let remote = transactions.contains { $0.author != nil }
+        let remote = records.contains { $0.origin == StoreChangeRecord.remote }
         // A missing stamp or a clock set back counts as overdue.
         let overdue = (defaults.object(forKey: postImportLastFullPassAtKey) as? Date).map {
             now < $0 || now.timeIntervalSince($0) >= postImportFullPassInterval
@@ -294,50 +352,46 @@ extension AppDelegate {
         let mustRun = remote || observing || overdue
         return PostImportHistoryWindow(
             mustRun: mustRun,
-            latest: transactions.map(\.token).max() ?? stored,
+            latest: records.map(\.token).max() ?? stored,
             titleRepairScope: mustRun && !overdue
-                ? storedTitleCheckScope(for: transactions) : .all)
+                ? storedTitleCheckScope(for: records) : .all)
     }
 
-    /// The Trip and Stay rows a history window inserted or updated, or `.all`
+    /// The Trip and Stay rows a change window inserted or updated, or `.all`
     /// past `storedTitleCheckRowLimit`. Deletes are skipped: a deleted row has
     /// no title to check, and the daily full pass backstops the rare case of
     /// a deleted stay whose loss leaves a title stale.
     nonisolated static func storedTitleCheckScope(
-        for transactions: [DefaultHistoryTransaction]
+        for records: [StoreChangeRecord]
     ) -> StoredTitleCheckScope {
         let tripEntity = Schema.entityName(for: Trip.self)
         let stayEntity = Schema.entityName(for: Stay.self)
         var trips = Set<PersistentIdentifier>()
         var stays = Set<PersistentIdentifier>()
-        for transaction in transactions {
-            for change in transaction.changes {
-                if case .delete = change { continue }
-                let row = change.changedPersistentIdentifier
-                if row.entityName == tripEntity {
-                    trips.insert(row)
-                } else if row.entityName == stayEntity {
-                    stays.insert(row)
-                } else {
-                    continue
-                }
-                guard trips.count + stays.count <= storedTitleCheckRowLimit else { return .all }
+        for record in records {
+            if record.op == .delete { continue }
+            let row = record.identifier
+            if row.entityName == tripEntity {
+                trips.insert(row)
+            } else if row.entityName == stayEntity {
+                stays.insert(row)
+            } else {
+                continue
             }
+            guard trips.count + stays.count <= storedTitleCheckRowLimit else { return .all }
         }
         return .changed(trips: trips, stays: stays)
     }
 
-    nonisolated static func newestHistoryToken(in context: ModelContext) -> DefaultHistoryToken? {
-        var descriptor = HistoryDescriptor<DefaultHistoryTransaction>(
-            sortBy: [SortDescriptor(\.transactionIdentifier, order: .reverse)])
-        descriptor.fetchLimit = 1
-        return (try? context.fetchHistory(descriptor))?.first?.token
+    /// The newest change the store logged, or nil when its log is unreadable.
+    nonisolated static func newestHistoryToken(in context: ModelContext) -> StoreChangeToken? {
+        try? context.newestChangeToken()
     }
 
     /// Record only after the whole pass and only when every unit completed,
     /// so the landed rows stay visible to the next import's check.
     /// An unfinished pass drops the token: a pass that only a pending
-    /// observation started has no authored row left to start the retry.
+    /// observation started has no remote row left to start the retry.
     /// A pass whose title unit checked only the window's rows is not a full
     /// pass, so frequent small imports cannot postpone the daily one.
     nonisolated static func finishPostImportPass(
@@ -355,12 +409,11 @@ extension AppDelegate {
 
     /// `fullPassAt` stamps a completed full pass; a skip leaves the stamp alone.
     nonisolated static func recordPostImportHistoryToken(
-        _ token: DefaultHistoryToken?, fullPassAt: Date? = nil, defaults: UserDefaults = .standard
+        _ token: StoreChangeToken?, fullPassAt: Date? = nil, defaults: UserDefaults = .standard
     ) {
         guard let token, let data = try? JSONEncoder().encode(token) else { return }
         defaults.set(data, forKey: postImportHistoryTokenKey)
-        defaults.set(CurrentTravelLogSchema.versionIdentifier.description,
-                     forKey: postImportHistorySchemaKey)
+        defaults.set(postImportHistorySchema, forKey: postImportHistorySchemaKey)
         if let fullPassAt { defaults.set(fullPassAt, forKey: postImportLastFullPassAtKey) }
     }
 
@@ -389,7 +442,7 @@ extension AppDelegate {
     // MARK: - Remote Notifications (CloudKit)
 
     nonisolated static func shouldRunPostCloudImportMaintenance(
-        eventType: NSPersistentCloudKitContainer.EventType,
+        eventType: CloudSyncEventType,
         endDate: Date?,
         succeeded: Bool,
         iCloudEnabled: Bool
@@ -397,25 +450,19 @@ extension AppDelegate {
         iCloudEnabled && eventType == .import && endDate != nil && succeeded
     }
 
-    /// Core Data's code for an import or export the system deferred ("The
-    /// request was aborted because it was deferred by the system"). The
-    /// mirroring delegate reschedules the work itself, usually within
-    /// seconds, so it is scheduling, not a sync failure. Not in the public
-    /// `CoreDataErrors.h`.
-    nonisolated static let cloudKitRequestDeferredErrorCode = 134419
-
     /// Which import or export last wrote the Settings diagnostic. Absent when
     /// the diagnostic is a setup failure or there is none, so only a later
     /// success of the same operation clears it.
-    nonisolated static let lastCloudKitErrorEventTypeKey = "lastCloudKitErrorEventType_v1"
+    nonisolated static let lastCloudKitErrorEventTypeKey = CloudSyncDefaultsKeys.lastCloudKitErrorEventType
 
     /// End of the last successful CloudKit import or export, as seconds since
     /// the reference date, for the Settings sync status. Device-local.
-    nonisolated static let lastSuccessfulCloudSyncAtKey = "lastSuccessfulCloudSyncAt_v1"
+    nonisolated static let lastSuccessfulCloudSyncAtKey = CloudSyncDefaultsKeys.lastSuccessfulCloudSyncAt
 
     /// What a CloudKit event means for the Settings sync diagnostic.
     nonisolated enum CloudKitSyncDiagnosticChange: Equatable, Sendable {
-        /// Nothing to record: still running, a setup event, or a deferral.
+        /// Nothing to record: still running, a setup event, or a failure the
+        /// engine retries by itself.
         case none
         /// A completed import or export failed.
         case failed
@@ -425,53 +472,61 @@ extension AppDelegate {
     }
 
     /// What Settings says about iCloud Sync under its toggle. The toggle shows
-    /// the preference; the container's CloudKit mode is fixed for the process,
-    /// so a preference that differs from it waits for the next launch.
+    /// the preference; the engine follows it in this process.
     nonisolated enum ICloudSyncStatus: Equatable, Sendable {
         case off
-        case startsNextLaunch
-        case stopsNextLaunch
         case waitingForFirstSync
         case lastSynced(Date)
+        /// No iCloud account; sync starts when one signs in.
+        case signedOut
+        /// Another iCloud account than this store's; waits for the user to
+        /// confirm `adoptCurrentAccount()`.
+        case accountChanged
+        case quotaExceeded
+        /// The user deleted the app's iCloud data, which turned sync off.
+        case zonePurged
     }
 
-    nonisolated static func iCloudSyncStatus(
-        preference: Bool, syncsThisLaunch: Bool, lastSyncedAt: Date?
+    /// `lastSyncedAt` is the stored stamp of the last successful sync. While
+    /// the engine starts (phase `.off` with the switch on) the stamp stands;
+    /// an engine still on its first fetch for this account waits.
+    static func iCloudSyncStatus(
+        preference: Bool, phase: CloudSyncController.Phase, lastSyncedAt: Date?
     ) -> ICloudSyncStatus {
-        switch (preference, syncsThisLaunch) {
-        case (false, false): .off
-        case (true, false): .startsNextLaunch
-        case (false, true): .stopsNextLaunch
-        case (true, true): lastSyncedAt.map(ICloudSyncStatus.lastSynced) ?? .waitingForFirstSync
+        guard preference else { return phase == .zonePurged ? .zonePurged : .off }
+        switch phase {
+        case .signedOut: return .signedOut
+        case .accountChanged: return .accountChanged
+        case .quotaExceeded: return .quotaExceeded
+        case .waitingForFirstSync: return .waitingForFirstSync
+        case .synced(let date): return .lastSynced(max(date, lastSyncedAt ?? date))
+        case .off, .zonePurged: return lastSyncedAt.map(ICloudSyncStatus.lastSynced) ?? .waitingForFirstSync
         }
     }
 
-    /// Setup failures are handled by container construction; an event with no
-    /// end date is still in progress. A deferral is rescheduled by Core Data,
-    /// so it neither records a failure nor clears one.
+    /// An event with no end date is still in progress. A failure the engine
+    /// retries by itself (`CloudSyncFailure.isRetryable`: network, throttling,
+    /// a busy zone) is scheduling, so it neither records a failure nor clears one.
     nonisolated static func cloudKitSyncDiagnosticChange(
-        eventType: NSPersistentCloudKitContainer.EventType,
+        eventType: CloudSyncEventType,
         endDate: Date?,
         succeeded: Bool,
         error: Error?
     ) -> CloudKitSyncDiagnosticChange {
         guard endDate != nil, eventType == .import || eventType == .export else { return .none }
         if succeeded { return .succeeded }
-        if let error = error as NSError?, error.domain == NSCocoaErrorDomain,
-           error.code == cloudKitRequestDeferredErrorCode {
-            return .none
-        }
+        if (error as? CloudSyncFailure)?.isRetryable == true { return .none }
         return .failed
     }
 
     /// The stored tag for an import or export; nil for any other event.
     nonisolated static func cloudKitErrorEventTag(
-        _ eventType: NSPersistentCloudKitContainer.EventType
+        _ eventType: CloudSyncEventType
     ) -> String? {
         switch eventType {
         case .import: "import"
         case .export: "export"
-        default: nil
+        case .setup: nil
         }
     }
 
@@ -480,16 +535,7 @@ extension AppDelegate {
     /// recorded (a setup failure, or the other operation's failure, still
     /// stands); a failure records its diagnostic.
     nonisolated static func applyCloudKitSyncDiagnostic(
-        _ event: NSPersistentCloudKitContainer.Event,
-        defaults: UserDefaults = .standard
-    ) {
-        applyCloudKitSyncDiagnostic(
-            eventType: event.type, endDate: event.endDate,
-            succeeded: event.succeeded, error: event.error, defaults: defaults)
-    }
-
-    nonisolated static func applyCloudKitSyncDiagnostic(
-        eventType: NSPersistentCloudKitContainer.EventType,
+        eventType: CloudSyncEventType,
         endDate: Date?,
         succeeded: Bool,
         error: Error?,
@@ -523,7 +569,7 @@ extension AppDelegate {
     /// failures. ISO 8601 keeps the recorded instant unambiguous across locale
     /// or time-zone changes after the event.
     nonisolated static func cloudKitSyncFailureDescription(
-        eventType: NSPersistentCloudKitContainer.EventType,
+        eventType: CloudSyncEventType,
         errorDescription: String,
         timestamp: Date
     ) -> String? {
@@ -543,27 +589,14 @@ extension AppDelegate {
             )
         case .setup:
             return nil
-        @unknown default:
-            return nil
         }
     }
 
     // MARK: - One-shot backfill latch policy
 
-    /// Last remote CloudKit change push, stamped only by the push handler. A push
-    /// newer than the last completed import defers `BackfillLatchPolicy`
-    /// latches. Device-local by design.
-    nonisolated static let lastRemoteImportAtKey = "lastRemoteImportAt_v1"
-
-    /// End of the last successful CloudKit import event. Stamped only from
-    /// completed import events, never from pushes, so the ghost and orphan
-    /// sweeps and `BackfillLatchPolicy` can tell a caught-up store from one
-    /// still importing.
-    nonisolated static let lastSuccessfulCloudImportAtKey = "lastSuccessfulCloudImportAt_v1"
-
-    /// Start of that same import. A push older than this start was covered
-    /// by the import; a newer one means another import is pending.
-    nonisolated static let lastSuccessfulCloudImportStartedAtKey = "lastSuccessfulCloudImportStartedAt_v1"
+    // The last completed import and the last push are `CloudImportStamps`:
+    // stamped by `CloudSyncController` (imports only from completed fetches,
+    // pushes only from the push handler) and scoped to the account and zone.
 
     /// True between a CloudKit import's start and end events. In memory only:
     /// a process that dies mid-import starts the next launch with no import
@@ -574,15 +607,9 @@ extension AppDelegate {
     /// or not. In memory only, like the flag.
     nonisolated static let lastCloudImportStartedAt = OSAllocatedUnfairLock<Date?>(initialState: nil)
 
-    /// Whether this process's store syncs with CloudKit: the container opened
-    /// with CloudKit. Fixed for the process, unlike the preference, which
-    /// onboarding and Settings change for the next launch.
-    nonisolated static let storeSyncsWithCloudThisLaunch: Bool = {
-        _ = modelContainer
-        return containerOpenedWithCloudKit.withLock { $0 }
-    }()
-
-    /// The sync mode the last persistent launch ran with.
+    /// The sync mode the store last ran in: true from an engine start, false
+    /// from an engine stop or a launch with the switch off. (The key keeps its
+    /// launch-era name.)
     nonisolated static let lastLaunchSyncedWithCloudKey = "lastLaunchSyncedWithCloud"
 
     /// The one-shot dataset repairs a launch may latch after one pass over
@@ -600,16 +627,17 @@ extension AppDelegate {
         ]
     }
 
-    /// A local-only launch latches these repairs over whatever its store
-    /// holds, an empty one at first setup included, so the first launch that
-    /// syncs after a local-only one re-arms them: history CloudKit brings in
-    /// then is repaired like any other store's. A missing marker (an install
-    /// from before it was recorded, or a fresh one) re-arms too, once: it
-    /// cannot prove the latches ran over synced history. Returns true when it
-    /// re-armed.
+    /// A local-only run latches these repairs over whatever its store holds,
+    /// an empty one at first setup included, so the first engine start after
+    /// local-only running re-arms them, mid-process too: history iCloud brings
+    /// in then is repaired like any other store's. A missing marker (an
+    /// install from before it was recorded, or a fresh one) re-arms too,
+    /// once: it cannot prove the latches ran over synced history. Called with
+    /// true by the engine start, with false by an engine stop and by a launch
+    /// with the switch off. Returns true when it re-armed.
     @discardableResult
     nonisolated static func rearmDatasetRepairsOnCloudTransition(
-        syncsWithCloud: Bool = storeSyncsWithCloudThisLaunch,
+        syncsWithCloud: Bool = storeSyncsWithCloud,
         isPersistentStore: Bool = containerMode.isPersistent,
         defaults: UserDefaults = .standard
     ) -> Bool {
@@ -626,21 +654,19 @@ extension AppDelegate {
     /// May a one-shot repair backfill latch its completion gate now?
     /// The PASS always runs (idempotent); only the permanent latch defers
     /// while the CloudKit store may still be hydrating. See
-    /// `BackfillLatchPolicy` for the rule. It reads this launch's sync mode,
-    /// never the next launch's preference.
+    /// `BackfillLatchPolicy` for the rule. A store whose engine may still
+    /// start counts as syncing (`storeMaySyncWithCloud`).
     nonisolated static func mayLatchOneShotBackfill(
         processedRows: Int, passStartedAt: Date
     ) -> Bool {
-        let defaults = UserDefaults.standard
+        let stamps = CloudImportStamps.read()
         return BackfillLatchPolicy.mayLatch(.init(
             isPersistentStore: containerMode.isPersistent,
-            iCloudSyncEnabled: storeSyncsWithCloudThisLaunch,
+            iCloudSyncEnabled: storeMaySyncWithCloud,
             processedRowCount: processedRows,
-            lastRemoteImportAt: defaults.object(forKey: lastRemoteImportAtKey) as? Date,
-            lastSuccessfulImportAt: defaults.object(
-                forKey: lastSuccessfulCloudImportAtKey) as? Date,
-            lastSuccessfulImportStartedAt: defaults.object(
-                forKey: lastSuccessfulCloudImportStartedAtKey) as? Date,
+            lastRemoteImportAt: stamps.lastRemotePushAt,
+            lastSuccessfulImportAt: stamps.lastImportAt,
+            lastSuccessfulImportStartedAt: stamps.lastImportStartedAt,
             importInFlight: cloudImportInFlight.withLock { $0 },
             lastImportStartedAt: lastCloudImportStartedAt.withLock { $0 },
             passStartedAt: passStartedAt,

@@ -11,7 +11,6 @@
 //
 
 import Foundation
-import SwiftData
 import Testing
 @testable import TravelLog
 
@@ -585,56 +584,6 @@ struct TemporaryHomeReconciliationTests {
             temporaryHomeID: semester.id, pinnedTripIDs: [])
             == .committed(stamped: 0, freed: 0, rebuiltTrips: 0, protectedTrips: 0))
         #expect(await classifier.assemblyInvariantViolatedForTesting() == false)
-    }
-
-    // MARK: - Same-id trip twins
-
-    @Test("two trip rows that share one id leave at most one rebuilt trip with that id, whether they hold copies of the same stays or different stays",
-          arguments: [true, false])
-    func twinTripRowsHandTheirIDToOneRebuiltTrip(copies: Bool) async throws {
-        let container = try TestSupport.makeInMemoryContainer()
-        let ctx = ModelContext(container)
-        seedRealHome(in: ctx)
-        let semester = insertSemester(in: ctx)
-        func semesterStays() -> [Stay] {
-            [makeStay(in: ctx, at: Self.brussels, startDay: 10, days: 2.5, category: .destination),
-             makeStay(in: ctx, at: Self.ieper, startDay: 13, category: .destination),
-             makeStay(in: ctx, at: Self.brussels, startDay: 14, days: 6, category: .destination),
-             makeStay(in: ctx, at: Self.bedburg, startDay: 21, days: 2, category: .destination),
-             makeStay(in: ctx, at: Self.airport, startDay: 23.2, days: 0.1, category: .transit),
-             makeStay(in: ctx, at: Self.brussels, startDay: 24, days: 6, category: .destination)]
-        }
-        let original = semesterStays()
-        _ = makeStay(in: ctx, at: Self.athens, startDay: 31, category: .home)
-        let first: Trip
-        let second: Trip
-        if copies {
-            // Two imports of one backup: each row owns its own copy of every stay.
-            let duplicate = semesterStays()
-            for (copy, source) in zip(duplicate, original) { copy.id = source.id }
-            first = makeTrip(in: ctx, original, complete: true)
-            second = makeTrip(in: ctx, duplicate, complete: true)
-        } else {
-            first = makeTrip(in: ctx, Array(original[0...2]), complete: true)
-            second = makeTrip(in: ctx, Array(original[3...5]), complete: true)
-        }
-        second.id = first.id
-        try ctx.save()
-        let sharedID = first.id
-
-        let classifier = await makeClassifier(container)
-        #expect(await classifier.applyTemporaryHomeChangeCore(
-            temporaryHomeID: semester.id, pinnedTripIDs: [])
-            == .committed(stamped: copies ? 6 : 3, freed: 0, rebuiltTrips: 2, protectedTrips: 0))
-
-        // Ieper and Bedburg with its station are two journeys.
-        let trips = try ModelContext(container).fetch(FetchDescriptor<Trip>())
-        #expect(Set(trips.map { Set(($0.stays ?? []).map(\.id)) })
-                == [[original[1].id], [original[3].id, original[4].id]] as Set<Set<UUID>>)
-        #expect(trips.count == 2)
-        #expect(trips.filter { $0.id == sharedID }.count == 1)
-        // The larger journey carries the id on.
-        #expect(trips.first { $0.id == sharedID }?.stays?.count == (copies ? 4 : 2))
     }
 
     // MARK: - Idempotence and failure
@@ -1275,40 +1224,6 @@ struct TemporaryHomeReconciliationTests {
         #expect(!restored.userEdited)
         #expect(!restored.keptByTemporaryHome)
         #expect(try stayIDsByTrip(container)[tripID] == [present.id, missing.id])
-    }
-
-    // Populated twins returned before any merge, so the
-    // keep decision lived only in a record the caller may prune.
-    @Test("a restore that finds two populated trip rows sharing the record's id reports the trip already back and gives each row the temporary home's keep mark the record carries")
-    func populatedTwinsTakeTheRecordedKeepMark() async throws {
-        let container = try TestSupport.makeInMemoryContainer()
-        let ctx = ModelContext(container)
-        let first = makeStay(in: ctx, at: Self.ieper, startDay: 13, category: .destination)
-        let second = makeStay(in: ctx, at: Self.ieper, startDay: 14, category: .destination)
-        // Two physical rows of one trip, each back with one member and neither flag.
-        let one = makeTrip(in: ctx, [first], complete: true)
-        let twin = makeTrip(in: ctx, [second], complete: true)
-        twin.id = one.id
-        let tripID = one.id
-        try ctx.save()
-        let record = DissolvedTripRecord(
-            id: tripID, dissolvedAt: date(day: 20), displayName: "Ieper",
-            startDate: first.startTime, endDate: second.endTime, isComplete: true,
-            destinationSummary: "Ieper", countryCodes: "BE", classifiedByAI: false,
-            aiGeneratedTitle: nil, aiGeneratedSummary: nil, summarySourceRaw: nil,
-            sourceRaw: DataSource.liveSLC.rawValue, customName: nil,
-            userEdited: true, keptByTemporaryHome: true,
-            stays: [.init(id: first.id, categoryRaw: "destination", orderInTrip: 0),
-                    .init(id: second.id, categoryRaw: "destination", orderInTrip: 1)])
-
-        let classifier = TripClassifier(modelContainer: container)
-        #expect(await classifier.restoreDissolvedTrip(record, markStaysSacred: false) == .alreadyExists)
-        let rows = try ModelContext(container).fetch(FetchDescriptor<Trip>()).filter { $0.id == tripID }
-        #expect(rows.count == 2)
-        for row in rows {
-            #expect(row.userEdited)
-            #expect(row.keptByTemporaryHome)
-        }
     }
 
     @Test("the recovery record of a trip a temporary home kept carries the mark, and a queue file written before it decodes the mark as absent")

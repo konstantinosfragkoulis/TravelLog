@@ -8,7 +8,6 @@
 //  banner that offers Undo.
 //
 
-import SwiftData
 import SwiftUI
 
 struct TripGapQuestionsSheet: View {

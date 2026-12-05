@@ -7,7 +7,6 @@
 
 
 import SwiftUI
-import SwiftData
 import UIKit
 import CoreLocation
 import Photos

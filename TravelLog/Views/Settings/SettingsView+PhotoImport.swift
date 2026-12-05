@@ -6,7 +6,6 @@
 //
 
 import SwiftUI
-import SwiftData
 import CoreLocation
 import UIKit
 import UserNotifications

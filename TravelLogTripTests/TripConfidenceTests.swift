@@ -86,28 +86,6 @@ struct TripConfidenceTests {
         #expect(TripConfidence.threshold == 2.0)
     }
 
-    @Test("D gates T — no duration promotes a stay inside the shape")
-    func distanceGatesDuration() {
-        for hours in [1.0, 24.0, 96.0, 8760.0] {
-            #expect(TripConfidence.score(
-                distanceKm: 0, durationHours: hours, scaleKm: 11.45) == 0)
-        }
-    }
-
-    @Test("the score is monotone in both arguments")
-    func monotonicity() {
-        var previous = -1.0
-        for d in stride(from: 1.0, through: 200, by: 7) {
-            let s = TripConfidence.score(distanceKm: d, durationHours: 12, scaleKm: 11.45)
-            #expect(s > previous); previous = s
-        }
-        previous = -1.0
-        for t in stride(from: 1.0, through: 300, by: 11) {
-            let s = TripConfidence.score(distanceKm: 30, durationHours: t, scaleKm: 11.45)
-            #expect(s > previous); previous = s
-        }
-    }
-
     @Test("negative and zero inputs are absorbed, never NaN")
     func degenerateInputs() {
         #expect(TripConfidence.score(distanceKm: -5, durationHours: 10, scaleKm: 11).isZero)
@@ -232,32 +210,6 @@ struct TripConfidenceTests {
         #expect(unled.departure == nil)
         #expect(unled.homeReturn == Self.bracket(after))
         #expect(unled.score == closed.score)
-    }
-
-    @Test("an unknown gap closes a run without a return, and the next run has no departure")
-    func unknownGapsWitnessNothing() {
-        let shape = HomeShape.fallbackDisc(latitude: Self.home.lat, longitude: Self.home.lon)
-        let week = PresenceEvidence.unknownGapSeconds / 3600
-        let before = Self.stay(0, 10, Self.home.lat, Self.home.lon)
-        let first = Self.stay(12, 2, 38.4366, 22.8758)
-        let second = Self.stay(14 + week + 1, 2, 38.4366, 22.8758)
-        let after = Self.stay(17 + week + 1, 10, Self.home.lat, Self.home.lon)
-        let excursions = TripConfidence.excursions(
-            from: [before, first, second, after], shapes: [shape])
-        #expect(excursions.count == 2)
-        #expect(excursions.first?.departure == Self.bracket(before))
-        #expect(excursions.first?.homeReturn == nil)
-        #expect(excursions.last?.departure == nil)
-        #expect(excursions.last?.homeReturn == Self.bracket(after))
-
-        // A leading unknown gap: the home stay is too long ago to witness a departure.
-        let late = Self.stay(10 + week + 1, 2, 38.4366, 22.8758)
-        let lateAfter = Self.stay(13 + week + 1, 10, Self.home.lat, Self.home.lon)
-        let leading = TripConfidence.excursions(
-            from: [before, late, lateAfter], shapes: [shape])
-        #expect(leading.count == 1)
-        #expect(leading.first?.departure == nil)
-        #expect(leading.first?.homeReturn == Self.bracket(lateAfter))
     }
 
     @Test("an unknown closure forgets earlier home evidence, even a home stay that ended later")

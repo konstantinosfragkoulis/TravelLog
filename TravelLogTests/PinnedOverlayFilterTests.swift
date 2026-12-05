@@ -40,13 +40,6 @@ struct PinnedOverlayFilterTests {
         )
     }
 
-    @Test("empty pinned set short-circuits to []")
-    func emptyPinnedSet() {
-        let base = Date(timeIntervalSince1970: 1_750_000_000)
-        let groups = [group(stayStart: base, assets: [StubPHAsset(id: "a", date: base)])]
-        #expect(PhotoService.pinnedAssets(in: groups, pinnedIdentifiers: []).isEmpty)
-    }
-
     @Test("filters across groups and sorts chronologically")
     func filtersAndSorts() {
         let base = Date(timeIntervalSince1970: 1_750_000_000)

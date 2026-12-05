@@ -7,11 +7,16 @@
 
 import CoreLocation
 import Foundation
-import SwiftData
 import os.log
 
-@ModelActor
-actor VisitRecorder {
+actor VisitRecorder: ModelActor {
+    nonisolated let modelContainer: ModelContainer
+    let modelContext: ModelContext
+
+    init(modelContainer: ModelContainer) {
+        self.modelContainer = modelContainer
+        modelContext = ModelContext(modelContainer)
+    }
 
     nonisolated static let acceptanceFloorKey = "visitAcceptanceFloor"
 

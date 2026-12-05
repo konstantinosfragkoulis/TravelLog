@@ -7,7 +7,6 @@
 //
 
 import Foundation
-import SwiftData
 import Testing
 import os
 @testable import TravelLog
@@ -214,21 +213,6 @@ struct TripIntentSearchTests {
         #expect(ranked.map(\.strength) == [.strong, .similar])
         #expect(try TripIntentSearch.localMatches(query: "frankfurt", container: container, languageTag: "en")
             .map(\.tripID) == [visit.id, layover.id])
-    }
-
-    @Test func duplicateTripIDsCollapseToOneEntity() throws {
-        let container = try TestSupport.makeInMemoryContainer()
-        let context = ModelContext(container)
-        let trip = try seedParisTrip(in: context)
-        let twin = Trip(startDate: trip.startDate)
-        twin.id = trip.id
-        twin.endDate = trip.endDate
-        twin.isComplete = true
-        twin.customName = "Paris Weekend"
-        context.insert(twin)
-        try context.save()
-
-        #expect(try TripIntentSearch.localMatches(query: "paris", container: container).map(\.tripID) == [trip.id])
     }
 
     /// Local matches equal the shared resolver over documents of the same

@@ -10,7 +10,6 @@
 //
 
 import Foundation
-import SwiftData
 import Testing
 @testable import TravelLog
 
@@ -37,7 +36,7 @@ struct PlannedTripDismissalTests {
         return Dictionary(grouping: rows, by: \.id).mapValues { $0.map(\.status) }
     }
 
-    @Test("a gated dismissal commits every leg, UUID twins included")
+    @Test("a gated dismissal commits every leg")
     func dismissalCommitsThroughTheGate() async throws {
         let container = try TestSupport.makeInMemoryContainer()
         let context = container.mainContext
@@ -45,7 +44,6 @@ struct PlannedTripDismissalTests {
         let second = UUID()
         seedLeg(context, id: first)
         seedLeg(context, id: second)
-        seedLeg(context, id: second)          // a UUID twin of the second leg
         try context.save()
 
         let ids: Set<UUID> = [first, second]
@@ -57,7 +55,7 @@ struct PlannedTripDismissalTests {
         #expect(!context.hasChanges)
         let byID = try statuses(container)
         #expect(byID[first] == [.dismissed])
-        #expect(byID[second] == [.dismissed, .dismissed])
+        #expect(byID[second] == [.dismissed])
     }
 
     @Test("a failed save rolls back the dismissal but commits the unrelated pending edit")

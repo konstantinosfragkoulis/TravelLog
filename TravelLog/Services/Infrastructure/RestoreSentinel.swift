@@ -97,9 +97,6 @@ nonisolated enum RestoreSentinel {
             return false
         case .restored:
             logger.info("Backup restore detected — restore-sensitive latches will re-arm.")
-            // Durable before the marker acknowledges the restore, so an
-            // interruption forgets it again on the next launch.
-            ImportFence.forgetDeviceIDAfterRestore(defaults: defaults)
             finishSentinelSetup(
                 at: url,
                 createFile: true,

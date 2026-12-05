@@ -6,7 +6,6 @@
 //
 
 import SwiftUI
-import SwiftData
 import CoreLocation
 import UIKit
 import UserNotifications
@@ -14,7 +13,6 @@ import Photos
 import PhotosUI
 import EventKit
 import UniformTypeIdentifiers
-import WidgetKit
 import WebKit
 import os.log
 
@@ -67,10 +65,8 @@ extension SettingsModel {
         backupPreparationGeneration += 1
         let generation = backupPreparationGeneration
         do {
-            let (payload, fingerprint) = try await Task.detached(priority: .userInitiated) {
-                let data = try read()
-                let payload = try TripDataImporter.parse(data)
-                return (payload, ImportFence.fingerprint(of: data))
+            let payload = try await Task.detached(priority: .userInitiated) {
+                try TripDataImporter.parse(try read())
             }.value
             guard generation == backupPreparationGeneration else { return }
             discardLockedBackup()
@@ -104,10 +100,7 @@ extension SettingsModel {
                 }
                 return
             }
-            // Warn on a file fingerprint imported by another device: rows may still be hydrating,
-            // and identical-UUID duplicates cannot be healed convergence-safely after the fact.
-            let crossDeviceRepeat = ImportFence.warnsForCrossDeviceRepeat(of: fingerprint)
-            pendingTripImport = (payload, preview, fingerprint, crossDeviceRepeat)
+            pendingTripImport = (payload, preview)
             showTripImportConfirmation = true
         } catch let found as ProtectedBackupFound {
             guard generation == backupPreparationGeneration else {
@@ -128,9 +121,7 @@ extension SettingsModel {
         }
     }
 
-    func tripImportConfirmationText(
-        for preview: ImportPreview, crossDeviceRepeat: Bool
-    ) -> String {
+    func tripImportConfirmationText(for preview: ImportPreview) -> String {
         var lines: [String]
         if preview.newTrips > 0 {
             let first: String
@@ -227,16 +218,13 @@ extension SettingsModel {
                 lines.append(String(localized: "settings.data-import.preview.malformed.other", defaultValue: "\(preview.malformedEntries, format: .number.grouping(.never)) malformed entries will be ignored.", comment: "Import preview noting multiple malformed entries that will be ignored."))
             }
         }
-        if crossDeviceRepeat {
-            lines.append(String(localized: "settings.data-import.preview.cross-device-warning", defaultValue: "Warning: this backup was already imported on another device. If that device's data is still syncing to iCloud, importing here can create duplicate trips. Waiting for sync to finish first is safer.", comment: "Import preview warning when the same backup was imported on another device."))
-        }
         return lines.joined(separator: " ")
     }
 
     /// Commit the import inside the pipeline gate (store-mutating) and
     /// return its outcome, pending geocode snapshots and merged selections
     /// from that unit.
-    func performTripImport(payload: ImportPayload, fingerprint: String? = nil) async {
+    func performTripImport(payload: ImportPayload) async {
         isImportingTrips = true
 
         let importer = AppDelegate.tripDataImporter
@@ -354,9 +342,6 @@ extension SettingsModel {
                 }
             }
             tripImportResultMessage = lines.joined(separator: " ")
-            if let fingerprint {
-                ImportFence.recordImport(of: fingerprint)
-            }
         } else {
             tripImportErrorMessage = String(localized: "settings.data-import.error.nothing-imported", defaultValue: "Nothing was imported. The file may duplicate existing data or contain no valid trips.", comment: "Trip-data import error when the operation imports nothing.")
         }
@@ -365,12 +350,6 @@ extension SettingsModel {
         // Do not wrap healPendingGeocodes in the non-reentrant gate.
         await importer.healPendingGeocodes(pendingGeocode)
 
-        // Reload widgets after healing final place names; use the same captured outcome as the success alert.
-        if !outcome.saveFailed,
-           outcome.insertedTrips > 0 || outcome.insertedStays > 0
-                || homeAreaRowsLanded > 0 || outcome.restoredTitles > 0 {
-            WidgetCenter.shared.reloadAllTimelines()
-        }
 
         // Home-layer imports change membership; re-prime and heal only when that content is present.
         if !outcome.saveFailed,
@@ -399,7 +378,6 @@ extension SettingsModel {
                     maxTripsPerCall: nil)
                 _ = await AppDelegate.tripTitleLocalizationService
                     .generateLocalizedTitlesStage(maxTripsPerCall: nil)
-                WidgetCenter.shared.reloadAllTimelines()
             }
         }
 
@@ -645,8 +623,6 @@ extension SettingsModel {
         }
         // Units committed before a failure still publish.
         StoreChangeTracker.shared.bump([.trip, .stay])
-        // Reload widgets after trip identity or title changes; their process cannot observe the tracker.
-        WidgetCenter.shared.reloadAllTimelines()
         if outcome == .failed { saveFailed = true }
         isReclassifying = false
     }
@@ -694,9 +670,6 @@ extension SettingsModel {
 
         // Clear Calendar verdict text through its actor so in-flight work cannot restore deleted private event data.
         await AppDelegate.calendarEnricher.clearFMJudgmentCache()
-
-        // Reload widgets explicitly because they cannot observe this process’s tracker.
-        WidgetCenter.shared.reloadAllTimelines()
 
         // Revoke Spotlight donations last and outside the gate, unconditionally:
         // its wait is open-ended, so every local revocation above runs first. A

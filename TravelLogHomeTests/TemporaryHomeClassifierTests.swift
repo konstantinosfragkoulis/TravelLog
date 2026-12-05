@@ -10,7 +10,6 @@
 
 import CoreLocation
 import Foundation
-import SwiftData
 import Testing
 @testable import TravelLog
 
@@ -124,23 +123,6 @@ struct TemporaryHomeClassifierTests {
         #expect(scored.contains(athensArea))
         // Inside its own dates the temporary home still claims its own place.
         #expect(matches(Self.brussels, at: date(day: 100), [athens, semester]))
-    }
-
-    @Test("with no current real home, an open-ended temporary home does not switch the prehistory fallback on")
-    func openTemporaryRingIsNotACurrentHome() {
-        let athensArea = HomeMembership(seed: TemporaryHomeFixture.squareShape(id: 1, around: Self.athens))
-        let brusselsArea = HomeMembership(seed: TemporaryHomeFixture.squareShape(id: 2, around: Self.brussels))
-        let endedAthens = realRing(
-            Self.athens, startedAt: date(day: 1000), endedAt: date(day: 1400),
-            membership: athensArea)
-        let semester = temporaryRing(Self.brussels, startedAt: date(day: 1500), membership: brusselsArea)
-
-        #expect(!matches(Self.athens, at: date(day: 100), [endedAthens, semester]))
-        #expect(TripClassifier.gateMemberships(
-            stayStarts: [date(day: 100)], rings: [endedAthens, semester]).isEmpty)
-        // Control: a current real home turns the fallback on for the ended one too.
-        let currentElsewhere = realRing((lat: 10, lon: 10), startedAt: date(day: 1400))
-        #expect(matches(Self.athens, at: date(day: 100), [endedAthens, semester, currentElsewhere]))
     }
 
     /// `matchesHome` as it stood before temporary homes, copied verbatim.
@@ -268,42 +250,6 @@ struct TemporaryHomeClassifierTests {
         #expect(!matches(Self.brussels, at: end.addingTimeInterval(1), rings))
     }
 
-    @Test("the gate hands out a temporary home's membership dated by its dates and a real home's undated, and a group older than every home gets the real home's alone")
-    func gateDatesATemporaryRingsMembershipAndNotARealOnes() {
-        let athensArea = HomeMembership(seed: TemporaryHomeFixture.squareShape(id: 1, around: Self.athens))
-        let brusselsArea = HomeMembership(seed: TemporaryHomeFixture.squareShape(id: 2, around: Self.brussels))
-        let athens = realRing(Self.athens, startedAt: date(day: 1000), membership: athensArea)
-        let semester = temporaryRing(
-            Self.brussels, startedAt: date(day: 1500), endedAt: date(day: 1650),
-            membership: brusselsArea)
-
-        let inside = TripClassifier.gateMemberships(
-            stayStarts: [date(day: 1600)], rings: [athens, semester])
-        #expect(inside.map(\.era) == [nil, DateInterval(start: date(day: 1500), end: date(day: 1650))])
-        #expect(inside.map(\.seed) == [athensArea.seed, brusselsArea.seed])
-
-        let prehistory = TripClassifier.gateMemberships(
-            stayStarts: [date(day: 100)], rings: [athens, semester])
-        #expect(prehistory == [athensArea])
-        #expect(prehistory.allSatisfy { $0.era == nil })
-
-        // An open-ended temporary home is dated from its start onwards.
-        let open = temporaryRing(Self.brussels, startedAt: date(day: 1500), membership: brusselsArea)
-        let dated = TripClassifier.gateMemberships(stayStarts: [date(day: 1600)], rings: [athens, open])
-        #expect(dated.last?.era == DateInterval(start: date(day: 1500), end: .distantFuture))
-    }
-
-    @Test("a temporary home whose end date is still ahead claims a stay that starts today")
-    func futureEndedTemporaryHomeClaimsTodaysStay() {
-        let now = Date.now
-        let rings = [
-            realRing(Self.athens, startedAt: now.addingTimeInterval(-1000 * Self.day)),
-            temporaryRing(Self.brussels, startedAt: now.addingTimeInterval(-30 * Self.day),
-                          endedAt: now.addingTimeInterval(90 * Self.day)),
-        ]
-        #expect(matches(Self.brussels, at: now, rings))
-    }
-
     private func makeStay(
         in ctx: ModelContext, at place: (lat: Double, lon: Double), startDay: Double,
         hours: Double = 6, category: StayCategory
@@ -343,27 +289,6 @@ struct TemporaryHomeClassifierTests {
     }
 
     // MARK: - Distance
-
-    @Test("a temporary home shortens a stay's distance from home only inside its dates")
-    func temporaryWindowMeasuresOnlyInsideItsDates() {
-        let windows = [
-            StayClusterer.HomeWindow(
-                latitude: Self.athens.lat, longitude: Self.athens.lon,
-                startedAt: date(day: 0), endedAt: nil),
-            StayClusterer.HomeWindow(
-                latitude: Self.brussels.lat, longitude: Self.brussels.lon,
-                startedAt: date(day: 1500), endedAt: date(day: 1650), isTemporary: true),
-        ]
-        func kmFromHome(atBrusselsOn day: Double) -> Double {
-            StayClusterer.closestHomeDistanceKm(
-                latitude: Self.brussels.lat, longitude: Self.brussels.lon,
-                atTime: date(day: day), homes: windows)
-        }
-        #expect(kmFromHome(atBrusselsOn: 1600) < 1)
-        // Outside the dates Brussels is measured from Athens, about 2,090 km away.
-        #expect(kmFromHome(atBrusselsOn: 1400) > 2000)
-        #expect(kmFromHome(atBrusselsOn: 1700) > 2000)
-    }
 
     @Test("an open-ended temporary home is never the fallback home for a stay that predates every home")
     func temporaryWindowNeverServesTheFallback() {

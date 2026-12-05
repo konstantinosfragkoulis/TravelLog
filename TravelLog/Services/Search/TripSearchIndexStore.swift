@@ -6,7 +6,6 @@
 import Foundation
 import Observation
 import os
-import SwiftData
 
 // # Trip search index store
 //
@@ -276,6 +275,12 @@ extension TripSearchDocument {
     /// 渋谷, 종로1가 → 종로), which is the name people type.
     nonisolated static func ownNames(_ name: String) -> [String] {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        // The pattern ends in 目 or 가 (which also matches 가 written as
+        // ᄀ + ᅡ) at `$`, and trimming took every line terminator `$` could
+        // stand before: a name ending in any other scalar cannot match.
+        guard let last = trimmed.unicodeScalars.last, last == "目" || last == "가" || last == "\u{1161}" else {
+            return [trimmed]
+        }
         guard let block = trimmed.range(
             of: "([0-9０-９]+|[〇一二三四五六七八九十]+)(丁目|가)$", options: .regularExpression) else { return [trimmed] }
         let stem = String(trimmed[..<block.lowerBound]).trimmingCharacters(in: .whitespacesAndNewlines)

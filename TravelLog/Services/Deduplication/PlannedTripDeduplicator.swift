@@ -4,7 +4,6 @@
 //
 
 import Foundation
-import SwiftData
 import os.log
 
 /// Collapses duplicate `PlannedTrip` rows that accumulate from CloudKit sync
@@ -12,8 +11,7 @@ import os.log
 /// scan + daily BG refresh run on each device) and both insert a row for the
 /// same event before the other's row arrives.
 ///
-/// The sixth deduplicator, mirroring `PhotoImportStateDeduplicator`'s
-/// pattern: `OSAllocatedUnfairLock` reentrancy guard, its own `ModelContext`,
+/// `OSAllocatedUnfairLock` reentrancy guard, its own `ModelContext`,
 /// deterministic convergence so every device independently picks the same
 /// survivor.
 ///
@@ -28,7 +26,7 @@ import os.log
 /// duplicates in the first place.
 ///
 /// **Survivor** = oldest by `(createdAt, id.uuidString)` — first device to
-/// see the event wins, same rationale as `PhotoImportStateDeduplicator`.
+/// see the event wins.
 /// Before losers are deleted, the survivor absorbs the group's most-advanced
 /// lifecycle state: `matched > dismissed > expired > upcoming` (a match or a
 /// user dismissal on EITHER device must survive the merge), plus the newest
@@ -76,7 +74,6 @@ nonisolated enum PlannedTripDeduplicator {
         }
 
         var deleted = 0
-        var aligned = 0
         for rows in groups.values where rows.count > 1 {
             // Survivor: oldest by (createdAt, id.uuidString) — a strict
             // total order over synced fields (UUID tiebreak because two
@@ -88,28 +85,6 @@ nonisolated enum PlannedTripDeduplicator {
             }
             let survivor = sorted[0]
             let lead = lifecycleLead(of: rows)
-            // Safety net (matches PlacesDeduplicator): twins sharing the
-            // survivor's id and createdAt name no single row, so replicas could
-            // delete opposite twins. Keep every row, but carry the group's
-            // terminal lifecycle state (a match or a dismissal, with its
-            // matched trip) to each, so no upcoming copy outlives either.
-            // Expiry stays per row: it is date-derived and reversible, and
-            // reconciliation revives only the one twin it indexes, so
-            // carrying it would re-expire that revival on every pass.
-            if sorted[1].createdAt == survivor.createdAt, sorted[1].id == survivor.id {
-                logger.info("Kept a PlannedTrip group with no uniquely-determined survivor (shared id).")
-                if let lead, lead.status == .matched || lead.status == .dismissed {
-                    for row in rows where statusPriority(lead.status) > statusPriority(row.status) {
-                        row.statusRaw = lead.statusRaw
-                        if row.matchedTripID != lead.matchedTripID {
-                            row.matchedTripID = lead.matchedTripID
-                        }
-                        aligned += 1
-                    }
-                }
-                continue
-            }
-
             // Fold the most-advanced lifecycle state into the survivor.
             if let lead, statusPriority(lead.status) > statusPriority(survivor.status) {
                 survivor.statusRaw = lead.statusRaw
@@ -126,15 +101,10 @@ nonisolated enum PlannedTripDeduplicator {
             }
         }
 
-        guard deleted > 0 || aligned > 0 else { return true }
+        guard deleted > 0 else { return true }
         do {
             try context.save()
-            if deleted > 0 {
-                logger.info("Removed \(deleted) duplicate PlannedTrip row(s); kept oldest per identity key.")
-            }
-            if aligned > 0 {
-                logger.info("Advanced the lifecycle state of \(aligned) retained PlannedTrip twin(s).")
-            }
+            logger.info("Removed \(deleted) duplicate PlannedTrip row(s); kept oldest per identity key.")
             return true
         } catch {
             logger.error("Failed to save PlannedTrip dedup: \(error.localizedDescription)")
@@ -233,15 +203,13 @@ nonisolated enum PlannedTripDeduplicator {
     }
 
     /// The row whose lifecycle state the group takes: highest priority, ties
-    /// broken on id.uuidString and then matchedTripID, so the (statusRaw,
-    /// matchedTripID) pair is picked identically on every device even among
-    /// twins that share an id.
+    /// broken on id.uuidString, so the (statusRaw, matchedTripID) pair is
+    /// picked identically on every device.
     static func lifecycleLead(of rows: [PlannedTrip]) -> PlannedTrip? {
         rows.min { a, b in
             let pa = statusPriority(a.status), pb = statusPriority(b.status)
             if pa != pb { return pa > pb }
-            if a.id != b.id { return a.id.uuidString < b.id.uuidString }
-            return (a.matchedTripID?.uuidString ?? "") < (b.matchedTripID?.uuidString ?? "")
+            return a.id.uuidString < b.id.uuidString
         }
     }
 

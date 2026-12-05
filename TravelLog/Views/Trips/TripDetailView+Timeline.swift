@@ -8,7 +8,6 @@
 import SwiftUI
 import TipKit
 import Photos
-import SwiftData
 import UIKit
 
 extension TripDetailView {
@@ -20,7 +19,7 @@ extension TripDetailView {
         let photosByStay = photoPresentation.assetsByStay
         let showsCountry = trip.countryCodeList.count > 1
         // The rows whose place is a station on the map; one at most selected.
-        let stationIDs = Set(Self.mapStations(orderedStays).map(\.id))
+        let stationIDs = Set(Self.mapStationIDs(orderedStays))
         let selectedPlace = mapFocus?.selectedPlace
         // The gaps on the line, each drawn above its later stay: a question
         // to answer, or a quiet note once answered "No, one trip". None while editing.

@@ -26,11 +26,10 @@ representative point and the R*Tree box, and never decodes `neighborhood.wkb`.
   this script refuses it as a master.
 - Only the listed drops are applied; an unknown future column survives.
 - The five small indexes (`fua_iso_idx`, `fua_stay_iso_idx`, `fua_pop_idx`,
-  `admin1_iso_idx`, `urban_centre_country_idx`) stay. Dropping the index on
-  the column the nearby-FUA statement filters on (`fua_stay_iso_idx`, as
-  `fua_iso_idx` was) flips its planner to an R*Tree-driven plan and changes
-  its row ORDER (same rows); keeping them costs under 0.1 MB and keeps row
-  order byte-identical.
+  `admin1_iso_idx`, `urban_centre_country_idx`) stay; they cost under 0.1 MB.
+  The nearby-FUA statement no longer lets `fua_stay_iso_idx` drive its plan
+  (`+fua.stay_iso`) and fixes its row order with `ORDER BY fua.efua_id`, the
+  order that index-driven plan returned.
 
 # Verification
 

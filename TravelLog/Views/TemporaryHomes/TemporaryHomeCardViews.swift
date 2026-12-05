@@ -9,7 +9,6 @@
 import Combine
 import SwiftUI
 import UIKit
-import SwiftData
 import CoreLocation
 import os.log
 

@@ -10,7 +10,6 @@ import CoreLocation
 import Foundation
 import MapKit
 import Photos
-import SwiftData
 import SwiftUI
 import Testing
 @testable import TravelLog
@@ -304,53 +303,12 @@ struct StopCaptionZoneTests {
     }
 }
 
-// MARK: - TEMP-003: twin stays reach the temporary-home hints in one order
+// MARK: - TEMP-003: stays reach the temporary-home hints in time order
 
-@Suite("Temporary-home hints read same-id twin stays in one order")
-struct TemporaryHomeCardTwinOrderTests {
+@Suite("Temporary-home hints read stays in time order")
+struct TemporaryHomeCardOrderTests {
 
     private typealias Sample = TemporaryHomeLedger.StaySample
-
-    private func permutations(_ items: [Sample]) -> [[Sample]] {
-        guard items.count > 1 else { return [items] }
-        return items.indices.flatMap { index -> [[Sample]] in
-            var rest = items
-            let head = rest.remove(at: index)
-            return permutations(rest).map { [head] + $0 }
-        }
-    }
-
-    private func signature(_ stays: [Sample]) -> [String] {
-        stays.map { "\($0.id)|\($0.latitude)|\($0.longitude)|\($0.timeZoneIdentifier ?? "nil")|\($0.sourceRaw)|\($0.pingCount)" }
-    }
-
-    @Test("coordinate, zone and provenance twins sort the same from any fetch order")
-    func twinsSortDeterministically() {
-        let id = UUID()
-        let start = Date(timeIntervalSince1970: 1_900_000_000)
-        let end = start.addingTimeInterval(7200)
-        func twin(_ latitude: Double, zone: String?, source: String = "liveSLC", pings: Int = 4) -> Sample {
-            Sample(id: id, start: start, end: end, latitude: latitude, longitude: 12.9,
-                   categoryRaw: StayCategory.destination.rawValue, sourceRaw: source,
-                   pingCount: pings, timeZoneIdentifier: zone)
-        }
-        let twins = [
-            twin(44.3, zone: "Europe/Athens"),
-            twin(45.3, zone: "Europe/Athens"),
-            twin(44.3, zone: nil),
-            twin(44.3, zone: ""),
-            twin(44.3, zone: "Europe/Athens", source: "photoImport"),
-            twin(44.3, zone: "Europe/Athens", pings: 9),
-        ]
-        let expected = signature(twins.sorted(by: TemporaryHomeCards.timelineOrder))
-        #expect(Set(expected).count == twins.count)
-        for order in permutations(twins) {
-            #expect(signature(order.sorted(by: TemporaryHomeCards.timelineOrder)) == expected)
-        }
-        // nil and empty zones stay apart, nil first.
-        #expect(TemporaryHomeCards.timelineOrder(twin(44.3, zone: nil), twin(44.3, zone: "")))
-        #expect(!TemporaryHomeCards.timelineOrder(twin(44.3, zone: ""), twin(44.3, zone: nil)))
-    }
 
     @Test("distinct stays keep plain time order")
     func distinctStaysKeepTimeOrder() {
@@ -592,7 +550,7 @@ struct TripDatesInStayZonesTests {
 
     @Test("the Current Trip widget prints a finished trip's days in its stays' zones")
     func widgetDatesFollowStayZones() {
-        let snapshot = Trip.WidgetSnapshot(
+        let snapshot = SharedWidgetSnapshot.CurrentTripCard(
             title: "Fixture Trip", countryFlags: "", startDate: utc(8, 23, 30), endDate: utc(13, 23, 30),
             dayCount: 6, isOngoing: false,
             startDayTimeZoneIdentifier: "Asia/Tokyo", endDayTimeZoneIdentifier: "Asia/Tokyo")

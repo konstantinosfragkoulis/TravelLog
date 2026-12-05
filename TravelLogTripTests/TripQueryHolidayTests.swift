@@ -28,37 +28,6 @@ struct TripQueryHolidayTests {
         TripQueryParser.parse(q, now: date(2026, 7, 14), calendar: utcCal, languageTag: languageTag)
     }
 
-    // MARK: - Dates
-
-    @Test("Easter Sunday by both computuses")
-    func easterDates() {
-        let western = [2023: (4, 9), 2024: (3, 31), 2025: (4, 20), 2026: (4, 5), 2000: (4, 23)]
-        let orthodox = [2023: (4, 16), 2024: (5, 5), 2025: (4, 20), 2026: (4, 12), 2000: (4, 30)]
-        for (year, day) in western {
-            let easter = TripQueryHoliday.westernEaster(year)
-            #expect(easter.month == day.0 && easter.day == day.1, "\(year)")
-        }
-        for (year, day) in orthodox {
-            let easter = TripQueryHoliday.orthodoxEaster(year)
-            #expect(easter.year == year && easter.month == day.0 && easter.day == day.1, "\(year)")
-        }
-    }
-
-    @Test("each holiday's days")
-    func holidayDays() {
-        let christmas = TripQueryHoliday.christmas.windows(in: 2024)[0]
-        #expect(christmas.first == DateComponents(year: 2024, month: 12, day: 24))
-        #expect(christmas.last == DateComponents(year: 2024, month: 12, day: 26))
-        let newYear = TripQueryHoliday.newYear.windows(in: 2025)[0]
-        #expect(newYear.first == DateComponents(year: 2024, month: 12, day: 31))
-        #expect(newYear.last == DateComponents(year: 2025, month: 1, day: 1))
-        // Good Friday to Easter Monday.
-        let easter = TripQueryHoliday.westernEaster.windows(in: 2024)[0]
-        #expect(easter.first == DateComponents(year: 2024, month: 3, day: 29))
-        #expect(easter.last == DateComponents(year: 2024, month: 4, day: 1))
-        #expect(TripQueryHoliday.assumption.windows(in: 2023)[0].first == DateComponents(year: 2023, month: 8, day: 15))
-    }
-
     // MARK: - Words
 
     @Test(

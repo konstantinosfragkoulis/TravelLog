@@ -7,9 +7,7 @@
 
 import Foundation
 import CryptoKit
-import SwiftData
 import CoreLocation
-import WidgetKit
 import os.log
 
 extension TripClassifier {
@@ -136,62 +134,24 @@ extension TripClassifier {
             dissolvedByDemotion: dissolvedByDemotion)
     }
 
-    /// One archive per split id, taken before anything changes. Same-id twins are one
-    /// trip: the row with the most stays gives the record and the name Keep restores,
-    /// every row's stays and names are kept, and copies of one stay are one ref (nil
-    /// when they differ in category or setting). The edit mark is the user's, never a hold.
+    /// One archive per split id, taken before anything changes: the trip's record, each
+    /// stay's setting, and the edit mark the user's, never a hold.
     func makeSplitRecords(
         _ ids: [UUID], rows: [Trip], temporaryHomeID: UUID, pinnedTripIDs: Set<UUID>
-    ) -> [DissolvedTripRecord]? {
+    ) -> [DissolvedTripRecord] {
         var records: [DissolvedTripRecord] = []
         for id in ids {
-            let twins = rows.filter { $0.id == id }.sorted {
-                let (a, b) = (($0.stays ?? []).count, ($1.stays ?? []).count)
-                return a != b ? a > b : $0.startDate < $1.startDate
-            }
-            guard let primary = twins.first else { continue }
-            var record = makeDissolvedRecord(for: primary)
-            var settings: [UUID: Stay] = [:]
-            for twin in twins {
-                for stay in twin.stays ?? [] {
-                    guard let first = settings[stay.id] else {
-                        settings[stay.id] = stay
-                        continue
-                    }
-                    guard first.categoryRaw == stay.categoryRaw,
-                          first.userOverridden == stay.userOverridden else { return nil }
-                }
-            }
-            var stays: [DissolvedTripRecord.StayRef] = []
-            for ref in record.stays where !stays.contains(where: { $0.id == ref.id }) {
-                stays.append(ref)
-            }
-            for twin in twins.dropFirst() {
-                for stay in (twin.stays ?? []).sorted(by: { ($0.startTime, $0.id.uuidString) < ($1.startTime, $1.id.uuidString) })
-                where !stays.contains(where: { $0.id == stay.id }) {
-                    stays.append(DissolvedTripRecord.StayRef(
-                        id: stay.id, categoryRaw: stay.categoryRaw, orderInTrip: stay.orderInTrip,
-                        temporaryHomeID: stay.temporaryHomeID,
-                        temporaryHomeRevision: stay.temporaryHomeRevision))
-                }
-            }
-            record.stays = stays.map { ref in
+            guard let trip = rows.first(where: { $0.id == id }) else { continue }
+            var record = makeDissolvedRecord(for: trip)
+            var overridden: [UUID: Bool] = [:]
+            for stay in trip.stays ?? [] { overridden[stay.id] = stay.userOverridden }
+            record.stays = record.stays.map { ref in
                 var ref = ref
-                ref.wasOverridden = settings[ref.id]?.userOverridden ?? false
+                ref.wasOverridden = overridden[ref.id] ?? false
                 return ref
             }
-            let names = twins.compactMap(\.customName)
-            record.customName = names.first
-            var otherNames: [String] = []
-            for name in names.dropFirst() {
-                guard let normalized = TripTitleStore.normalized(name),
-                      normalized != TripTitleStore.normalized(record.customName),
-                      !otherNames.contains(where: { TripTitleStore.normalized($0) == normalized })
-                else { continue }
-                otherNames.append(name)
-            }
-            record.otherCustomNames = otherNames.isEmpty ? nil : otherNames
-            record.userEdited = twins.contains { $0.userEdited && !$0.keptByTemporaryHome }
+            record.otherCustomNames = nil
+            record.userEdited = trip.userEdited && !trip.keptByTemporaryHome
             record.keptByTemporaryHome = false
             record.splitByTemporaryHomeID = temporaryHomeID
             record.wasFavourite = pinnedTripIDs.contains(id)
@@ -343,26 +303,8 @@ extension TripClassifier {
         }
         // A row holding stays is the trip back by another route (a sync, an
         // import, an earlier restore), possibly before every Stay record that
-        // links to it. Populated twins are all the trip: never guess between them.
+        // links to it.
         let populated = existing.filter { !($0.stays ?? []).isEmpty }
-        if populated.count > 1 {
-            // How many twins came back says nothing of the membership: a
-            // recorded stay still unassigned has no row to rejoin, so the
-            // record stays until the twins converge.
-            let left: (reattachable: [Stay], ambiguous: Bool)
-            do {
-                left = Self.unassignedRecordedStays(
-                    of: record, among: try fetchRecordedStays(of: record))
-            } catch {
-                logger.error("Returned twin stay read failed: \(error.localizedDescription)")
-                return .saveFailed
-            }
-            guard left.reattachable.isEmpty, !left.ambiguous else { return .staysAmbiguous }
-            // Every populated twin is the trip, so each takes a temporary
-            // home's keep mark the record carries.
-            for twin in populated { Self.mergeTemporaryHomeMarks(of: record, into: twin) }
-            return commitPhotoAnnotationsOfReturnedTrip(record) ? .alreadyExists : .saveFailed
-        }
         if let returnedTrip = populated.first {
             return completeReturnedTrip(
                 returnedTrip, from: record, markStaysSacred: markStaysSacred)
@@ -370,9 +312,7 @@ extension TripClassifier {
         // A row without stays came back apart from the Stay records that link
         // to it (in flight, or a resurrection after the unlink): the recorded
         // stays reattach to it below, or assembly would re-mint them under a
-        // new UUID beside it. Never guess between stayless twins; the ghost
-        // sweep converges them.
-        guard existing.count <= 1 else { return .staysAmbiguous }
+        // new UUID beside it.
         let returnedTrip = existing.first
 
         let wantedIDs = record.stays.map(\.id)
@@ -929,7 +869,7 @@ extension TripClassifier {
     /// edited, and its id joins the kept trips of every row of its temporary home while
     /// that is live. `automatic` (a removal's own Keep) also blocks on a recorded stay,
     /// not home before the split, that is home now or inside a live anchor at its time.
-    /// Before the save, each holder's id no populated twin keeps is logged as carried
+    /// Before the save, each holder's id is logged as carried
     /// onto it in `defaults` (`TripDeduplicator.logCarries`); a failed save restores the
     /// log. The caller holds the gate and primed shapes.
     func keepSplitTripWhole(
@@ -998,7 +938,6 @@ extension TripClassifier {
             }
             return finish(back, replacingSynced: nil)
         }
-        guard existing.count <= 1 else { return .staysAmbiguous }
 
         var holders: [Trip] = []
         for stay in stays {
@@ -1103,16 +1042,10 @@ extension TripClassifier {
 
         // Every trip holding a recorded stay goes; its other stays return to
         // the pool. Annotation links do not cascade: accepted inherited rows
-        // go with the holder, unless another populated UUID twin keeps them,
-        // and with them the id. An id's last holder sees whether one is left.
-        var twinKeptIDs = Set<UUID>()
+        // go with the holder, and with them the id.
         do {
             for holder in holders {
-                if try deletePhotoAnnotationRows(for: holder) == nil {
-                    twinKeptIDs.insert(holder.id)
-                } else {
-                    twinKeptIDs.remove(holder.id)
-                }
+                _ = try deletePhotoAnnotationRows(for: holder)
                 for stay in holder.stays ?? [] {
                     stay.trip = nil
                     stay.orderInTrip = nil
@@ -1169,7 +1102,7 @@ extension TripClassifier {
         // carry; a failed save restores the log.
         let loggedCarries = defaults.stringArray(forKey: TripDeduplicator.carriedFavouritesKey)
         TripDeduplicator.logCarries(
-            Set(holderIDs).subtracting(twinKeptIDs).map { .init(ghostID: $0, winnerID: tripID) },
+            Set(holderIDs).map { .init(ghostID: $0, winnerID: tripID) },
             defaults: defaults)
         let outcome = finish(trip, replacingSynced: existing.first != nil)
         if outcome != .kept { defaults.set(loggedCarries, forKey: TripDeduplicator.carriedFavouritesKey) }

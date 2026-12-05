@@ -6,8 +6,6 @@
 //
 
 import SwiftUI
-import SwiftData
-import WidgetKit
 import os.log
 
 private let logger = Logger(subsystem: "com.travellog.app", category: "StatsView")
@@ -521,14 +519,10 @@ struct StatsView: View {
         // aggregating, this result describes the pre-wipe store and must not
         // reach disk.
         let wipeGeneration = StatsSnapshotStore.clearGeneration
-        // Read before the compute, like the wipe generation: the import-ping
-        // surplus is reused only while no ping or stay writer has saved since.
-        let importPingRevision = StoreChangeTracker.shared.revision(for: StatsAggregator.importPingChanges)
         // The loader owns its worker and propagates cancellation into fetch
         // and reduction checkpoints. Only a complete, current result may
         // update the view, consume its token, or reach the disk snapshot.
-        guard let result = try? await StatsAggregator.load(container: container, now: now, calendar: token.calendar,
-                                                           importPingRevision: importPingRevision),
+        guard let result = try? await StatsAggregator.load(container: container, now: now, calendar: token.calendar),
               !Task.isCancelled else { return false }
 
         // A clear mid-compute discards the pre-clear result, revokes what is
@@ -693,9 +687,6 @@ struct StatsView: View {
                 _ = await AppDelegate.tripClassifier.generateTitlesStage(maxTripsPerCall: nil)
                 _ = await AppDelegate.tripTitleLocalizationService
                     .generateLocalizedTitlesStage(maxTripsPerCall: nil)
-                await MainActor.run {
-                    WidgetCenter.shared.reloadAllTimelines()
-                }
             }
         }
     }

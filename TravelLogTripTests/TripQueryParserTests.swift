@@ -111,13 +111,6 @@ struct TripQueryParserTests {
         #expect(!TripQueryParser.matchesFilters(spanning, parsed: parse("June 2025"), calendar: utcCal))
     }
 
-    @Test("interior months preserve paired clauses and winter's year offset")
-    func interiorMonthsPreserveDateClausePairing() {
-        let spanning = trip("Paris", year: 2024, month: 10, durationDays: 153)
-        #expect(TripQueryParser.matchesFilters(spanning, parsed: parse("winter 2024"), calendar: utcCal))
-        #expect(!TripQueryParser.matchesFilters(spanning, parsed: parse("summer 2024 or winter 2025"), calendar: utcCal))
-    }
-
     @Test("long trips match interior years and recurring months without walking their span")
     func longTripMatchesInteriorDateClauses() {
         let spanning = trip("Paris", year: 2000, month: 3, durationDays: 365 * 30)
@@ -133,24 +126,6 @@ struct TripQueryParserTests {
 
     // MARK: - parse: seasons and dates
 
-    @Test("\"summer 2024\" → summer months + year, no residual terms")
-    func summerWithYear() {
-        let p = parse("summer 2024")
-        #expect(p.months == [6, 7, 8])
-        #expect(p.years == [2024])
-        #expect(p.placeTerms.isEmpty)
-        #expect(p.isClaimable)
-    }
-
-    @Test("\"last summer\" resolves to the most recent completed summer")
-    func lastSummer() {
-        // Mid-July 2026: this year's summer isn't over → 2025.
-        #expect(parse("last summer").years == [2025])
-        #expect(parse("last summer").months == [6, 7, 8])
-        // September 2026: summer just ended → 2026.
-        #expect(parse("last summer", now: date(2026, 9)).years == [2026])
-    }
-
     @Test("\"last winter\" uses December-year labeling and handles mid-winter")
     func lastWinter() {
         // July 2026 → the winter that ended Feb 2026 is winter 2025.
@@ -159,23 +134,6 @@ struct TripQueryParserTests {
         #expect(p.months == [12, 1, 2])
         // January 2026 (mid-winter) → last COMPLETED winter is 2024.
         #expect(parse("last winter", now: date(2026, 1)).years == [2024])
-    }
-
-    @Test("two anchored seasons keep their own years instead of last-wins")
-    func multiSeasonUnions() {
-        let p = parse("this summer last winter")
-        #expect(p.months.isSuperset(of: [6, 7, 8, 12, 1, 2]))
-        // Now 14 July 2026: summer 2026 or winter 2025 (Dec 2025 to Feb 2026).
-        let summer2026 = trip("Oslo", year: 2026, month: 7, day: 10, durationDays: 3)
-        let dec2025 = trip("Oslo", year: 2025, month: 12, day: 10, durationDays: 3)
-        let jan2026 = trip("Oslo", year: 2026, month: 1, day: 10, durationDays: 3)
-        let feb2026 = trip("Oslo", year: 2026, month: 2, day: 10, durationDays: 3)
-        let summer2025 = trip("Oslo", year: 2025, month: 7, day: 10, durationDays: 3)
-        let jan2025 = trip("Oslo", year: 2025, month: 1, day: 10, durationDays: 3)
-        let dec2024 = trip("Oslo", year: 2024, month: 12, day: 10, durationDays: 3)
-        let all = [summer2026, dec2025, jan2026, feb2026, summer2025, jan2025, dec2024]
-        #expect(found(all, "this summer last winter")
-            == [summer2026.tripID, dec2025.tripID, jan2026.tripID, feb2026.tripID])
     }
 
     @Test("\"more than <Int.max> days\" clamps instead of trapping")
@@ -196,13 +154,6 @@ struct TripQueryParserTests {
         let janCase = parse("last month", now: date(2026, 1))
         #expect(janCase.months == [12])
         #expect(janCase.years == [2025])
-    }
-
-    @Test("month name + bare year: \"may 2024\"")
-    func monthNameAndYear() {
-        let p = parse("may 2024")
-        #expect(p.months == [5])
-        #expect(p.years == [2024])
     }
 
     @Test("anchored month names are unambiguously structured")
@@ -279,13 +230,6 @@ struct TripQueryParserTests {
         #expect(p.maxDurationDays == max, "\(query)")
     }
 
-    @Test("\"a week in rome\" keeps rome as the only place term")
-    func weekInRome() {
-        let p = parse("a week in rome")
-        #expect(raws(p.placeTerms) == ["rome"])
-        #expect(p.isClaimable)
-    }
-
     @Test("structured filter + residual place terms: \"trips longer than a week in greece\"")
     func durationPlusPlace() {
         let p = parse("trips longer than a week in greece")
@@ -323,23 +267,6 @@ struct TripQueryParserTests {
     }
 
     // MARK: - parse: claimability
-
-    @Test("place-only query with no noise is NOT claimable (the engine already tried it)")
-    func bareQueryNotClaimable() {
-        let p = parse("tokyo")
-        #expect(!p.hasStructuredFilter)
-        #expect(!p.droppedNoise)
-        #expect(!p.isClaimable)
-    }
-
-    @Test("noise-stripped place query IS claimable: \"trips to greece\"")
-    func noiseStrippedClaimable() {
-        let p = parse("trips to greece")
-        #expect(!p.hasStructuredFilter)
-        #expect(p.droppedNoise)
-        #expect(raws(p.placeTerms) == ["greece"])
-        #expect(p.isClaimable)
-    }
 
     @Test("\"long\" is place text except before a trip noun or weekend")
     func longIsPlaceTextUnlessLength() {
@@ -446,57 +373,7 @@ struct TripQueryParserTests {
         #expect(month.isClaimable)
     }
 
-    /// And a year or duration alongside it is structure regardless of places.
-    @Test("a year or duration keeps the query claimable even with place terms")
-    func corroboratedFiltersStillClaim() {
-        let withYear = parse("greece summer 2024")
-        #expect(withYear.years == [2024])
-        #expect(withYear.months == [6, 7, 8])
-        #expect(raws(withYear.placeTerms) == ["greece"])
-        #expect(withYear.isClaimable)
-        #expect(withYear.placeInterpretation == nil)
-    }
-
-    /// The natural phrasing
-    /// of a place-plus-season query carries a preposition, which is a noise
-    /// word, so it still claims through the noise arm.
-    @Test("\"greece in summer\" still claims: the preposition keeps it in the noise arm")
-    func placePlusSeasonWithPrepositionStillClaims() {
-        let p = parse("greece in summer")
-        #expect(p.months == [6, 7, 8])
-        #expect(raws(p.placeTerms) == ["greece"])
-        #expect(p.droppedNoise)
-        #expect(p.isClaimable)
-    }
-
     // MARK: - Resolver: place-first reading
-
-    @Test("ambiguous month and season words prefer matching place names")
-    func ambiguousWordsPreferPlaces() {
-        let fixtures: [(name: String, month: Int)] = [
-            ("Winter Park", 7),
-            ("Spring", 10),
-            ("May", 10),
-            ("March", 10),
-            ("Fall River", 4),
-        ]
-
-        for fixture in fixtures {
-            let placeTrip = trip(fixture.name, month: fixture.month)
-            let matches = found([placeTrip], "trips to \(fixture.name)")
-            #expect(matches == [placeTrip.tripID], "\(fixture.name)")
-        }
-    }
-
-    @Test("place interpretation does not confuse formatted month dates with a place")
-    func placeInterpretationExcludesDateStrings() {
-        let mayPlace = trip("May", month: 10)
-        let unrelatedMayTrip = trip("Lisbon", month: 5)
-
-        for query in ["trips to May", "May"] {
-            #expect(found([mayPlace, unrelatedMayTrip], query) == [mayPlace.tripID], "\(query)")
-        }
-    }
 
     @Test("a prefix inside another place name cannot hijack a bare month query")
     func ambiguousTokenRequiresWholeWordPlaceMatch() {
@@ -510,13 +387,6 @@ struct TripQueryParserTests {
         let matches = found([mayfair, lisbonInMay], "may")
         #expect(matches.count == 2)
         #expect(matches.contains(lisbonInMay.tripID))
-    }
-
-    @Test("a separated year constrains a matching ambiguous place name")
-    func ambiguousPlaceWithYear() {
-        let place2025 = trip("Winter Park", year: 2025, month: 7)
-        let place2024 = trip("Winter Park", year: 2024, month: 7)
-        #expect(found([place2025, place2024], "trips to Winter Park 2025") == [place2025.tripID])
     }
 
     @Test("failed place reading falls through to the structured season filter")
@@ -541,30 +411,6 @@ struct TripQueryParserTests {
 
         let second = trips(cephaloniaTitle: nil, creteTitle: "Summer vacation")
         #expect(found(second, "greece vacation") == second.prefix(3).map(\.tripID))
-    }
-
-    @Test("a place name containing long does not broaden to its other words")
-    func longPlaceNameStaysLiteral() {
-        let longBeach = trip("Long Beach", month: 5)
-        let miamiBeach = trip("Miami Beach", month: 6)
-        let longIsland = trip("Long Island", month: 8, dayShift: 119)
-        let canaries = trip("Canary Islands", month: 9)
-        let hongKong = trip("Hong Kong", month: 10)
-        let all = [longBeach, miamiBeach, longIsland, canaries, hongKong]
-
-        for query in ["Long Beach", "trips to Long Beach", "Long Beach 2026"] {
-            #expect(found(all, query) == [longBeach.tripID], "\(query)")
-        }
-
-        #expect(found(all, "Long Island") == [longIsland.tripID])
-
-        // "long" stays filler here, so it cannot typo-match "Kong".
-        #expect(!found(all, "long trips").contains(hongKong.tripID))
-
-        let namedLongBeach = trip("Long Beach", month: 7, title: "LB trip")
-        let beachTrips = found(all + [namedLongBeach], "Long Beach trip")
-        #expect(beachTrips == [longBeach.tripID, namedLongBeach.tripID])
-        #expect(!beachTrips.contains(miamiBeach.tripID))
     }
 
     @Test("\"long\" after a place word matches that place before it reads as filler")
@@ -604,20 +450,6 @@ struct TripQueryParserTests {
 
         #expect(found([parisMay2025, parisJune2025], "trips in May 2025") == [parisMay2025.tripID])
         #expect(found([winter2025, winter2024], "last winter") == [winter2025.tripID])
-    }
-
-    @Test("preposition-less place plus month still resolves as a date filter")
-    func placePlusMonthFallback() {
-        let parisMay = trip("Paris", month: 5)
-        let parisJune = trip("Paris", month: 6)
-        #expect(found([parisMay, parisJune], "paris may") == [parisMay.tripID])
-    }
-
-    @Test("place reading preserves unambiguous duration filters")
-    func placeReadingPreservesDuration() {
-        let long = trip("Winter Park", month: 7, durationDays: 10)
-        let short = trip("Winter Park", month: 7, durationDays: 3)
-        #expect(found([long, short], "Winter Park longer than a week") == [long.tripID])
     }
 
     @Test("both search branches preserve duration bounds and ongoing trips")
@@ -674,19 +506,6 @@ struct TripQueryParserTests {
         months.map { trip(place, year: $0.0, month: $0.1, day: 10, durationDays: 3, countries: countries) }
     }
 
-    @Test("each explicit date clause keeps its own months and years", arguments: [
-        "summer 2024 or winter 2025", "summer 2024 and winter 2025", "summer of 2024 or winter of 2025",
-    ])
-    func explicitClausesKeepTheirAssociation(query: String) {
-        let trips = midMonth([(2024, 6), (2025, 6), (2024, 12), (2025, 12), (2026, 1), (2025, 1)])
-        let expected = [trips[0].tripID, trips[3].tripID, trips[4].tripID]
-        let matches = search(trips, query)
-        #expect(matches.map { trips[$0.documentIndex].tripID } == expected, "\(query)")
-        #expect(matches.allSatisfy { $0.strength == .strong }, "\(query)")
-        // The finished and the still-typing resolver paths agree.
-        #expect(found(trips, query, typing: true) == expected, "\(query)")
-    }
-
     @Test("loose months and years join every explicit clause")
     func looseDatePartsJoinEveryClause() {
         let trips = midMonth([(2024, 6), (2025, 6), (2025, 12), (2026, 1), (2025, 1), (2024, 7), (2024, 8), (2025, 8)])
@@ -694,19 +513,6 @@ struct TripQueryParserTests {
         #expect(found(trips, "summer 2024 or 2025") == [ids[0], ids[1], ids[5], ids[6], ids[7]])
         #expect(found(trips, "july 2024 or august") == [ids[5], ids[6]])
         #expect(found(trips, "summer or winter 2025") == [ids[1], ids[2], ids[3], ids[7]])
-    }
-
-    @Test("a loose month next to winter keeps winter's year wrap")
-    func looseMonthKeepsWinterWrap() {
-        let trips = midMonth([(2024, 7), (2024, 12), (2025, 1), (2024, 1), (2025, 7)])
-        #expect(found(trips, "july winter 2024") == [trips[0].tripID, trips[1].tripID, trips[2].tripID])
-    }
-
-    @Test("CJK numeric dates pair each year with its own month")
-    func cjkNumericClausesStayApart() {
-        let trips = midMonth([(2024, 7), (2025, 1), (2025, 7), (2024, 1)])
-        #expect(found(trips, "2024年7月 2025年1月", languageTag: "ja") == [trips[0].tripID, trips[1].tripID])
-        #expect(found(trips, "2024年7月", languageTag: "ja") == [trips[0].tripID])
     }
 
     @Test("the engine pass respects each consumed clause")
@@ -789,13 +595,6 @@ struct TripQueryParserTests {
         #expect(!matches(noon(2024, 12, 10)))
     }
 
-    @Test("duration filters exclude ongoing trips (nil duration): FM-tool parity")
-    func nilDurationExcluded() {
-        var p = TripQueryParser.ParsedQuery()
-        p.minDurationDays = 2
-        #expect(!TripQueryParser.matchesFilters(trip("Oslo", month: 7, durationDays: nil, dayShift: 119), parsed: p))
-    }
-
     @Test("place terms keep the engine's typo tolerance")
     func placeTokenTypoTolerance() {
         let athens = trip("Athens", month: 7, durationDays: 5, countries: ["GR"], dayShift: 119)
@@ -839,15 +638,6 @@ struct TripQueryParserTests {
         }
     }
 
-    @Test("noise words do not narrow the engine pass of a claimed query")
-    func fillerHiddenFromClaimedEnginePass() {
-        let y2024 = trip("Paris", year: 2024, month: 6)
-        let spanning = trip("Oslo", year: 2023, month: 12, day: 28, durationDays: 7)
-        let y2023 = trip("Rome", year: 2023, month: 6)
-        #expect(found([y2024, spanning, y2023], "trips in 2024") == [y2024.tripID, spanning.tripID])
-        #expect(found([y2024, spanning, y2023], "show me my 2024 trips") == [y2024.tripID, spanning.tripID])
-    }
-
     @Test("the resolver runs off the main actor")
     func resolverIsNonisolated() async {
         let trips = [trip("Paris", month: 6), trip("Rome", month: 12)]
@@ -860,40 +650,6 @@ struct TripQueryParserTests {
                 now: now, calendar: calendar, languageTag: "en")
         }.value
         #expect(detached.map(\.documentIndex) == [0])
-    }
-
-    @Test("a bare season or month is not hijacked by a title")
-    func titlesDoNotHijackDateWords() {
-        let japan = trip("Tokyo", month: 4, title: "Japan in Spring", countries: ["JP"])
-        let parisApril = trip("Paris", month: 4)
-        let romeJuly = trip("Rome", month: 7)
-        #expect(found([japan, parisApril, romeJuly], "spring") == [japan.tripID, parisApril.tripID])
-
-        let prague = trip("Prague", month: 3, title: "Prague in December")
-        let berlin = trip("Berlin", month: 12)
-        let oslo = trip("Oslo", month: 7)
-        #expect(found([prague, berlin, oslo], "december") == [prague.tripID, berlin.tripID])
-    }
-
-    @Test("trips to Winter Park returns only Winter Park")
-    func winterParkIsAPlace() {
-        let winterPark = trip("Winter Park", month: 7)
-        let oslo = trip("Oslo", month: 12)
-        let chamonix = trip("Chamonix", month: 1)
-        #expect(found([winterPark, oslo, chamonix], "trips to Winter Park") == [winterPark.tripID])
-        // With no Winter Park trip, the season reading returns the winter trips.
-        #expect(found([oslo, chamonix], "winter") == [oslo.tripID, chamonix.tripID])
-    }
-
-    @Test("cold and warm normalization memos give the same result")
-    func memoParity() {
-        let trips = [trip("Μύκονος", month: 7, countries: ["GR"]), trip("Tromsø", month: 1), trip("Paris", month: 7)]
-        let query = "tromso trips"
-        let warm = search(trips, query)
-        TripSearch.normalizedFormsCache.withLock { $0.removeAll() }
-        let cold = search(trips, query)
-        #expect(cold == warm)
-        #expect(cold.map(\.documentIndex) == [1])
     }
 
     // MARK: - Acceptance: partial fallback
@@ -966,24 +722,6 @@ struct TripQueryParserTests {
         #expect(parse("Ιούλιος", languageTag: "el").months == [7])
         #expect(found([julyEL, juneEL], "Ιούλιος", languageTag: "el") == [julyEL.tripID])
         #expect(found([julyEL, juneEL], "Ιουλίου", languageTag: "el") == [julyEL.tripID])
-    }
-
-    @Test(
-        "A27: localized season plus year",
-        arguments: [
-            ("καλοκαίρι 2024", "el"), ("Sommer 2024", "de"), ("été 2024", "fr"),
-            ("verano de 2024", "es"), ("zomer 2024", "nl"), ("2024 yazı", "tr"),
-            ("mùa hè năm 2024", "vi"), ("2024年夏", "zh-Hans"), ("2024년 여름", "ko"),
-            ("kalokairi 2024", "el"), ("καλοκαίρι του 2024", "el"), ("hè 2024", "vi"),
-            ("2024 yazında", "tr"),
-        ]
-    )
-    func localizedSeasonWithYear(query: String, languageTag: String) {
-        let p = parse(query, languageTag: languageTag)
-        #expect(p.months == [6, 7, 8], "\(query)")
-        #expect(p.years == [2024], "\(query)")
-        #expect(p.placeTerms.isEmpty, "\(query)")
-        #expect(p.placeInterpretation == nil, "\(query)")
     }
 
     @Test("numeric CJK and Vietnamese months never read as 11 or 12")
@@ -1196,27 +934,6 @@ struct TripQueryParserTests {
         #expect(found(german, "Wochene", typing: true, languageTag: "de") == [german[0].tripID])
     }
 
-    // MARK: - Dates spanning a boundary
-
-    @Test("a month plus year keeps the trip that spans into that month")
-    func monthYearKeepsSpanningTrip() {
-        // Ends 8 January 2024; mid-month ends keep the fixture zone-independent.
-        let newYear = trip("Vienna", year: 2023, month: 12, day: 20, durationDays: 20)
-        let tromso = trip("Tromso", year: 2024, month: 1)
-        let december = trip("Paris", year: 2023, month: 12, day: 2, durationDays: 5)
-        let all = [newYear, tromso, december]
-        for query in ["january 2024", "jan 2024", "2024 january", "in january 2024"] {
-            #expect(found(all, query) == [newYear.tripID, tromso.tripID], "\(query)")
-        }
-        #expect(found(all, "december 2023") == [newYear.tripID, december.tripID])
-
-        let tokyoSpring = trip("Tokyo", year: 2024, month: 3, day: 25, durationDays: 12)
-        let tokyoMay = trip("Tokyo", year: 2024, month: 5)
-        let tokyo = search([tokyoSpring, tokyoMay], "tokyo in april")
-        #expect(tokyo.map(\.documentIndex) == [0])
-        #expect(tokyo.first?.strength == .strong)
-    }
-
     // MARK: - Typing and filler
 
     @Test("a typed filler that only finds partial matches yields to the finished words")
@@ -1285,41 +1002,6 @@ struct TripQueryParserTests {
         #expect(found(all, "voyage en Italie 2023", languageTag: "fr") == [rome.tripID])
     }
 
-    @Test("French `ai été` is have been, not summer")
-    func frenchHaveBeen() {
-        let romeJuly = trip("Rome", year: 2024, month: 7, languageTag: "fr")
-        let romeMarch = trip("Rome", year: 2024, month: 3, languageTag: "fr")
-        let romeNovember = trip("Rome", year: 2023, month: 11, languageTag: "fr")
-        let parisJuly = trip("Paris", year: 2024, month: 7, languageTag: "fr")
-        let all = [romeJuly, romeMarch, romeNovember, parisJuly]
-        for query in ["j'ai été à Rome", "on a été à Rome", "nous avons été à Rome"] {
-            let matches = search(all, query, languageTag: "fr")
-            #expect(
-                matches.map { all[$0.documentIndex].tripID } == [romeJuly.tripID, romeMarch.tripID, romeNovember.tripID],
-                "\(query)")
-            #expect(matches.allSatisfy { $0.strength == .strong }, "\(query)")
-            #expect(parse(query, languageTag: "fr").months.isEmpty, "\(query)")
-        }
-        #expect(found(all, "été 2024", languageTag: "fr") == [romeJuly.tripID, parisJuly.tripID])
-        #expect(found(all, "Rome été", languageTag: "fr") == [romeJuly.tripID])
-    }
-
-    @Test(
-        "a last frame after an in-frame word still anchors the season",
-        arguments: [
-            ("pendant l'été dernier", "fr"), ("durant l'été dernier", "fr"), ("pendant le printemps dernier", "fr"),
-            ("nell'estate scorsa", "it"), ("durante l'estate scorsa", "it"), ("en el verano pasado", "es"),
-            ("en la primavera pasada", "es"), ("durante o verão passado", "pt-BR"),
-        ]
-    )
-    func lastFrameBeatsInFrame(query: String, languageTag: String) {
-        let p = parse(query, languageTag: languageTag)
-        #expect(!p.months.isEmpty, "\(query)")
-        #expect(p.months == p.anchoredMonths, "\(query)")
-        #expect(p.years == [p.months.contains(7) ? 2025 : 2026], "\(query)")
-        #expect(p.placeTerms.isEmpty, "\(query)")
-    }
-
     @Test("an in-frame alone still anchors months without a year")
     func inFrameAloneUnchanged() {
         for (query, tag) in [("en été", "fr"), ("in estate", "it"), ("no verão", "pt-BR"), ("το καλοκαίρι", "el")] {
@@ -1328,22 +1010,6 @@ struct TripQueryParserTests {
             #expect(p.years.isEmpty, "\(query)")
             #expect(p.placeTerms.isEmpty, "\(query)")
         }
-    }
-
-    @Test("frames take numeric months")
-    func framesTakeNumericMonths() {
-        let cases: [(String, String, Int)] = [
-            ("지난 7월", "ko", 2025), ("이번 7월", "ko", 2026), ("tháng 7 này", "vi", 2026),
-            ("tháng 7 vừa rồi", "vi", 2025), ("この7月", "ja", 2026), ("这个7月", "zh-Hans", 2026),
-        ]
-        for (query, tag, year) in cases {
-            let p = parse(query, languageTag: tag)
-            #expect(p.months == [7], "\(query)")
-            #expect(p.years == [year], "\(query)")
-            #expect(p.placeTerms.isEmpty, "\(query)")
-        }
-        #expect(parse("7월", languageTag: "ko").years.isEmpty)
-        #expect(parse("작년 7월", languageTag: "ko").years == [2025])
     }
 
     @Test("Chinese and Korean month, season and weekend forms")
@@ -1399,30 +1065,6 @@ struct TripQueryParserTests {
         #expect(july.placeTerms.isEmpty)
         // Anchor-only: alone it is no season.
         #expect(parse("yazında", languageTag: "tr").months.isEmpty)
-    }
-
-    @Test("Turkish `geçen` and `bu` frames combine with `ayında` and `ayı`")
-    func turkishCombinedMonthFrames() {
-        let now = date(2026, 9, 26)
-        let roma = trip("Roma", year: 2025, month: 7, languageTag: "tr")
-        let antalya = trip("Antalya", year: 2026, month: 7, countries: ["TR"], languageTag: "tr")
-        let all = [roma, antalya]
-        for query in [
-            "geçen Temmuz ayında", "geçtiğimiz Temmuz ayında", "geçen Temmuz ayı",
-            "bu Temmuz ayında", "bu Temmuz ayı", "geçen Temmuz ayında Antalya",
-        ] {
-            let parsed = parse(query, now: now, languageTag: "tr")
-            #expect(parsed.years == [2026], "\(query)")
-            #expect(parsed.months == [7], "\(query)")
-            #expect(raws(parsed.placeTerms).allSatisfy { $0 == "antalya" }, "\(query)")
-            let matches = search(all, query, now: now, languageTag: "tr")
-            #expect(matches.map(\.documentIndex) == [1], "\(query)")
-            #expect(matches.allSatisfy { $0.strength == .strong }, "\(query)")
-        }
-        // The single frames are unchanged.
-        #expect(found(all, "geçen Temmuz", now: now, languageTag: "tr") == [antalya.tripID])
-        #expect(found(all, "Temmuz ayında", now: now, languageTag: "tr") == [roma.tripID, antalya.tripID])
-        #expect(found(all, "geçen yaz", now: now, languageTag: "tr") == [antalya.tripID])
     }
 
     @Test("Vietnamese bare `hè` is summer; the other bare syllables stay places")

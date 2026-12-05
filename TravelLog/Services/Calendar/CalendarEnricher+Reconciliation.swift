@@ -6,10 +6,8 @@
 @preconcurrency import EventKit
 import Foundation
 import CryptoKit
-import SwiftData
 import CoreLocation
 import WeatherKit
-import WidgetKit
 import os.log
 
 extension CalendarEnricher {

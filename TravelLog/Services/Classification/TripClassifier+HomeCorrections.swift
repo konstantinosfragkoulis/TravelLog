@@ -7,9 +7,7 @@
 
 import Foundation
 import CryptoKit
-import SwiftData
 import CoreLocation
-import WidgetKit
 import os.log
 
 extension TripClassifier {
@@ -160,9 +158,8 @@ extension TripClassifier {
         } else if let longest = stays.filter({ !$0.userOverridden }).max(by: {
             ($0.isAirport ? 0 : 1, $0.durationMinutes) < ($1.isAirport ? 0 : 1, $1.durationMinutes)
         }) {
-            // Every automatic copy of it; a twin the user set keeps its category.
-            stays = stays.filter { $0.id == longest.id && !$0.userOverridden }
-            for stay in stays { stay.category = .destination }
+            longest.category = .destination
+            stays = [longest]
         } else {
             stays = []
         }
@@ -238,7 +235,7 @@ extension TripClassifier {
     /// Teach an include for every non-transit cluster so removeOverride → unHomeStays can withdraw the entire correction.
     /// Stamp every member home and userOverridden even without measured membership. Delete photo annotations
     /// explicitly because they have no inverse relationship for SwiftData cascading.
-    /// Acts only on the tapped physical row, never on a UUID twin. The Trip, Home and override
+    /// Acts only on the tapped row (its persistent identifier). The Trip, Home and override
     /// reads are required before any mutation: an unreadable Home table is not "no home", which
     /// would stamp a nil homeID that applies to every home era.
     /// The MainActor caller unpins, invalidates the photo cache, and reloads widgets.
@@ -249,9 +246,9 @@ extension TripClassifier {
             if failDemotionTripReadForTesting { throw CocoaError(.fileReadUnknown) }
             #endif
             let id = tripID
-            let twins = try modelContext.fetch(FetchDescriptor<Trip>(
+            let rows = try modelContext.fetch(FetchDescriptor<Trip>(
                 predicate: #Predicate<Trip> { $0.id == id }))
-            guard let found = twins.first(where: {
+            guard let found = rows.first(where: {
                 !$0.isDeleted && $0.persistentModelID == tripIdentifier
             }) else { return .unavailable }
             trip = found
@@ -375,7 +372,7 @@ extension TripClassifier {
         // Persist recovery, deleted photo rows included, before deleting the trip so restart or replacement
         // of single-level undo cannot lose it; the caller removes the queue copy after successful undo.
         do {
-            let annotations = try deletePhotoAnnotationRows(for: trip) ?? []
+            let annotations = try deletePhotoAnnotationRows(for: trip)
             record.photoAnnotations = annotations.isEmpty ? nil : annotations
             try persistDissolvedRecords([record])
         } catch {
@@ -400,21 +397,12 @@ extension TripClassifier {
 
     /// HiddenPhoto / PinnedPhoto rows for a trip about to be deleted by a
     /// classifier-side path (Arm B). Mirrors the view-side
-    /// `deletePhotoAnnotations` used by delete/merge, including its rule that
-    /// a populated UUID twin keeps the rows keyed to the shared UUID.
-    /// Returns exactly the deleted rows for the recovery record, or nil when
-    /// such a twin keeps them.
+    /// `deletePhotoAnnotations` used by delete/merge. Returns exactly the
+    /// deleted rows for the recovery record.
     func deletePhotoAnnotationRows(
         for trip: Trip
-    ) throws -> [DissolvedTripRecord.PhotoAnnotationRef]? {
-        let tripID = trip.id
-        let removed = trip.persistentModelID
-        let twins = try modelContext.fetch(FetchDescriptor<Trip>(
-            predicate: #Predicate<Trip> { $0.id == tripID }))
-        guard !twins.contains(where: { $0.persistentModelID != removed && !($0.stays ?? []).isEmpty }) else {
-            return nil
-        }
-        return try deletePhotoAnnotationRows(keyedTo: tripID)
+    ) throws -> [DissolvedTripRecord.PhotoAnnotationRef] {
+        try deletePhotoAnnotationRows(keyedTo: trip.id)
     }
 
     /// Deletes every HiddenPhoto / PinnedPhoto row keyed to `tripID`, for a
@@ -452,18 +440,25 @@ extension TripClassifier {
             predicate: #Predicate { $0.tripID == tripID })).map(\.localIdentifier))
         let pinned = Set(try fetchForDissolvedRestore(FetchDescriptor<PinnedPhoto>(
             predicate: #Predicate { $0.tripID == tripID })).map(\.localIdentifier))
+        // Ids are unique per table: a recorded id another row holds now (or
+        // an earlier ref here took) leaves the restored row its fresh id.
+        let refIDs = refs.map(\.id)
+        var takenPinnedIDs = Set(try modelContext.fetch(FetchDescriptor<PinnedPhoto>(
+            predicate: #Predicate { refIDs.contains($0.id) })).map(\.id))
+        var takenHiddenIDs = Set(try modelContext.fetch(FetchDescriptor<HiddenPhoto>(
+            predicate: #Predicate { refIDs.contains($0.id) })).map(\.id))
         for ref in refs {
             if ref.isPinned {
                 guard !pinned.contains(ref.localIdentifier) else { continue }
                 let row = PinnedPhoto(localIdentifier: ref.localIdentifier, tripID: tripID)
-                row.id = ref.id
+                if takenPinnedIDs.insert(ref.id).inserted { row.id = ref.id }
                 row.cloudIdentifier = ref.cloudIdentifier
                 row.pinnedAt = ref.date
                 modelContext.insert(row)
             } else {
                 guard !hidden.contains(ref.localIdentifier) else { continue }
                 let row = HiddenPhoto(localIdentifier: ref.localIdentifier, tripID: tripID)
-                row.id = ref.id
+                if takenHiddenIDs.insert(ref.id).inserted { row.id = ref.id }
                 row.cloudIdentifier = ref.cloudIdentifier
                 row.hiddenAt = ref.date
                 modelContext.insert(row)
@@ -618,21 +613,7 @@ extension TripClassifier {
         // trip moves it, so a stamped install heals once against the new rule
         // (v4: transit stops outside home keep no trip). The coverage snapshot
         // keeps its key, so the shrink arm sees unchanged geometry.
-        let fingerprint = "v4|orbit=true|\(overrides)#\(discs)#\(homes)"
-        // Healing leaves a trip whose id several rows hold until they converge.
-        // That deferred work is part of the input: when a cohort's row count
-        // changes, the fingerprint moves and the heal runs again. A store with
-        // no such cohort keeps the fingerprint it had.
-        var tripIDs = FetchDescriptor<Trip>()
-        tripIDs.propertiesToFetch = [\.id]
-        guard let tripRows = try? modelContext.fetch(tripIDs) else { return nil }
-        var rowCounts: [UUID: Int] = [:]
-        for row in tripRows { rowCounts[row.id, default: 0] += 1 }
-        let cohorts = rowCounts.filter { $0.value > 1 }
-            .map { "\($0.key.uuidString)x\($0.value)" }
-            .sorted()
-            .joined(separator: ";")
-        return cohorts.isEmpty ? fingerprint : "\(fingerprint)#twins=\(cohorts)"
+        return "v4|orbit=true|\(overrides)#\(discs)#\(homes)"
     }
 
     /// Value snapshot for the Settings learned-place list.
@@ -810,7 +791,7 @@ extension TripClassifier {
 
     /// Healing dissolves only completed, untouched trips whose non-transit members all match home at their own times
     /// (airport and transit stays are not anchors, so a waypoint outside home keeps no trip; an all-transit trip is judged on all of its non-airport stays),
-    /// and none whose id another row (a UUID twin) also holds or a live temporary home keeps. The MainActor caller snapshots pinnedTripIDs because PinnedTripsStorage lives there.
+    /// and none a live temporary home keeps. The MainActor caller snapshots pinnedTripIDs because PinnedTripsStorage lives there.
     /// Reset members to unclassified for the normal pipeline; only the gate or Arm A may mint trips.
     /// A temporary home's stamp is reset only as its own unit may free it (`automaticReleaseAllows`).
     /// staleCoverage holds previous learned/taught footprints so shrinking coverage frees only disclaimed,
@@ -862,13 +843,7 @@ extension TripClassifier {
             // one batched fetch, not a fault per stay.
             var tripDescriptor = FetchDescriptor<Trip>()
             tripDescriptor.relationshipKeyPathsForPrefetching = [\.stays]
-            let rows = try fetchForHomeAreaHealing(tripDescriptor)
-            // Same-id rows, open ones included, each hold part of one trip: a
-            // record per row would be a partial archive under a shared id, and
-            // restoring one removes them all. Their trip waits for convergence.
-            var rowCounts: [UUID: Int] = [:]
-            for row in rows { rowCounts[row.id, default: 0] += 1 }
-            trips = rows.filter { $0.isComplete && rowCounts[$0.id] == 1 }
+            trips = try fetchForHomeAreaHealing(tripDescriptor).filter(\.isComplete)
         } catch {
             logger.error("Home-area healing guard fetch failed: \(error.localizedDescription)")
             return HomeAreaHealingOutcome(moved: 0, failed: true)
@@ -904,7 +879,8 @@ extension TripClassifier {
             }
             guard claimed else { continue }
             guard TripTitleStore.mayDeriveSummary(
-                holdsNamedStays: TripTitleStore.holdsItsNamedStays(trip), hydrating: &hydrating) else {
+                holdsNamedStays: TripTitleStore.holdsItsNamedStays(trip), hydrating: &hydrating,
+                in: modelContext.container) else {
                 deferred = true
                 continue
             }

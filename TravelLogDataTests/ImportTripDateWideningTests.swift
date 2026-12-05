@@ -11,7 +11,6 @@
 //
 
 import Foundation
-import SwiftData
 import Testing
 import UIKit
 @testable import TravelLog
@@ -151,31 +150,6 @@ struct ImportTripDateWideningTests {
         let saved = try fetchTrip(trip.id, in: container)
         #expect(saved.startDate == at(-3))
         #expect(saved.endDate == at(3))
-    }
-
-    @Test("only the physical trip row holding the extended stay widens when a UUID twin exists")
-    func onlyTheHostsPhysicalTripWidens() async throws {
-        let container = try TestSupport.makeInMemoryContainer()
-        let context = ModelContext(container)
-        let host = completedTrip(context, start: at(0), end: at(1))
-        let twin = completedTrip(context, start: at(0), end: at(1))
-        twin.id = host.id
-        let hostStay = insertStay(context, start: at(0), end: at(1), trip: host, order: 0)
-        // About 11 km north, so the imported ping cannot attach to it.
-        insertStay(context, start: at(0), end: at(1), latitude: Self.athens.lat + 0.1, trip: twin, order: 0)
-        let hostStayID = hostStay.id
-        let tripID = host.id
-        try context.save()
-
-        try await importPings([3], into: container)
-
-        let rows = try ModelContext(container).fetch(FetchDescriptor<Trip>(
-            predicate: #Predicate { $0.id == tripID }))
-        #expect(rows.count == 2)
-        for row in rows {
-            let holdsHost = (row.stays ?? []).contains { $0.id == hostStayID }
-            #expect(row.endDate == (holdsHost ? at(3) : at(1)))
-        }
     }
 
     @Test("a failed import batch save rolls back the trip dates with the stay extension")

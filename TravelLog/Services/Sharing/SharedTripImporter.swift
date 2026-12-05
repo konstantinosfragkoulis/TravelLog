@@ -18,8 +18,6 @@
 //
 
 import Foundation
-import SwiftData
-import WidgetKit
 import os.log
 
 @MainActor
@@ -200,7 +198,6 @@ enum SharedTripImporter {
         try? SharedTripLedger.removeIfEmpty(shareID: shareID, in: directory)
 
         await environment.stages.generateTitles()
-        environment.stages.reloadWidgets()
         logger.info("Shared trip import: \(outcome.inserted) inserted, \(outcome.droppedForOwnEvidence) beside own evidence, \(outcome.droppedInsideHome) in home areas, \(outcome.alreadyPresent) already present.")
         return outcome
     }
@@ -254,7 +251,6 @@ enum SharedTripImporter {
         _ = await environment.stages.cluster()
         _ = await environment.stages.classify()
         await environment.stages.generateTitles()
-        environment.stages.reloadWidgets()
     }
 }
 

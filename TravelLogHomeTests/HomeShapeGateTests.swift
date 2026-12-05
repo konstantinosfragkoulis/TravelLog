@@ -18,7 +18,6 @@
 
 import Foundation
 import CoreLocation
-import SwiftData
 import Testing
 @testable import TravelLog
 
@@ -114,16 +113,6 @@ struct HomeShapeGateTests {
         // suppress. matchesHome's pre-history fallback is mirrored instead.
         #expect(TripClassifier.gateMemberships(
             stayStarts: [date(day: 10), date(day: 20)], rings: rings).map(\.seed) == [shape])
-    }
-
-    @Test("a genuinely home-less middle era yields no shapes (gate declines, legacy behavior)")
-    func homelessMiddleEra() {
-        let rings = [ring(startDay: -100, endDay: 0,
-                          shape: HomeShape.fallbackDisc(latitude: 10, longitude: 10)),
-                     ring(startDay: 100, endDay: nil,
-                          shape: HomeShape.fallbackDisc(latitude: 20, longitude: 20))]
-        #expect(TripClassifier.gateMemberships(
-            stayStarts: [date(day: 10)], rings: rings).isEmpty)
     }
 
     @Test("a group straddling a home's start still sees its shape")

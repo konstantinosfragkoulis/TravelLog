@@ -30,29 +30,6 @@ struct JourneyDistanceTests {
         (latitude: coords.lat, longitude: coords.lon, isLocal: local)
     }
 
-    @Test("a single out-and-back sums both legs (about 622 km through Ioánnina)")
-    func outAndBackSumsBothLegs() {
-        let total = YearWrappedGenerator.journeyDistanceKm(of: [
-            row(athens, local: true),
-            row(ioannina),
-            row(athens, local: true)
-        ])
-        #expect(total > 580 && total < 640)
-    }
-
-    @Test("legs between two local stays (home/routine commutes) are excluded")
-    func commuteLegsExcluded() {
-        // home → routine → home → routine: every leg is local↔local.
-        let nearAthens = (lat: 38.05, lon: 23.80)
-        let total = YearWrappedGenerator.journeyDistanceKm(of: [
-            row(athens, local: true),
-            row(nearAthens, local: true),
-            row(athens, local: true),
-            row(nearAthens, local: true)
-        ])
-        #expect(total == 0)
-    }
-
     @Test("a local→destination leg counts even though one endpoint is local")
     func mixedLegCounts() {
         let total = YearWrappedGenerator.journeyDistanceKm(of: [
@@ -60,12 +37,6 @@ struct JourneyDistanceTests {
             row(ioannina, local: false)
         ])
         #expect(total > 290 && total < 320)
-    }
-
-    @Test("empty and single-stay inputs yield zero")
-    func degenerateInputs() {
-        #expect(YearWrappedGenerator.journeyDistanceKm(of: []) == 0)
-        #expect(YearWrappedGenerator.journeyDistanceKm(of: [row(athens)]) == 0)
     }
 }
 

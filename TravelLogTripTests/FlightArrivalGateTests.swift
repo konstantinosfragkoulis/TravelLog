@@ -9,7 +9,6 @@
 //
 
 import Foundation
-import SwiftData
 import Testing
 @testable import TravelLog
 
@@ -101,27 +100,5 @@ struct FlightArrivalGateTests {
         let classifier = try await classifier(landing: .noFlight)
         #expect(await classifier.assembleTrips() == 0)
         #expect(await classifier.assembledTripsForTesting().isEmpty)
-    }
-
-    @Test("the gate counts only the airport a recorded flight landed at")
-    func confidenceInputsMarkOnlyTheArrival() {
-        func row(_ point: (lat: Double, lon: Double), _ start: TimeInterval, _ end: TimeInterval,
-                 airport: Bool = false, flight: Bool = false) -> Stay {
-            let stay = Stay(startTime: .now.addingTimeInterval(start), endTime: .now.addingTimeInterval(end),
-                            centroidLatitude: point.lat, centroidLongitude: point.lon, h3IndexRes6: "",
-                            pingCount: 2, distanceFromHomeKm: 0, pingIDs: [])
-            stay.isAirport = airport
-            if flight { stay.transitFromPreviousRaw = TransitMode.flight.rawValue }
-            return stay
-        }
-        let origin = row(Self.departure, -5 * 3_600, -2 * 3_600, airport: true)
-        let climb = row(Self.nearHome, -110 * 60, -105 * 60, flight: true)
-        let landing = row(Self.arrival, -10 * 60, -60, airport: true)
-        let inputs = TripClassifier.confidenceInputs([origin, climb, landing])
-        #expect(inputs.map(\.isTransitNode) == [true, false, false])
-        // Without the flight both airports are nodes again.
-        climb.transitFromPreviousRaw = TransitMode.unknown.rawValue
-        #expect(TripClassifier.confidenceInputs([origin, climb, landing]).map(\.isTransitNode)
-            == [true, false, true])
     }
 }

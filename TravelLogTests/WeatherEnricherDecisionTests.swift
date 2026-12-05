@@ -23,7 +23,6 @@
 
 import Testing
 import Foundation
-import SwiftData
 import WeatherKit
 @testable import TravelLog
 

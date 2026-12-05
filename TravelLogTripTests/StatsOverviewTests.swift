@@ -16,7 +16,6 @@
 
 import Testing
 import Foundation
-import SwiftData
 import SwiftUI
 @testable import TravelLog
 
@@ -89,12 +88,11 @@ struct StatsOverviewTests {
 
     // MARK: - Trip-length buckets
 
-    @Test("trip lengths bucket 1 to 3, 4 to 7, 8 to 14 and 15+, twins once at their longer length, unknown left out")
+    @Test("trip lengths bucket 1 to 3, 4 to 7, 8 to 14 and 15+, unknown left out")
     func tripLengthBuckets() {
-        let twin = UUID()
-        let ids = [UUID(), UUID(), UUID(), UUID(), UUID(), UUID(), UUID(), UUID(), twin, twin]
+        let ids = (0..<10).map { _ in UUID() }
         let durations = [1, 3, 4, 7, 8, 14, 15, 0, 2, 9]
-        #expect(StatsAggregator.tripLengthBuckets(tripIDs: ids, durations: durations) == [2, 2, 3, 1])
+        #expect(StatsAggregator.tripLengthBuckets(tripIDs: ids, durations: durations) == [3, 2, 3, 1])
         #expect(StatsAggregator.tripLengthBuckets(tripIDs: [], durations: []) == [0, 0, 0, 0])
     }
 

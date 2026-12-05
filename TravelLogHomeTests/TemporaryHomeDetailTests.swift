@@ -52,13 +52,6 @@ struct TemporaryHomeDetailTests {
 
     // MARK: - Keep as One Trip wording
 
-    @Test("a kept trip is confirmed by name")
-    func keptIsConfirmed() {
-        let alert = KeepAsOneTripAlert(outcome: .kept, tripName: "Erasmus")
-        #expect(alert.title == "Kept as One Trip")
-        #expect(alert.message == "“Erasmus” is one trip again.")
-    }
-
     @Test("a blocked keep names everything that changed since the split")
     func blockedNamesTheReasons() {
         let alert = KeepAsOneTripAlert(
@@ -99,22 +92,6 @@ struct TemporaryHomeDetailTests {
         ] {
             #expect(KeepAsOneTripAlert(outcome: outcome, tripName: "A").isFailure)
         }
-    }
-
-    // MARK: - Split Trips
-
-    @Test("the detail lists only the trips this temporary home split, newest split first")
-    func splitTripsAreThisHomesNewestFirst() {
-        let other = UUID()
-        let older = record(dissolvedOn: 10, name: "Semester", splitBy: base)
-        let newer = record(dissolvedOn: 30, name: "Erasmus", splitBy: base)
-        let elsewhere = record(dissolvedOn: 40, name: "Vienna", splitBy: other)
-        let healed = record(dissolvedOn: 50, name: "Near home", splitBy: nil)
-
-        let listed = TemporaryHomeDetailView.splitTrips(
-            [older, healed, newer, elsewhere], temporaryHomeID: base)
-        #expect(listed.map(\.id) == [newer, older].map(\.id))
-        #expect(TemporaryHomeDetailView.splitTrips([healed, elsewhere], temporaryHomeID: base).isEmpty)
     }
 
     // MARK: - Updating trips

@@ -10,7 +10,6 @@
 //
 
 import Foundation
-import SwiftData
 import EventKit
 import Testing
 @testable import TravelLog

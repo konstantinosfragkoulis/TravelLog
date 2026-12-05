@@ -7,7 +7,6 @@
 
 import Foundation
 import CryptoKit
-import SwiftData
 import CoreLocation
 import os.log
 

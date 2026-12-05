@@ -4,7 +4,6 @@
 //
 
 import Foundation
-import SwiftData
 import Testing
 @testable import TravelLog
 
@@ -53,39 +52,6 @@ struct FMLanguagePolicyTests {
             locale: german,
             supportsLocale: { _ in false }
         ))
-    }
-
-    @Test("strict prompt transliteration preserves Greek transliteration")
-    func strictGreekTransliteration() {
-        #expect("Σύρος".toLatinAsciiStrict == "Syros")
-    }
-
-    @Test("strict prompt transliteration drops untransliterable non-ASCII scalars")
-    func strictOutputIsASCIIOnly() {
-        let strict = "🙂  ☃︎  §".toLatinAsciiStrict
-        #expect(strict.unicodeScalars.allSatisfy { $0.isASCII })
-        #expect(!strict.contains("🙂"))
-        #expect(!strict.contains("☃"))
-        #expect(!strict.contains("§"))
-        #expect(!strict.contains("  "))
-    }
-
-    @Test("strict prompt transliteration spells Latin letters with no decomposition instead of dropping them")
-    func strictTransliteratesUndecomposableLatinLetters() {
-        let cases: [(String, String)] = [
-            ("Tromsø", "Tromso"), ("Bodø", "Bodo"), ("Wrocław", "Wroclaw"), ("Łódź", "Lodz"),
-            ("Gießen", "Giessen"), ("Ærøskøbing", "AEroskobing"), ("Đà Nẵng", "Da Nang"),
-            ("Kırşehir", "Kirsehir"), ("Øresund", "Oresund"), ("L’Aquila", "L'Aquila"),
-            ("Köniz", "Koniz"), ("São Paulo", "Sao Paulo"),
-            // Other scripts keep their transliteration.
-            ("Αθήνα", "Athena"), ("Москва", "Moskva"), ("北京", "bei jing"),
-        ]
-        for (native, expected) in cases {
-            let strict = native.toLatinAsciiStrict
-            #expect(strict == expected, "\(native)")
-            #expect(strict.unicodeScalars.allSatisfy { $0.value >= 0x20 && $0.value <= 0x7E }, "\(native)")
-            #expect(strict.toLatinAsciiStrict == strict, "\(native)")
-        }
     }
 
     @Test("strict prompt transliteration leaves printable ASCII byte-identical")

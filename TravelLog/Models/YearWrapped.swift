@@ -4,7 +4,6 @@
 //
 
 import Foundation
-import SwiftData
 
 /// Shared renderer lookup with an explicit bundle seam for host-catalog
 /// goldens. Nil preserves the production `String(localized:)` lookup path.
@@ -98,10 +97,9 @@ nonisolated enum MysteryFact: Codable, Sendable, Equatable {
 ///
 /// ## CloudKit considerations
 ///
-/// - **No `@Attribute(.unique)` on `year`** — CloudKit does not support
-///   unique constraints. Uniqueness is enforced by fetch-before-insert in
-///   `YearWrappedGenerator`, plus `YearWrappedDeduplicator` for
-///   cross-device CloudKit sync convergence.
+/// - **One row per `year`**: the store's UNIQUE(year) with a natural-key id,
+///   fetch-before-insert in `YearWrappedGenerator`, and sync merging another
+///   device's copy into that row (`SyncMerge.yearWrapped`).
 ///
 /// - All fields are either optional or have defaults → lightweight migration
 ///   from V10 is safe.
@@ -115,85 +113,89 @@ nonisolated enum MysteryFact: Codable, Sendable, Equatable {
 /// stat values), the blob is the right trade-off.
 ///
 /// Added in V11.
-@Model
-final class YearWrapped {
+final class YearWrapped: PersistentModel {
 
-    var id: UUID = UUID()
+    @Field var id: UUID = UUID()
 
     /// The calendar year this Wrapped covers (e.g., 2026).
     /// No `@Attribute(.unique)` — see class doc.
-    var year: Int = 0
+    @Field var year: Int = 0
 
     /// When this snapshot was generated. The deduplicator keeps the row with
     /// the largest immutable `id.uuidString` per year (same survivor on every
     /// device) and uses `(generatedAt, id.uuidString)` only to decide whether
     /// a deleted duplicate's content is newer and gets absorbed onto it,
     /// preserving the earliest `viewedAt`.
-    var generatedAt: Date = Date.now
+    @Field var generatedAt: Date = Date.now
 
     /// Set when the user first opens this Wrapped on any device.
     /// Syncs via CloudKit → other devices suppress the "ready" banner.
-    var viewedAt: Date?
+    @Field var viewedAt: Date? = nil
 
     /// Encoded `WrappedStats` containing all pre-computed card data.
-    var statsData: Data?
+    @Field var statsData: Data? = nil
 
     /// Year-level narrative paragraph (Card 10), rendered deterministically
     /// from the stats. Rows written before 2026-09-04 may hold a paragraph
     /// the on-device model wrote; the display resolver ignores it whenever
     /// `WrappedStats.narrativeInputs` is present.
-    var yearNarrative: String?
+    @Field var yearNarrative: String? = nil
 
     /// How the narrative was produced. Always "deterministic" for new rows;
     /// "foundationModels" survives only on rows from before 2026-09-04.
-    var yearNarrativeSourceRaw: String?
+    @Field var yearNarrativeSourceRaw: String? = nil
 
     /// Fraction of the year's stays that have weather data (0.0–1.0).
     /// Card 5's LEGACY gate (≥ 0.7) — used only when the stats blob predates
     /// `WrappedStats.weatherExtremesSafe`.
-    var weatherCoverage: Double = 0
+    @Field var weatherCoverage: Double = 0
 
     /// Fraction of the year's stays with transit != .unknown (0.0–1.0).
-    var transitCoverage: Double = 0
+    @Field var transitCoverage: Double = 0
 
     init(year: Int) {
-        self.id = UUID()
+        // One recap per year on every device: the id is the year's natural key.
+        self.id = NaturalKey.id(entity: "YearWrapped", key: String(year))
         self.year = year
         self.generatedAt = .now
     }
+
+    // MARK: - Store
+
+    private(set) var persistentBackingData = ModelBacking()
+
+    init(backing: ModelBacking) { persistentBackingData = backing }
+
+    static let table = ModelTable<YearWrapped>(
+        entity: "YearWrapped", table: "year_wrapped",
+        columns: [
+            .field("id", \.id, get: { $0._id.stored }, set: { $0._id.stored = $1 }),
+            .field("year", \.year, get: { $0._year.stored }, set: { $0._year.stored = $1 }),
+            .field("generated_at", \.generatedAt, get: { $0._generatedAt.stored }, set: { $0._generatedAt.stored = $1 }),
+            .field("viewed_at", \.viewedAt, get: { $0._viewedAt.stored }, set: { $0._viewedAt.stored = $1 }),
+            .field("stats_data", \.statsData, get: { $0._statsData.stored }, set: { $0._statsData.stored = $1 }),
+            .field("year_narrative", \.yearNarrative, get: { $0._yearNarrative.stored }, set: { $0._yearNarrative.stored = $1 }),
+            .field("year_narrative_source_raw", \.yearNarrativeSourceRaw, get: { $0._yearNarrativeSourceRaw.stored }, set: { $0._yearNarrativeSourceRaw.stored = $1 }),
+            .field("weather_coverage", \.weatherCoverage, get: { $0._weatherCoverage.stored }, set: { $0._weatherCoverage.stored = $1 }),
+            .field("transit_coverage", \.transitCoverage, get: { $0._transitCoverage.stored }, set: { $0._transitCoverage.stored = $1 }),
+        ])
 }
 
 extension YearWrapped {
-    /// The row presentation shows for each year, newest year first. The
-    /// deduplicator keeps every row of a year whose survivor id twins share,
-    /// so readers collapse by year here: the newest stored generation by
-    /// `(generatedAt, id.uuidString)`, the order the deduplicator absorbs
-    /// content in, with the physical row breaking a full tie. Settings and
-    /// RootView pick the same row; stored rows are never changed.
+    /// The rows presentation shows, newest year first (one row per year:
+    /// the store keeps `year` unique).
     static func presented(_ rows: [YearWrapped]) -> [YearWrapped] {
-        var byYear: [Int: YearWrapped] = [:]
-        for row in rows {
-            if let current = byYear[row.year], !isNewerGeneration(row, than: current) { continue }
-            byYear[row.year] = row
-        }
-        return byYear.values.sorted { $0.year > $1.year }
+        rows.sorted { $0.year > $1.year }
     }
 
     /// `presented`'s row for one year.
     static func presented(year: Int, in rows: [YearWrapped]) -> YearWrapped? {
-        presented(rows.filter { $0.year == year }).first
+        rows.first { $0.year == year }
     }
 
-    /// A year is new until any of its rows was viewed, as the deduplicator
-    /// keeps the earliest `viewedAt` across a year's rows.
+    /// A year is new until its row was viewed.
     static func isNew(year: Int, in rows: [YearWrapped]) -> Bool {
         !rows.contains { $0.year == year && $0.viewedAt != nil }
-    }
-
-    private static func isNewerGeneration(_ a: YearWrapped, than b: YearWrapped) -> Bool {
-        if a.generatedAt != b.generatedAt { return a.generatedAt > b.generatedAt }
-        if a.id != b.id { return a.id.uuidString > b.id.uuidString }
-        return a.persistentModelID > b.persistentModelID
     }
 }
 

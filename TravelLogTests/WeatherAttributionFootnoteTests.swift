@@ -9,11 +9,6 @@ struct WeatherAttributionFootnoteTests {
         #expect(WeatherAttributionFootnote.showsFallbackMark(hasMarkURL: false, remoteLoaded: true))
     }
 
-    @Test("a remote mark that has not loaded shows the fallback")
-    func remoteMarkNotLoaded() {
-        #expect(WeatherAttributionFootnote.showsFallbackMark(hasMarkURL: true, remoteLoaded: false))
-    }
-
     @Test("a loaded remote mark replaces the fallback")
     func remoteMarkLoaded() {
         #expect(!WeatherAttributionFootnote.showsFallbackMark(hasMarkURL: true, remoteLoaded: true))

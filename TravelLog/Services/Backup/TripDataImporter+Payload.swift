@@ -4,7 +4,6 @@
 //
 
 import Foundation
-import SwiftData
 import os.log
 
 // MARK: - Parsed payload (Sendable value mirror of the backup)
@@ -222,6 +221,9 @@ nonisolated struct ImportPreview: Sendable {
     /// after a committed import (`BackupPreferences.additions`, read on the
     /// main actor). The commit reads the storage again when it applies them.
     var newPreferences: Int = 0
+    /// The preflight: entries sharing an identity with an earlier entry of
+    /// their table, which the commit merges or skips (`BackupIDCollisions`).
+    var idCollisions = BackupIDCollisions()
 
     /// The Settings admission rule: anything the commit would write.
     var hasImportableContent: Bool {
@@ -277,6 +279,198 @@ nonisolated struct ImportOutcome: Sendable {
     /// landed or merged with the final transaction, and Removed Trips
     /// archives queued after it.
     var insertedRecords: Int = 0
+    /// Per table, what became of every entry the file carried (imported,
+    /// merged into a row, or skipped with its reason), so a cutover restore
+    /// can be checked against the backup with no unexplained skips. Empty
+    /// unless the whole import committed (`saveFailed` false).
+    var ledger = RestoreLedger()
+}
+
+// MARK: - Restore accounting
+
+/// A table a restore writes, by the store's entity name.
+nonisolated enum BackupEntity: String, Sendable, CaseIterable, Comparable {
+    case trip = "Trip"
+    case stay = "Stay"
+    case tripTitleVariant = "TripTitleVariant"
+    case locationPing = "LocationPing"
+    case hexVisit = "HexVisit"
+    case visit = "Visit"
+    case home = "Home"
+    case temporaryHome = "TemporaryHome"
+    case routinePlace = "RoutinePlace"
+    case homeAreaOverride = "HomeAreaOverride"
+    case hiddenPhoto = "HiddenPhoto"
+    case pinnedPhoto = "PinnedPhoto"
+    case yearWrapped = "YearWrapped"
+    case plannedTrip = "PlannedTrip"
+    case photoImportState = "PhotoImportState"
+
+    static func < (lhs: Self, rhs: Self) -> Bool { lhs.rawValue < rhs.rawValue }
+}
+
+/// Why a restore left a file entry out.
+nonisolated enum RestoreSkipReason: String, Sendable, CaseIterable, Comparable {
+    /// The store held the entry's id before this restore.
+    case alreadyStored
+    /// An earlier entry of the same table in the file carried the id.
+    case duplicateInFile
+    /// The entry failed to parse (counted for pings, trips, stays, Visits).
+    case malformed
+    /// A stay whose coordinates H3 cannot index.
+    case invalidCoordinates
+    /// A stay or title of a trip entry that did not land (stored, a file
+    /// duplicate, or left empty), so the entry was not read.
+    case parentNotRestored
+    /// A trip entry none of whose stays landed (the phantom-trip guard).
+    case emptyTrip
+    /// A home-area override of a kind this build does not know.
+    case unknownKind
+    /// A photo choice whose trip does not exist after the restore.
+    case noTrip
+    /// A photo choice for a photo its trip already holds.
+    case choiceHeld
+    /// A live temporary home the file also removes: the removal lands.
+    case removedInFile
+    /// A removed temporary home entry without its removal date.
+    case noRemovalDate
+    /// A photo-import state: the store already tracks this device's import.
+    case storeHoldsImportState
+    /// A localized title that is not its language's winner for the canonical
+    /// title (`BackupLocalizedTitle.selected`).
+    case notTitleWinner
+    /// A localized title of a trip whose titles the restore did not restore
+    /// (partial membership, changed Homes, or no canonical title).
+    case titleNotRestored
+
+    static func < (lhs: Self, rhs: Self) -> Bool { lhs.rawValue < rhs.rawValue }
+}
+
+/// What became of one table's file entries.
+nonisolated struct RestoreTally: Sendable, Equatable {
+    var fileEntries = 0
+    /// Entries that landed as a new row.
+    var imported = 0
+    /// Entries folded into a row the store held or this restore wrote (same
+    /// natural key, or same id with content to carry).
+    var merged = 0
+    var skipped: [RestoreSkipReason: Int] = [:]
+
+    var skippedTotal: Int { skipped.values.reduce(0, +) }
+    /// Entries no count above explains; zero for a sound restore.
+    var unexplained: Int { fileEntries - imported - merged - skippedTotal }
+}
+
+/// Per-table restore accounting (`ImportOutcome.ledger`).
+nonisolated struct RestoreLedger: Sendable, Equatable {
+    var tallies: [BackupEntity: RestoreTally] = [:]
+
+    subscript(entity: BackupEntity) -> RestoreTally {
+        get { tallies[entity] ?? RestoreTally() }
+        set { tallies[entity] = newValue }
+    }
+
+    mutating func entries(_ entity: BackupEntity, _ count: Int = 1) { self[entity].fileEntries += count }
+    mutating func imported(_ entity: BackupEntity, _ count: Int = 1) { self[entity].imported += count }
+    mutating func merged(_ entity: BackupEntity, _ count: Int = 1) { self[entity].merged += count }
+    mutating func skipped(_ entity: BackupEntity, _ reason: RestoreSkipReason, _ count: Int = 1) {
+        guard count != 0 else { return }
+        self[entity].skipped[reason, default: 0] += count
+    }
+
+    /// Entries no count explains, over every table.
+    var unexplained: Int { tallies.values.reduce(0) { $0 + $1.unexplained } }
+
+    /// One line per table, for the log.
+    var summary: String {
+        tallies.keys.sorted().map { entity in
+            let tally = tallies[entity]!
+            let skips = tally.skipped.keys.sorted()
+                .map { "\($0.rawValue) \(tally.skipped[$0]!)" }.joined(separator: ", ")
+            return "\(entity.rawValue): \(tally.fileEntries) in file, \(tally.imported) imported, "
+                + "\(tally.merged) merged, \(tally.skippedTotal) skipped"
+                + (skips.isEmpty ? "" : " (\(skips))")
+                + (tally.unexplained == 0 ? "" : ", \(tally.unexplained) UNEXPLAINED")
+        }.joined(separator: "; ")
+    }
+}
+
+/// Preflight: entries of the backup that share an identity with an earlier
+/// entry of the same table. The SQLite store keeps ids (and the HexVisit
+/// cell and Wrapped year) unique, so the restore merges or skips these
+/// instead of writing twins; counted before anything is written.
+nonisolated struct BackupIDCollisions: Sendable, Equatable {
+    /// Per table: entries whose id an earlier entry of that table carries.
+    var repeatedIDs: [BackupEntity: Int] = [:]
+    /// HexVisit entries whose id an entry of ANOTHER cell carries (legacy
+    /// migration defaults). Restore keys cells by H3 index, so none is lost.
+    var hexIDsSharedAcrossCells = 0
+    /// HexVisit entries for a cell an earlier entry carries: merged.
+    var repeatedHexCells = 0
+    /// YearWrapped entries for a year an earlier entry carries (older
+    /// generations): merged into one recap per year.
+    var repeatedWrappedYears = 0
+
+    var isEmpty: Bool {
+        repeatedIDs.values.allSatisfy { $0 == 0 }
+            && hexIDsSharedAcrossCells == 0 && repeatedHexCells == 0 && repeatedWrappedYears == 0
+    }
+
+    var summary: String {
+        let ids = repeatedIDs.keys.sorted().filter { repeatedIDs[$0]! > 0 }
+            .map { "\($0.rawValue) \(repeatedIDs[$0]!)" }.joined(separator: ", ")
+        return "repeated ids: [\(ids)], hex ids across cells \(hexIDsSharedAcrossCells), "
+            + "repeated hex cells \(repeatedHexCells), repeated Wrapped years \(repeatedWrappedYears)"
+    }
+}
+
+extension ImportPayload {
+    /// The file's identity collisions (`BackupIDCollisions`). Pings are read
+    /// chunk by chunk elsewhere; their repeats are passed in.
+    nonisolated func idCollisions(repeatedPingIDs: Int = 0) -> BackupIDCollisions {
+        func repeats<S: Sequence>(_ ids: S) -> Int where S.Element == UUID {
+            var seen = Set<UUID>()
+            var count = 0
+            for id in ids where !seen.insert(id).inserted { count += 1 }
+            return count
+        }
+        let allStays = trips.flatMap(\.stays) + unassignedStays + homeStays
+        var result = BackupIDCollisions()
+        result.repeatedIDs = [
+            .trip: repeats(trips.map(\.id)),
+            .stay: repeats(allStays.map(\.id)),
+            .tripTitleVariant: repeats(trips.flatMap(\.localizedTitles).map(\.id)),
+            .locationPing: repeatedPingIDs,
+            .hexVisit: repeats(hexVisits.map(\.id)),
+            .visit: repeats(visits.map(\.id)),
+            .home: repeats(homes.map(\.id)),
+            .temporaryHome: repeats((temporaryHomes + removedTemporaryHomes).map(\.id)),
+            .routinePlace: repeats(routinePlaces.map(\.id)),
+            .homeAreaOverride: repeats(homeAreaOverrides.map(\.id)),
+            .hiddenPhoto: repeats(hiddenPhotos.map(\.id)),
+            .pinnedPhoto: repeats(pinnedPhotos.map(\.id)),
+            .yearWrapped: repeats(yearWrapped.map(\.id)),
+            .plannedTrip: repeats(plannedTrips.map(\.id)),
+            .photoImportState: repeats(photoImportStates.map(\.id)),
+        ]
+        var cellsByID: [UUID: Set<String>] = [:]
+        for cell in hexVisits { cellsByID[cell.id, default: []].insert(cell.h3Index) }
+        result.hexIDsSharedAcrossCells = hexVisits.filter { (cellsByID[$0.id]?.count ?? 0) > 1 }.count
+        result.repeatedHexCells = hexVisits.count - Set(hexVisits.map(\.h3Index)).count
+        result.repeatedWrappedYears = yearWrapped.count - Set(yearWrapped.map(\.year)).count
+        return result
+    }
+}
+
+/// Ids of natural-key rows (HexVisit by cell, YearWrapped by year): a
+/// name-based UUID (RFC 9562 version 5, SHA-1) of "<entity>/<key>", so every
+/// device derives the same id for the same key. The sync layer's helper, so
+/// restore and sync can never disagree.
+nonisolated enum BackupNaturalKey {
+    static func id(entity: BackupEntity, key: String) -> UUID {
+        SyncRecordNaming.uuidV5(
+            namespace: SyncRecordNaming.naturalKeyNamespace, name: "\(entity.rawValue)/\(key)")
+    }
 }
 
 /// Value snapshot of an imported stay whose offline place layers

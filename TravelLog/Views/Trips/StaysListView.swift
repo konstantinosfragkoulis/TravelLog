@@ -7,7 +7,6 @@
 
 
 import SwiftUI
-import SwiftData
 
 /// Displays all clustered stays in reverse chronological order.
 ///

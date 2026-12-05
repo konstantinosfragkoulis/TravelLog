@@ -20,7 +20,6 @@
 //
 
 import Foundation
-import SwiftData
 import Testing
 @testable import TravelLog
 
@@ -381,35 +380,6 @@ struct TripDataTemporaryHomeTests {
         #expect(after.staying == before.staying)
     }
 
-    @Test("two rows with one id export once, as the row with the latest modifiedAt, whichever was inserted first")
-    func sameIDTwinsExportOnce() async throws {
-        for newerFirst in [true, false] {
-            let container = try TestSupport.makeInMemoryContainer()
-            let context = ModelContext(container)
-            let id = UUID()
-            let older = TemporaryHome(
-                label: "Older", latitude: Self.brussels.lat, longitude: Self.brussels.lon,
-                startedAt: Self.start)
-            older.id = id
-            older.createdAt = Self.start
-            older.modifiedAt = Self.start
-            let newerEnd = Self.start.addingTimeInterval(90 * Self.day)
-            let newer = TemporaryHome(
-                label: "Newer", latitude: Self.brussels.lat, longitude: Self.brussels.lon,
-                startedAt: Self.start, endedAt: newerEnd)
-            newer.id = id
-            newer.createdAt = Self.start
-            newer.modifiedAt = Self.start.addingTimeInterval(Self.day)
-            for row in (newerFirst ? [newer, older] : [older, newer]) { context.insert(row) }
-            try context.save()
-
-            let layer = try await ExportSnapshotter(modelContainer: container)
-                .snapshotHomeAreaLayer()
-            #expect(layer.temporaryHomes.map(\.label) == ["Newer"])
-            #expect(layer.temporaryHomes.first?.endedAt == newerEnd)
-        }
-    }
-
     @Test("an export from a store with no temporary home carries empty temporaryHomes and removedTemporaryHomes arrays")
     func exportWithoutTemporaryHomesWritesEmptyArrays() async throws {
         let container = try TestSupport.makeInMemoryContainer()
@@ -721,7 +691,7 @@ struct TripDataTemporaryHomeTests {
         #expect(provenance(transit) == nil)
     }
 
-    @Test("a removal in the file lands monotonically: an absent id becomes a removed row with the file's content, a live id has every row stamped with its content and modifiedAt kept, a removed id is left alone; the first two are admitted, counted and queued, and a second import changes nothing",
+    @Test("a removal in the file lands monotonically: an absent id becomes a removed row with the file's content, a live id is stamped with its content and modifiedAt kept, a removed id is left alone; the first two are admitted, counted and queued, and a second import changes nothing",
           arguments: ["absent", "live", "removed"])
     func aFileRemovalAppliesMonotonically(store: String) async throws {
         let (defaults, suite) = try makeDefaults()
@@ -735,15 +705,12 @@ struct TripDataTemporaryHomeTests {
         let seed = ModelContext(container)
         switch store {
         case "live":
-            // Two devices' copies of one declaration.
-            for label in ["Erasmus", "Twin"] {
-                let row = TemporaryHome(
-                    label: label, latitude: Self.brussels.lat, longitude: Self.brussels.lon,
-                    startedAt: Self.start)
-                row.id = id
-                row.modifiedAt = storedModifiedAt
-                seed.insert(row)
-            }
+            let row = TemporaryHome(
+                label: "Erasmus", latitude: Self.brussels.lat, longitude: Self.brussels.lon,
+                startedAt: Self.start)
+            row.id = id
+            row.modifiedAt = storedModifiedAt
+            seed.insert(row)
         case "removed":
             let row = TemporaryHome(
                 label: "Erasmus", latitude: Self.brussels.lat, longitude: Self.brussels.lon,
@@ -787,8 +754,8 @@ struct TripDataTemporaryHomeTests {
             #expect(row.endedAt == fileEnd)
             #expect(row.removedAt == fileRemovedAt)
         case "live":
-            #expect(rows.count == 2)
-            #expect(Set(rows.map(\.label)) == ["Erasmus", "Twin"])
+            #expect(rows.count == 1)
+            #expect(rows.map(\.label) == ["Erasmus"])
             #expect(rows.allSatisfy {
                 $0.removedAt == fileRemovedAt && $0.modifiedAt == storedModifiedAt
                     && $0.endedAt == nil
@@ -861,16 +828,14 @@ struct TripDataTemporaryHomeTests {
 
     // MARK: - Revisions and kept trips
 
-    @Test("a declaration's coverage revision and the kept trips of all its rows, a removed one's too, and a home stay's revision beside its provenance survive export and import; a stamp without a revision writes no key")
+    @Test("a declaration's coverage revision and its kept trips, a removed one's too, and a home stay's revision beside its provenance survive export and import; a stamp without a revision writes no key")
     func revisionsAndKeptTripsSurviveARoundTrip() async throws {
         let (defaults, suite) = try makeDefaults()
         defer { defaults.removePersistentDomain(forName: suite) }
         let source = try TestSupport.makeInMemoryContainer()
         let context = ModelContext(source)
         let id = UUID()
-        let keptOnWinner = UUID(), keptOnTwin = UUID(), keptOnRemoved = UUID()
-        // Two devices' copies of one declaration: the later edit wins the
-        // content, and each copy holds a keep the other lacks.
+        let keptOnWinner = UUID(), keptAlso = UUID(), keptOnRemoved = UUID()
         let winner = TemporaryHome(
             label: "Erasmus", latitude: Self.brussels.lat, longitude: Self.brussels.lon,
             startedAt: Self.start)
@@ -878,13 +843,7 @@ struct TripDataTemporaryHomeTests {
         winner.modifiedAt = Self.start.addingTimeInterval(2 * Self.day)
         winner.coverageRevision = 5
         winner.addKeptTrip(keptOnWinner)
-        let twin = TemporaryHome(
-            label: "Erasmus", latitude: Self.brussels.lat, longitude: Self.brussels.lon,
-            startedAt: Self.start)
-        twin.id = id
-        twin.modifiedAt = Self.start.addingTimeInterval(Self.day)
-        twin.coverageRevision = 4
-        twin.addKeptTrip(keptOnTwin)
+        winner.addKeptTrip(keptAlso)
         let gone = TemporaryHome(
             label: "Old flat", latitude: Self.lisbon.lat, longitude: Self.lisbon.lon,
             startedAt: Self.start.addingTimeInterval(-400 * Self.day),
@@ -892,7 +851,7 @@ struct TripDataTemporaryHomeTests {
         gone.coverageRevision = 2
         gone.addKeptTrip(keptOnRemoved)
         gone.removedAt = Self.start.addingTimeInterval(-200 * Self.day)
-        for row in [winner, twin, gone] { context.insert(row) }
+        for row in [winner, gone] { context.insert(row) }
         let h3 = try #require(H3Service.cellIndex(
             latitude: Self.brussels.lat, longitude: Self.brussels.lon))
         func homeStay(_ day: Double, revision: Int?) -> Stay {
@@ -922,9 +881,9 @@ struct TripDataTemporaryHomeTests {
         let layer = try await snapshotter.snapshotHomeAreaLayer()
         let trips = try await snapshotter.snapshotTrips()
         #expect(layer.temporaryHomes.map(\.coverageRevision) == [5])
-        // The union of both rows' keeps, in uuidString order.
+        // Its keeps, in uuidString order.
         #expect(layer.temporaryHomes.map(\.keptTripIDs)
-                == [[keptOnWinner, keptOnTwin].sorted { $0.uuidString < $1.uuidString }] as [[UUID]])
+                == [[keptOnWinner, keptAlso].sorted { $0.uuidString < $1.uuidString }] as [[UUID]])
         #expect(layer.removedTemporaryHomes.map(\.coverageRevision) == [2])
         let data = try #require(BackupFixture.buildExportData(
             snapshots: trips, homeStays: layer.homeStays,
@@ -936,7 +895,7 @@ struct TripDataTemporaryHomeTests {
         let live = try #require((root["temporaryHomes"] as? [[String: Any]])?.first)
         #expect(live["coverageRevision"] as? Int == 5)
         #expect(live["keptTripIDs"] as? [String]
-                == [keptOnWinner, keptOnTwin].map(\.uuidString).sorted())
+                == [keptOnWinner, keptAlso].map(\.uuidString).sorted())
         let removed = try #require((root["removedTemporaryHomes"] as? [[String: Any]])?.first)
         #expect(removed["coverageRevision"] as? Int == 2)
         #expect(removed["keptTripIDs"] as? [String] == [keptOnRemoved.uuidString])
@@ -957,7 +916,7 @@ struct TripDataTemporaryHomeTests {
         let rows = try verification.fetch(FetchDescriptor<TemporaryHome>())
         let restored = try #require(rows.first { $0.id == id })
         #expect(restored.coverageRevision == 5)
-        #expect(restored.keptTripIDSet == [keptOnWinner, keptOnTwin])
+        #expect(restored.keptTripIDSet == [keptOnWinner, keptAlso])
         let restoredGone = try #require(rows.first { $0.id == gone.id })
         #expect(restoredGone.coverageRevision == 2)
         #expect(restoredGone.keptTripIDSet == [keptOnRemoved])
@@ -980,17 +939,14 @@ struct TripDataTemporaryHomeTests {
         let container = try TestSupport.makeInMemoryContainer()
         let seed = ModelContext(container)
         let kept = UUID(), brought = UUID(), removed = UUID(), unknown = UUID()
-        // The store's copies of `kept`: readers resolve to the later edit, at
-        // revision 2, whatever the other copy's revision.
-        for (revision, modifiedDay) in [(2, 3.0), (6, 1.0)] {
-            let row = TemporaryHome(
-                label: "Erasmus", latitude: Self.brussels.lat, longitude: Self.brussels.lon,
-                startedAt: Self.start)
-            row.id = kept
-            row.coverageRevision = revision
-            row.modifiedAt = Self.start.addingTimeInterval(modifiedDay * Self.day)
-            seed.insert(row)
-        }
+        // The store's `kept`, at revision 2 (ids are unique: one row).
+        let keptRow = TemporaryHome(
+            label: "Erasmus", latitude: Self.brussels.lat, longitude: Self.brussels.lon,
+            startedAt: Self.start)
+        keptRow.id = kept
+        keptRow.coverageRevision = 2
+        keptRow.modifiedAt = Self.start.addingTimeInterval(3 * Self.day)
+        seed.insert(keptRow)
         let tombstone = TemporaryHome(
             label: "Old flat", latitude: Self.lisbon.lat, longitude: Self.lisbon.lon,
             startedAt: Self.start)
@@ -1035,7 +991,7 @@ struct TripDataTemporaryHomeTests {
         }
         // The store's declaration and its revisions are untouched.
         let rows = try verification.fetch(FetchDescriptor<TemporaryHome>())
-        #expect(rows.filter { $0.id == kept }.map(\.coverageRevision).sorted() == [2, 6])
+        #expect(rows.filter { $0.id == kept }.map(\.coverageRevision) == [2])
         #expect(rows.filter { $0.id == kept }.allSatisfy { $0.label == "Erasmus" })
         #expect(rows.first { $0.id == brought }?.coverageRevision == 4)
     }
@@ -1081,16 +1037,16 @@ struct TripDataTemporaryHomeTests {
         let id = UUID(), removedID = UUID()
         let onPhone = UUID(), onTablet = UUID(), inBackup = UUID(), onRemoved = UUID()
         let storedModifiedAt = Self.start.addingTimeInterval(Self.day)
-        for keptTrip in [onPhone, onTablet] {
-            let row = TemporaryHome(
-                label: "Erasmus", latitude: Self.brussels.lat, longitude: Self.brussels.lon,
-                startedAt: Self.start)
-            row.id = id
-            row.modifiedAt = storedModifiedAt
-            row.coverageRevision = 3
-            row.addKeptTrip(keptTrip)
-            seed.insert(row)
-        }
+        // Ids are unique: the store's one row holds both devices' keeps.
+        let row = TemporaryHome(
+            label: "Erasmus", latitude: Self.brussels.lat, longitude: Self.brussels.lon,
+            startedAt: Self.start)
+        row.id = id
+        row.modifiedAt = storedModifiedAt
+        row.coverageRevision = 3
+        row.addKeptTrip(onPhone)
+        row.addKeptTrip(onTablet)
+        seed.insert(row)
         let tombstone = TemporaryHome(
             label: "Old flat", latitude: Self.lisbon.lat, longitude: Self.lisbon.lon,
             startedAt: Self.start)
@@ -1120,7 +1076,7 @@ struct TripDataTemporaryHomeTests {
         let verification = ModelContext(container)
         let rows = try verification.fetch(FetchDescriptor<TemporaryHome>())
         let merged = rows.filter { $0.id == id }
-        #expect(merged.count == 2)
+        #expect(merged.count == 1)
         #expect(TemporaryHome.keptTripIDs(of: merged) == [onPhone, onTablet, inBackup])
         #expect(merged.allSatisfy { $0.keptTripIDSet.contains(inBackup) })
         #expect(merged.allSatisfy {
@@ -1386,8 +1342,6 @@ struct TripDataTemporaryHomeTests {
         defer { defaults.removePersistentDomain(forName: suite) }
         let container = try TestSupport.makeInMemoryContainer()
         let homeID = UUID()
-        // Two physical rows with one id, as two devices importing one backup leave.
-        try seedTemporaryHome(in: container, id: homeID, startedAt: Self.start)
         try seedTemporaryHome(in: container, id: homeID, startedAt: Self.start)
         let payload = try makePayload(trips: [tripJSON(0)])
         let importer = await makeImporter(container, queue: suite)

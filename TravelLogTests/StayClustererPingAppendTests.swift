@@ -8,7 +8,6 @@
 
 import Testing
 import Foundation
-import SwiftData
 @testable import TravelLog
 
 @MainActor
@@ -99,66 +98,5 @@ struct StayClustererPingAppendTests {
         #expect(reloaded.aiGeneratedTitle == "Athens")
         #expect(try fresh.fetchCount(
             FetchDescriptor<TripTitleVariant>()) == 0)
-    }
-
-    @Test("stay extension invalidates only its physical parent when trip UUIDs collide")
-    func extensionTargetsPhysicalTripTwin() async throws {
-        let container = try TestSupport.makeInMemoryContainer()
-        let context = ModelContext(container)
-        let base = Date(timeIntervalSinceReferenceDate: 797_580_800)
-        let hex = try #require(H3Service.cellIndex(
-            latitude: 37.9838,
-            longitude: 23.7275))
-        let sharedTripID = UUID()
-
-        func seedTrip(offset: TimeInterval, title: String) -> Trip {
-            let start = base.addingTimeInterval(offset)
-            let trip = Trip(startDate: start)
-            trip.id = sharedTripID
-            trip.aiGeneratedTitle = title
-            let stay = Stay(
-                startTime: start,
-                endTime: start,
-                centroidLatitude: 37.9838,
-                centroidLongitude: 23.7275,
-                h3IndexRes6: hex,
-                pingCount: 1,
-                distanceFromHomeKm: 500,
-                pingIDs: [UUID()])
-            stay.category = .destination
-            stay.locality = "Athens"
-            context.insert(trip)
-            context.insert(stay)
-            stay.trip = trip
-            context.insert(TripTitleVariant(
-                languageTag: "de",
-                title: "\(title) DE",
-                sourceTitle: title,
-                trip: trip))
-            return trip
-        }
-
-        _ = seedTrip(offset: 0, title: "Older Twin")
-        _ = seedTrip(offset: 3_600, title: "Newer Twin")
-        context.insert(LocationPing(
-            timestamp: base.addingTimeInterval(3_900),
-            latitude: 37.9838,
-            longitude: 23.7275,
-            horizontalAccuracy: 10,
-            h3IndexRes6: hex,
-            source: .liveSLC))
-        try context.save()
-
-        let clusterer = StayClusterer(modelContainer: container)
-        _ = await clusterer.clusterUnprocessedPings()
-
-        let fresh = ModelContext(container)
-        let trips = try fresh.fetch(FetchDescriptor<Trip>(
-            sortBy: [SortDescriptor(\.startDate, order: .forward)]))
-        #expect(trips.count == 2)
-        #expect(trips[0].aiGeneratedTitle == "Older Twin")
-        #expect((trips[0].localizedTitles ?? []).count == 1)
-        #expect(trips[1].aiGeneratedTitle == "Athens")
-        #expect((trips[1].localizedTitles ?? []).isEmpty)
     }
 }

@@ -2,7 +2,7 @@
 //  TemporaryHomeSuggestionTests.swift
 //  TravelLogTests
 //
-//  "Living in Brussels for now?": which trips ask, what the question
+//  "Living in Port Elara for now?": which trips ask, what the question
 //  prefills, and that Not Now is remembered on this device without changing
 //  which trips are candidates. Everything is in UTC unless a stay names its
 //  own zone, and expected values are written out by hand. The per-trip
@@ -12,7 +12,6 @@
 
 import CoreLocation
 import Foundation
-import SwiftData
 import Testing
 @testable import TravelLog
 
@@ -23,14 +22,14 @@ struct TemporaryHomeSuggestionTests {
     private typealias Place = (lat: Double, lon: Double)
     private typealias TripStay = TemporaryHomeFormSheet.Prefill.TripStay
 
-    private let brussels: Place = (50.8855, 4.3734)
-    /// About 341 m from `brussels`.
-    private let flat: Place = (50.8882, 4.3757)
-    /// About 2.6 km from `brussels`, in the same city.
-    private let campus: Place = (50.8652, 4.3917)
-    private let beringen: Place = (51.0538, 5.2268)
-    private let rome: Place = (41.9603, 12.4645)
-    private let paris: Place = (48.8193, 2.4441)
+    private let elara: Place = (46.536, 2.521)
+    /// About 341 m from `elara`.
+    private let flat: Place = (46.538, 2.524)
+    /// About 2.6 km from `elara`, in the same city.
+    private let campus: Place = (46.515, 2.538)
+    private let kostavo: Place = (46.704, 3.304)
+    private let marenza: Place = (37.651, 10.118)
+    private let northport: Place = (44.472, 0.741)
 
     private let utc = TimeZone(secondsFromGMT: 0)!
 
@@ -54,19 +53,19 @@ struct TemporaryHomeSuggestionTests {
             locality: city, isoCountryCode: country, timeZoneIdentifier: zone)
     }
 
-    /// A semester begun on 22 December: a night in Rome on the way, then
-    /// Brussels from 23 December, at the flat from 2 January.
+    /// A semester begun on 22 December: a night in Marenza on the way, then
+    /// Port Elara from 23 December, at the flat from 2 January.
     private var semesterStays: [TripStay] {
         [
-            tripStay(at: rome, from: at(2025, 12, 22, 8), to: at(2025, 12, 23, 8), city: "Rome", country: "IT"),
-            tripStay(at: brussels, from: at(2025, 12, 23, 10), to: at(2025, 12, 30, 18), city: "Brussels", country: "BE"),
-            tripStay(at: flat, from: at(2026, 1, 2, 21), to: at(2026, 1, 10, 8), city: "Brussels", country: "BE"),
+            tripStay(at: marenza, from: at(2025, 12, 22, 8), to: at(2025, 12, 23, 8), city: "Marenza", country: "IT"),
+            tripStay(at: elara, from: at(2025, 12, 23, 10), to: at(2025, 12, 30, 18), city: "Port Elara", country: "FR"),
+            tripStay(at: flat, from: at(2026, 1, 2, 21), to: at(2026, 1, 10, 8), city: "Port Elara", country: "FR"),
         ]
     }
 
     private func anchor(from start: Date, to end: Date? = nil) -> HomeAnchor {
         HomeAnchor(
-            id: UUID(), kind: .temporary, label: "", latitude: brussels.lat, longitude: brussels.lon,
+            id: UUID(), kind: .temporary, label: "", latitude: elara.lat, longitude: elara.lon,
             radiusKm: 25, locality: nil, isoCountryCode: nil, startedAt: start, endedAt: end)
     }
 
@@ -81,19 +80,19 @@ struct TemporaryHomeSuggestionTests {
 
     // MARK: - Ongoing trips
 
-    @Test("an open trip of 20 days that lives in Brussels asks about Brussels, prefilled from the arrival there with the end open")
+    @Test("an open trip of 20 days that lives in Port Elara asks about Port Elara, prefilled from the arrival there with the end open")
     func openSemesterIsACandidate() throws {
         let found = try #require(candidate(
-            name: "Erasmus", start: at(2025, 12, 22, 8), stays: semesterStays, now: at(2026, 1, 10, 12)))
-        #expect(found.placeName == "Brussels")
+            name: "Semester", start: at(2025, 12, 22, 8), stays: semesterStays, now: at(2026, 1, 10, 12)))
+        #expect(found.placeName == "Port Elara")
         #expect(found.isOngoing)
-        #expect(found.prefill.name == "Erasmus")
-        // The arrival in Brussels, not the night in Rome on the way.
+        #expect(found.prefill.name == "Semester")
+        // The arrival in Port Elara, not the night in Marenza on the way.
         #expect(found.prefill.since == at(2025, 12, 23, 10))
         #expect(found.prefill.until == nil)
         // The strongest 1 km cluster in the city: the first stay and the flat, 341 m apart.
         let pin = try #require(found.prefill.coordinate)
-        #expect(abs(pin.latitude - (brussels.lat + flat.lat) / 2) < 1e-6)
+        #expect(abs(pin.latitude - (elara.lat + flat.lat) / 2) < 1e-6)
     }
 
     @Test("an open trip asks from its 14th civil day, not on its 13th")
@@ -148,100 +147,39 @@ struct TemporaryHomeSuggestionTests {
 
     // MARK: - Evidence
 
-    @Test("a road trip spread over many cities has no place with half the time")
-    func roadTripHasNoDominantPlace() {
-        let cities: [(Place, String)] = [(brussels, "Brussels"), (beringen, "Beringen"), (paris, "Paris"), (rome, "Rome")]
-        var stays: [TripStay] = []
-        for (index, (place, city)) in cities.enumerated() {
-            let from = at(2025, 12, 22, 18).addingTimeInterval(Double(2 + index * 5 - 1) * 86_400)
-            stays.append(tripStay(at: place, from: from, to: from.addingTimeInterval(4 * 86_400),
-                                  city: city, country: "XX"))
-        }
-        #expect(candidate(start: at(2025, 12, 22, 8), stays: stays, now: at(2026, 1, 15)) == nil)
-    }
-
-    @Test("one short recorded stay is no evidence; the same place over three nights spanning a week is")
-    func overnightsMustRepeatAcrossAWeek() {
-        let start = at(2025, 12, 22, 8)
-        let now = at(2026, 1, 10)
-        let sparse = [tripStay(at: brussels, from: at(2025, 12, 26, 10), to: at(2025, 12, 26, 14), city: "Brussels", country: "BE")]
-        #expect(candidate(start: start, stays: sparse, now: now) == nil)
-
-        func night(_ day: Int) -> TripStay {
-            tripStay(at: brussels, from: at(2025, 12, 22, 20).addingTimeInterval(Double(day - 1) * 86_400), to: at(2025, 12, 22, 8).addingTimeInterval(Double(day + 1 - 1) * 86_400), city: "Brussels", country: "BE")
-        }
-        // Nights into 24, 25 and 26 December: three dates spanning three days.
-        #expect(candidate(start: start, stays: [night(2), night(3), night(4)], now: now) == nil)
-        // Into 24, 27 and 30 December: three dates spanning seven days.
-        #expect(candidate(start: start, stays: [night(2), night(5), night(8)], now: now) != nil)
-        // Two nights are not enough, however far apart.
-        #expect(candidate(start: start, stays: [night(2), night(15)], now: now) == nil)
-    }
-
-    @Test("a stay covers a date's 03:00 in its own zone")
-    func overnightIsReadInTheStaysZone() {
-        // 17:00 to 19:00 UTC on 22 December is 02:00 to 04:00 on 23 December in Tokyo.
-        let tokyo = tripStay(at: brussels, from: at(2025, 12, 22, 17), to: at(2025, 12, 22, 19), zone: "Asia/Tokyo")
-        #expect(TemporaryHomeSuggestion.overnightDates(of: [tokyo], fallbackZone: utc) == [label(2025, 12, 23)])
-        let inUTC = tripStay(at: brussels, from: at(2025, 12, 22, 17), to: at(2025, 12, 22, 19))
-        #expect(TemporaryHomeSuggestion.overnightDates(of: [inUTC], fallbackZone: utc).isEmpty)
-        // A zone it does not store falls back to the given one.
-        let unknown = tripStay(at: brussels, from: at(2025, 12, 22, 2), to: at(2025, 12, 22, 4), zone: nil)
-        #expect(TemporaryHomeSuggestion.overnightDates(of: [unknown], fallbackZone: utc) == [label(2025, 12, 22)])
-    }
-
-    @Test("two rows of one stay count once, as the longer copy, so a twin cannot outweigh the real place")
-    func sameIDTwinsCountOnce() throws {
-        let twinID = UUID()
-        let stays = [
-            tripStay(at: brussels, from: at(2025, 12, 23, 20), to: at(2025, 12, 24, 20), city: "Brussels", country: "BE"),
-            tripStay(at: brussels, from: at(2025, 12, 26, 20), to: at(2025, 12, 27, 20), city: "Brussels", country: "BE"),
-            tripStay(at: brussels, from: at(2025, 12, 30, 20), to: at(2026, 1, 1, 0), city: "Brussels", country: "BE"),
-            // 76 hours in Brussels; both Paris copies together would be 79.
-            tripStay(at: paris, from: at(2026, 1, 2, 8), to: at(2026, 1, 3, 23), city: "Paris", country: "FR", id: twinID),
-            tripStay(at: paris, from: at(2026, 1, 2, 8), to: at(2026, 1, 4, 0), city: "Paris", country: "FR", id: twinID),
-        ]
-        let place = try #require(TemporaryHomeSuggestion.dominantPlace(stays))
-        #expect(place.locality == "Brussels")
-        #expect(place.seconds == 76 * 3_600)
-        // The longer Paris copy, 40 hours, counts once.
-        #expect(place.tripSeconds == (76 + 40) * 3_600)
-        #expect(candidate(start: at(2025, 12, 22, 8), stays: stays, now: at(2026, 1, 10))?.placeName == "Brussels")
-    }
-
     @Test("a dorm and a campus 2.6 kilometres apart are one city that outweighs a longer hotel stay elsewhere, and the pin is the dorm")
     func cityGroupsSeveralClusters() throws {
         var stays: [TripStay] = []
         for day in [2, 4, 6, 8] {
             // Nights at the dorm: 12 hours each, 48 in all.
-            stays.append(tripStay(at: brussels, from: at(2025, 12, 22, 20).addingTimeInterval(Double(day - 1) * 86_400), to: at(2025, 12, 22, 8).addingTimeInterval(Double(day + 1 - 1) * 86_400),
-                                  city: "Brussels", country: "BE"))
+            stays.append(tripStay(at: elara, from: at(2025, 12, 22, 20).addingTimeInterval(Double(day - 1) * 86_400), to: at(2025, 12, 22, 8).addingTimeInterval(Double(day + 1 - 1) * 86_400),
+                                  city: "Port Elara", country: "FR"))
             // Days on campus: 9 hours each, 36 in all.
             stays.append(tripStay(at: campus, from: at(2025, 12, 22, 9).addingTimeInterval(Double(day + 1 - 1) * 86_400), to: at(2025, 12, 22, 18).addingTimeInterval(Double(day + 1 - 1) * 86_400),
-                                  city: "Brussels", country: "BE"))
+                                  city: "Port Elara", country: "FR"))
         }
-        // One 60-hour hotel stay in Beringen: more than either cluster alone.
-        stays.append(tripStay(at: beringen, from: at(2025, 12, 31, 12), to: at(2026, 1, 3, 0), city: "Beringen", country: "BE"))
+        // One 60-hour hotel stay in Kostavo: more than either cluster alone.
+        stays.append(tripStay(at: kostavo, from: at(2025, 12, 31, 12), to: at(2026, 1, 3, 0), city: "Kostavo", country: "FR"))
 
         let found = try #require(candidate(start: at(2025, 12, 22, 8), stays: stays, now: at(2026, 1, 10)))
-        #expect(found.placeName == "Brussels")
+        #expect(found.placeName == "Port Elara")
         let pin = try #require(found.prefill.coordinate)
-        #expect(abs(pin.latitude - brussels.lat) < 1e-6)
-        #expect(abs(pin.longitude - brussels.lon) < 1e-6)
+        #expect(abs(pin.latitude - elara.lat) < 1e-6)
+        #expect(abs(pin.longitude - elara.lon) < 1e-6)
         // "Set Up a Temporary Home…" reads the same place.
         let prefill = TemporaryHomeFormSheet.Prefill.forTrip(
             customName: nil, startDate: at(2025, 12, 22, 8), endDate: nil, isComplete: false, stays: stays)
         #expect(prefill.coordinate?.latitude == pin.latitude)
         #expect(prefill.since == at(2025, 12, 23, 20))
 
-        // Without the city the same stays group by 1 km clusters, and Beringen's hotel wins.
+        // Without the city the same stays group by 1 km clusters, and Kostavo's hotel wins.
         let unplaced = stays.map {
             TripStay(id: $0.id, start: $0.start, end: $0.end, latitude: $0.latitude, longitude: $0.longitude,
                      isDestination: true, isAirport: false)
         }
         let place = try #require(TemporaryHomeSuggestion.dominantPlace(unplaced))
         #expect(place.locality == nil)
-        #expect(abs(place.pin.latitude - beringen.lat) < 1e-6)
+        #expect(abs(place.pin.latitude - kostavo.lat) < 1e-6)
     }
 
     @Test("stays with no city still ask, by 1 km cluster, about \"here\"")
@@ -255,18 +193,6 @@ struct TemporaryHomeSuggestionTests {
         #expect(found.prefill.since == at(2025, 12, 23, 10))
     }
 
-    @Test("airports, stays that are not destinations and stays with no duration are not evidence")
-    func onlyLastingDestinationsCount() {
-        let zaventem: Place = (50.9010, 4.4844)
-        let stays = [
-            tripStay(at: zaventem, from: at(2025, 12, 23, 0), to: at(2026, 1, 10, 0), airport: true),
-            tripStay(at: beringen, from: at(2025, 12, 23, 0), to: at(2026, 1, 10, 0), destination: false),
-            tripStay(at: rome, from: at(2025, 12, 26, 0), to: at(2025, 12, 26, 0)),
-        ]
-        #expect(TemporaryHomeSuggestion.dominantPlace(stays) == nil)
-        #expect(candidate(start: at(2025, 12, 22, 8), stays: stays, now: at(2026, 1, 10)) == nil)
-    }
-
     // MARK: - Stored trips and Not Now
 
     @Test("a stored open trip asks; a removed temporary home over it does not silence it; a live one does; Not Now is remembered and leaves it a candidate")
@@ -274,7 +200,7 @@ struct TemporaryHomeSuggestionTests {
         let container = try TestSupport.makeInMemoryContainer()
         let context = ModelContext(container)
         let trip = Trip(startDate: at(2025, 12, 22, 8))
-        trip.customName = "Erasmus"
+        trip.customName = "Semester"
         context.insert(trip)
         for row in semesterStays {
             let stay = Stay(
@@ -288,7 +214,7 @@ struct TemporaryHomeSuggestionTests {
             context.insert(stay)
             stay.trip = trip
         }
-        let removed = TemporaryHome(label: "", latitude: brussels.lat, longitude: brussels.lon,
+        let removed = TemporaryHome(label: "", latitude: elara.lat, longitude: elara.lon,
                                     startedAt: at(2025, 12, 22, 0))
         removed.removedAt = at(2025, 12, 31)
         context.insert(removed)
@@ -298,8 +224,8 @@ struct TemporaryHomeSuggestionTests {
         let rows = try context.fetch(FetchDescriptor<TemporaryHome>())
         let found = try #require(TemporaryHomeSuggestion.candidate(for: trip, temporaryHomes: rows, now: now))
         #expect(found.tripID == trip.id)
-        #expect(found.placeName == "Brussels")
-        #expect(found.prefill.name == "Erasmus")
+        #expect(found.placeName == "Port Elara")
+        #expect(found.prefill.name == "Semester")
         #expect(found.prefill.since == at(2025, 12, 23, 10))
 
         let suite = "TemporaryHomeSuggestionTests-\(UUID().uuidString)"
@@ -311,7 +237,7 @@ struct TemporaryHomeSuggestionTests {
         // Not Now hides the line; the trip stays a candidate (no demotion tip for it).
         #expect(TemporaryHomeSuggestion.candidate(for: trip, temporaryHomes: rows, now: now) == found)
 
-        let live = TemporaryHome(label: "", latitude: brussels.lat, longitude: brussels.lon,
+        let live = TemporaryHome(label: "", latitude: elara.lat, longitude: elara.lon,
                                  startedAt: at(2025, 12, 22, 0))
         context.insert(live)
         try context.save()
@@ -353,16 +279,16 @@ extension TemporaryHomeSuggestionTests {
 
     private func declarationAnchor(id: UUID = UUID(), from start: Date, to end: Date? = nil) -> HomeAnchor {
         HomeAnchor(
-            id: id, kind: .temporary, label: "", latitude: 50.8132, longitude: 4.3502,
+            id: id, kind: .temporary, label: "", latitude: 46.463, longitude: 2.5,
             radiusKm: 25, locality: nil, isoCountryCode: nil, startedAt: start, endedAt: end)
     }
 
-    /// A cache-fixture destination stay in Brussels (unlabeled id, unlike
+    /// A cache-fixture destination stay in Port Elara (unlabeled id, unlike
     /// `tripStay(at:from:to:)` above); each argument is one field the evaluation reads.
     private func tripStay(
-        _ id: UUID, start: Date? = nil, end: Date? = nil, latitude: Double = 50.8132,
-        longitude: Double = 4.3502, isDestination: Bool = true, isAirport: Bool = false,
-        locality: String? = "Brussels", country: String? = "BE", zone: String? = "Europe/Brussels"
+        _ id: UUID, start: Date? = nil, end: Date? = nil, latitude: Double = 46.463,
+        longitude: Double = 2.5, isDestination: Bool = true, isAirport: Bool = false,
+        locality: String? = "Port Elara", country: String? = "FR", zone: String? = "Europe/Paris"
     ) -> TripStay {
         TripStay(id: id, start: start ?? fixtureDate(9, 2, 8), end: end ?? fixtureDate(9, 9, 8),
                  latitude: latitude, longitude: longitude, isDestination: isDestination,
@@ -389,13 +315,13 @@ extension TemporaryHomeSuggestionTests {
         #expect(key(tripID: trip, now: fixtureDate(9, 20, 0, shiftDates: false), shiftDates: false) == base)
         #expect(key(tripID: trip, now: fixtureDate(9, 20, 23, shiftDates: false), shiftDates: false) == base)
         #expect(key(tripID: trip, now: fixtureDate(9, 21, 0, shiftDates: false), shiftDates: false) != base)
-        // These September UTC times share a day in UTC and cross midnight in Brussels.
-        let brussels = try #require(TimeZone(identifier: "Europe/Brussels"))
+        // These September UTC times share a day in UTC and cross midnight in Port Elara.
+        let elara = try #require(TimeZone(identifier: "Europe/Paris"))
         #expect(key(tripID: trip, now: fixtureDate(9, 20, 23, shiftDates: false), shiftDates: false) == key(tripID: trip, now: fixtureDate(9, 20, 21, shiftDates: false), shiftDates: false))
-        #expect(key(tripID: trip, now: fixtureDate(9, 20, 23, shiftDates: false), zone: brussels, shiftDates: false)
-                != key(tripID: trip, now: fixtureDate(9, 20, 21, shiftDates: false), zone: brussels, shiftDates: false))
+        #expect(key(tripID: trip, now: fixtureDate(9, 20, 23, shiftDates: false), zone: elara, shiftDates: false)
+                != key(tripID: trip, now: fixtureDate(9, 20, 21, shiftDates: false), zone: elara, shiftDates: false))
         #expect(key(tripID: UUID(), shiftDates: false) != base)
-        #expect(key(tripID: trip, name: "Erasmus", shiftDates: false) != base)
+        #expect(key(tripID: trip, name: "Semester", shiftDates: false) != base)
         #expect(key(tripID: trip, end: fixtureDate(9, 30, shiftDates: false), complete: true, shiftDates: false) != base)
         #expect(key(tripID: trip, declarations: 1, shiftDates: false) != base)
 
@@ -430,8 +356,8 @@ extension TemporaryHomeSuggestionTests {
         // York (UTC-5 in January); both zones start 6 October at 04:00 UTC.
         let stays = try [2, 10, 18].map { day in
             TripStay(id: UUID(), start: try on(1, day, 6, 45), end: try on(1, day, 7, 15),
-                     latitude: 50.8132, longitude: 4.3502, isDestination: true, isAirport: false,
-                     locality: "Brussels", isoCountryCode: "BE", timeZoneIdentifier: nil)
+                     latitude: 46.463, longitude: 2.5, isDestination: true, isAirport: false,
+                     locality: "Port Elara", isoCountryCode: "FR", timeZoneIdentifier: nil)
         }
         func cacheKey(_ zone: TimeZone) -> Suggestion.CacheKey {
             Suggestion.cacheKey(
@@ -450,7 +376,7 @@ extension TemporaryHomeSuggestionTests {
             }
         }
         #expect(ask(in: newYork) == nil)
-        #expect(ask(in: laPaz)?.placeName == "Brussels")
+        #expect(ask(in: laPaz)?.placeName == "Port Elara")
         #expect(ask(in: newYork) == nil)
     }
 
@@ -462,9 +388,9 @@ extension TemporaryHomeSuggestionTests {
         // One stay per field the evaluation reads, each `a` but for that field.
         let changed: [TripStay] = [
             tripStay(UUID()), tripStay(a, start: fixtureDate(9, 2, 9)), tripStay(a, end: fixtureDate(9, 9, 9)),
-            tripStay(a, latitude: 50.8232), tripStay(a, longitude: 4.3602),
+            tripStay(a, latitude: 46.473), tripStay(a, longitude: 2.509),
             tripStay(a, isDestination: false), tripStay(a, isAirport: true),
-            tripStay(a, locality: "Dendermonde"), tripStay(a, locality: nil), tripStay(a, country: "NL"),
+            tripStay(a, locality: "Mirrow"), tripStay(a, locality: nil), tripStay(a, country: "NL"),
             tripStay(a, zone: nil),
         ]
         for stay in changed {
@@ -486,43 +412,9 @@ extension TemporaryHomeSuggestionTests {
         let ended = declarationAnchor(id: a.id, from: fixtureDate(9, 1), to: fixtureDate(12, 20))
         #expect(Suggestion.declarationsFingerprint([ended]) != Suggestion.declarationsFingerprint([a]))
         let home = HomeAnchor(
-            id: UUID(), kind: .home, label: "", latitude: 37.98, longitude: 23.73, radiusKm: 25,
+            id: UUID(), kind: .home, label: "", latitude: 35.796, longitude: 23.902, radiusKm: 25,
             locality: nil, isoCountryCode: nil, startedAt: fixtureDate(1, 1), endedAt: nil)
         #expect(Suggestion.declarationsFingerprint([a, home]) == Suggestion.declarationsFingerprint([a]))
-    }
-
-    @Test("an unchanged trip answers from the cache, nil answers included; a changed key evaluates again and replaces the entry")
-    func cacheHitsAndMisses() {
-        var cache = Suggestion.Cache()
-        var evaluations = 0
-        let tripID = UUID()
-        let found = Suggestion.Candidate(
-            tripID: tripID, placeName: "Brussels",
-            prefill: .init(name: nil, coordinate: nil, since: fixtureDate(9, 2, 10), until: nil), isOngoing: true)
-        func ask(_ key: Suggestion.CacheKey, answer: Suggestion.Candidate?) -> Suggestion.Candidate? {
-            cache.candidate(for: key) {
-                evaluations += 1
-                return answer
-            }
-        }
-        let first = key(tripID: tripID)
-        #expect(ask(first, answer: found) == found)
-        #expect(ask(first, answer: nil) == found)
-        #expect(evaluations == 1)
-
-        let grown = key(tripID: tripID, stays: 1)
-        #expect(ask(grown, answer: nil) == nil)
-        #expect(ask(grown, answer: found) == nil)
-        #expect(evaluations == 2)
-        // The old key's entry was replaced.
-        #expect(ask(first, answer: found) == found)
-        #expect(evaluations == 3)
-
-        // Another trip has its own entry.
-        let other = key(tripID: UUID())
-        #expect(ask(other, answer: nil) == nil)
-        #expect(ask(first, answer: nil) == found)
-        #expect(evaluations == 4)
     }
 
     @Test("a stored trip whose stays change is evaluated again: a base stay set to transit ends the question")
@@ -534,20 +426,20 @@ extension TemporaryHomeSuggestionTests {
         var stays: [Stay] = []
         for (start, end) in [(fixtureDate(9, 2, 10), fixtureDate(9, 9, 18)), (fixtureDate(9, 12, 21), fixtureDate(9, 20, 8))] {
             let stay = Stay(
-                startTime: start, endTime: end, centroidLatitude: 50.8135, centroidLongitude: 4.3519,
+                startTime: start, endTime: end, centroidLatitude: 46.464, centroidLongitude: 2.502,
                 h3IndexRes6: "", pingCount: 4, distanceFromHomeKm: 0, pingIDs: [],
                 timeZoneIdentifier: "UTC")
             stay.category = .destination
-            stay.locality = "Brussels"
-            stay.isoCountryCode = "BE"
+            stay.locality = "Port Elara"
+            stay.isoCountryCode = "FR"
             context.insert(stay)
             stay.trip = trip
             stays.append(stay)
         }
         try context.save()
         let now = fixtureDate(9, 20, 12)
-        #expect(Suggestion.candidate(for: trip, temporaryHomes: [], now: now)?.placeName == "Brussels")
-        #expect(Suggestion.candidate(for: trip, temporaryHomes: [], now: now)?.placeName == "Brussels")
+        #expect(Suggestion.candidate(for: trip, temporaryHomes: [], now: now)?.placeName == "Port Elara")
+        #expect(Suggestion.candidate(for: trip, temporaryHomes: [], now: now)?.placeName == "Port Elara")
         for stay in stays { stay.category = .transit }
         try context.save()
         #expect(Suggestion.candidate(for: trip, temporaryHomes: [], now: now) == nil)

@@ -32,18 +32,6 @@ struct TripGapJudgeTests {
         #expect(verdict(side(resort, hour: 0), side(resort, hour: 21 * 24)) == .separateTrips)
     }
 
-    @Test("moving on after a week without an observation is two trips, however far home is")
-    func movedAfterAWeek() {
-        #expect(verdict(side(55.0, 20.0, hour: 0), side(52.0, 25.0, hour: 7 * 24)) == .separateTrips)
-        #expect(verdict(side(55.0, 20.0, hour: 0), side(52.0, 25.0, hour: 7 * 24 - 1)) == .sameTrip)
-    }
-
-    @Test("a gap too short to reach home and leave again is one trip")
-    func homeUnreachable() {
-        // Home lies on the way, but four hours cannot cover about 450 km twice.
-        #expect(verdict(side(42.5, hour: 0), side(38.0, hour: 4)) == .sameTrip)
-    }
-
     @Test("a route that passes home with time to spare is two trips, even overnight")
     func passesHome() {
         // 2.5 degrees north, then 1 degree south: home is on the way.

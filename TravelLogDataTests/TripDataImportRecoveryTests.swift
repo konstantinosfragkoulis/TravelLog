@@ -14,7 +14,6 @@
 
 import CoreLocation
 import Foundation
-import SwiftData
 import Testing
 @testable import TravelLog
 
@@ -194,6 +193,11 @@ struct TripDataImportRecoveryTests {
         #expect(outcome.insertedTrips == preview.newTrips)
         #expect(outcome.insertedStays == preview.newStays)
         #expect(outcome.skippedExistingTrips == preview.existingTrips)
+        // Every repeated id in the file is accounted for, never written twice.
+        #expect(outcome.ledger.unexplained == 0)
+        if collision == .tripTwins {
+            #expect(outcome.ledger[.trip].skipped[.duplicateInFile] == 1)
+        }
         let verification = ModelContext(container)
         let trips = try verification.fetch(FetchDescriptor<Trip>())
         let stays = try verification.fetch(FetchDescriptor<Stay>())
@@ -406,52 +410,6 @@ struct TripDataImportRecoveryTests {
         #expect(homes.first?.locality == "London")
         #expect(try verification.fetch(FetchDescriptor<Trip>()).first?
             .aiGeneratedTitle == "Athens")
-    }
-
-    @Test("physical Trip twins complete only the single row holding the file's stays")
-    func titleCompletionTargetsTheOneExactHolder() async throws {
-        let container = try TestSupport.makeInMemoryContainer()
-        let context = ModelContext(container)
-        let tripID = UUID(), stayID = UUID()
-        let holder = seedTrip(in: context, id: tripID, stayID: stayID)
-        let ghost = Trip(startDate: Self.start)
-        ghost.id = tripID
-        context.insert(ghost)
-        try context.save()
-        let holderIdentifier = holder.persistentModelID
-        let importer = TripDataImporter(modelContainer: container)
-        let payload = try makePayload(trips: [tripJSON(
-            id: tripID, stayIDs: [stayID], at: Self.start,
-            title: "Athens", revision: UUID())])
-
-        #expect(try await importer.preview(of: payload).restorableTitles == 1)
-        #expect(await importer.importTrips(from: payload).restoredTitles == 1)
-        let rows = try ModelContext(container).fetch(FetchDescriptor<Trip>())
-        #expect(rows.count == 2)
-        #expect(rows.first { $0.persistentModelID == holderIdentifier }?
-            .aiGeneratedTitle == "Athens")
-        #expect(rows.first { $0.persistentModelID != holderIdentifier }?
-            .aiGeneratedTitle == nil)
-    }
-
-    @Test("ambiguous twins that both hold the file's stays receive nothing")
-    func ambiguousTwinsReceiveNoTitle() async throws {
-        let container = try TestSupport.makeInMemoryContainer()
-        let context = ModelContext(container)
-        let tripID = UUID(), stayID = UUID()
-        // A Stay UUID twin lets both Trip UUID twins match exactly.
-        seedTrip(in: context, id: tripID, stayID: stayID)
-        seedTrip(in: context, id: tripID, stayID: stayID)
-        try context.save()
-        let importer = TripDataImporter(modelContainer: container)
-        let payload = try makePayload(trips: [tripJSON(
-            id: tripID, stayIDs: [stayID], at: Self.start,
-            title: "Ambiguous title", revision: UUID())])
-
-        #expect(try await importer.preview(of: payload).restorableTitles == 0)
-        #expect(await importer.importTrips(from: payload).restoredTitles == 0)
-        #expect(try ModelContext(container).fetch(FetchDescriptor<Trip>())
-            .allSatisfy { $0.aiGeneratedTitle == nil })
     }
 
     @Test("a custom name added between preview and commit wins over the promised title")

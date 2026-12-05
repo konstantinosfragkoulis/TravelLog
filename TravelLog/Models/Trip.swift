@@ -7,59 +7,57 @@
 
 
 import Foundation
-import SwiftData
 
 /// A trip is a sequence of non-home, non-routine stays between leaving home and returning home.
 ///
 /// Trips are assembled from classified stays by the trip classification pipeline.
 /// A trip like Athens → London → Oxford → London → Athens would contain three
 /// destination stays (London, Oxford, London) under a single Trip.
-@Model
-final class Trip {
+final class Trip: PersistentModel {
 
     /// Persisted fallback used when a destination stay has no resolved name.
     /// This byte is a storage contract; display code checks it structurally.
     nonisolated static let unknownDestinationSentinel = "Unknown"
 
-    var id: UUID = UUID()
+    @Field var id: UUID = UUID()
 
-    var startDate: Date = Date.now
+    @Field var startDate: Date = Date.now
 
     /// Nil if the trip is still ongoing (user hasn't returned home yet).
-    var endDate: Date?
+    @Field var endDate: Date? = nil
 
     /// Whether the user has returned home, closing this trip.
-    var isComplete: Bool = false
+    @Field var isComplete: Bool = false
 
     /// User-provided custom name for this trip. When set, takes precedence
     /// over the auto-generated `destinationSummary` for display purposes.
-    var customName: String?
+    @Field var customName: String? = nil
 
     // MARK: - Derived Summary
 
     /// Human-readable destination summary, e.g. "London, Oxford" or "Dubai".
     /// Recomputed whenever stays change.
-    var destinationSummary: String = ""
+    @Field var destinationSummary: String = ""
 
     /// Comma-separated ISO country codes of this trip's **destination** stays
     /// only (not transit). Drives `countryFlags` on the trip card and the
     /// per-country breakdown in `StatsView`. Transit countries are excluded:
     /// flying through a country does not count as visiting it.
-    var countryCodes: String = ""
+    @Field var countryCodes: String = ""
 
     /// The canonical English title (e.g. "White Plains & New York"), derived
     /// from the trip's places by `TripTitlePolicy` on every device; the name
     /// is historical (builds before deterministic titles asked a model).
     /// Preferred over `destinationSummary` in `displayName` when set. Nil
     /// when the trip has no destination place to name. Added in V9.
-    var aiGeneratedTitle: String?
+    @Field var aiGeneratedTitle: String? = nil
 
     /// Identifies the current semantic incarnation of `aiGeneratedTitle`.
     /// Localized variants must carry the same revision as well as the same
     /// source text. This prevents an out-of-order CloudKit row from becoming
     /// current again when a later title happens to reuse identical English
     /// words. Nil is the pre-V16/never-localized compatibility state. Added V16.
-    var titleSourceRevision: UUID?
+    @Field var titleSourceRevision: UUID? = nil
 
     // MARK: - V11 FM Summary
 
@@ -67,30 +65,30 @@ final class Trip {
     /// builds; nothing generates, shows or clears one now. Kept so existing
     /// text survives sync, backup, restore and the removed-trip archive.
     /// Added in V11.
-    var aiGeneratedSummary: String?
+    @Field var aiGeneratedSummary: String? = nil
 
     /// When the summary was generated. Used for debugging and potential
     /// future invalidation rules. Added in V11.
-    var summaryGeneratedAt: Date?
+    @Field var summaryGeneratedAt: Date? = nil
 
     /// Prompt version that produced this summary. Application treats nil
     /// as version 1. Optional (not defaulted Int) per Apple's official
     /// guidance for lightweight CloudKit migrations. Added in V11.
-    var summaryGenerationVersion: Int?
+    @Field var summaryGenerationVersion: Int? = nil
 
     /// How the summary was produced: "foundationModels" or "deterministic".
     /// Backs `SummarySource` enum. Added in V11.
-    var summarySourceRaw: String?
+    @Field var summarySourceRaw: String? = nil
 
     // MARK: - Classification Metadata
 
     /// Whether the trip was assembled with Apple Intelligence classification.
     /// Classification no longer uses a model and nothing writes or reads it;
     /// kept in the schema and carried by backups so stored history round-trips.
-    var classifiedByAI: Bool = false
+    @Field var classifiedByAI: Bool = false
 
     /// Whether the user has manually edited any aspect of this trip.
-    var userEdited: Bool = false
+    @Field var userEdited: Bool = false
 
     /// True when `userEdited` was set by a temporary-home change to keep a trip
     /// the user favorited or annotated whole, not by an edit of the user's.
@@ -98,7 +96,7 @@ final class Trip {
     /// favorite or photo choice that is gone is not the user's consent. The
     /// flag says which marks are this feature's, so that a release the user
     /// asks for can be built on it. Added in V20.
-    var keptByTemporaryHome: Bool = false
+    @Field var keptByTemporaryHome: Bool = false
 
     // MARK: - Provenance
 
@@ -107,20 +105,40 @@ final class Trip {
     /// `"photoImport"` when all constituent stays are imported, or `"merged"`
     /// when stays span both sources. Use the `source` computed property for
     /// type-safe access. Added in V8.
-    var sourceRaw: String = DataSource.liveSLC.rawValue
+    @Field var sourceRaw: String = DataSource.liveSLC.rawValue
 
     // MARK: - Relationships
 
-    @Relationship(deleteRule: .nullify, inverse: \Stay.trip)
-    var stays: [Stay]?
+    var stays: [Stay]? {
+        get {
+            persistentBackingData.registrar.access(self, keyPath: \Trip.stays)
+            return StoreRelations.children(
+                of: self, as: Stay.self, column: "trip_id", reference: \Stay._tripRef, relationName: "Trip.stays")
+        }
+        set {
+            StoreRelations.setChildren(
+                of: self, to: newValue ?? [], current: stays ?? [], reference: \Stay._tripRef,
+                link: { child, parent in child.trip = parent })
+        }
+    }
 
     /// Per-language renderings of `aiGeneratedTitle`. The canonical title
     /// remains on `aiGeneratedTitle`; variants are invalidated/rebuilt by
     /// higher-level title services when that source changes. Optional on both
     /// sides for CloudKit compatibility. Deleting a Trip deletes its derived
     /// variants, while deleting one variant never affects the Trip. Added V16.
-    @Relationship(deleteRule: .cascade, inverse: \TripTitleVariant.trip)
-    var localizedTitles: [TripTitleVariant]?
+    var localizedTitles: [TripTitleVariant]? {
+        get {
+            persistentBackingData.registrar.access(self, keyPath: \Trip.localizedTitles)
+            return StoreRelations.children(
+                of: self, as: TripTitleVariant.self, column: "trip_id", reference: \TripTitleVariant._tripRef, relationName: "Trip.localizedTitles")
+        }
+        set {
+            StoreRelations.setChildren(
+                of: self, to: newValue ?? [], current: localizedTitles ?? [], reference: \TripTitleVariant._tripRef,
+                link: { child, parent in child.trip = parent })
+        }
+    }
 
     /// The ordered destination stays (convenience - filters out transit).
     var destinations: [Stay] {
@@ -200,7 +218,7 @@ final class Trip {
     ) -> Int {
         let first = TravelDays.label(for: start, zone: startZone) ?? start
         let last = TravelDays.label(for: end, zone: endZone) ?? end
-        let days = TravelDays.labelCalendar.dateComponents([.day], from: first, to: last).day ?? 0
+        let days = TravelDays.days(from: first, to: last) ?? 0
         return max(1, days + 1)
     }
 
@@ -620,6 +638,34 @@ final class Trip {
                     orderedDestinations, minutes: minutesByName, stayCounts: staysByName),
                 homePlacesRead)
     }
+
+    // MARK: - Store
+
+    private(set) var persistentBackingData = ModelBacking()
+
+    init(backing: ModelBacking) { persistentBackingData = backing }
+
+    static let table = ModelTable<Trip>(
+        entity: "Trip", table: "trip",
+        columns: [
+            .field("id", \.id, get: { $0._id.stored }, set: { $0._id.stored = $1 }),
+            .field("start_date", \.startDate, get: { $0._startDate.stored }, set: { $0._startDate.stored = $1 }),
+            .field("end_date", \.endDate, get: { $0._endDate.stored }, set: { $0._endDate.stored = $1 }),
+            .field("is_complete", \.isComplete, get: { $0._isComplete.stored }, set: { $0._isComplete.stored = $1 }),
+            .field("custom_name", \.customName, get: { $0._customName.stored }, set: { $0._customName.stored = $1 }),
+            .field("destination_summary", \.destinationSummary, get: { $0._destinationSummary.stored }, set: { $0._destinationSummary.stored = $1 }),
+            .field("country_codes", \.countryCodes, get: { $0._countryCodes.stored }, set: { $0._countryCodes.stored = $1 }),
+            .field("ai_generated_title", \.aiGeneratedTitle, get: { $0._aiGeneratedTitle.stored }, set: { $0._aiGeneratedTitle.stored = $1 }),
+            .field("title_source_revision", \.titleSourceRevision, get: { $0._titleSourceRevision.stored }, set: { $0._titleSourceRevision.stored = $1 }),
+            .field("ai_generated_summary", \.aiGeneratedSummary, get: { $0._aiGeneratedSummary.stored }, set: { $0._aiGeneratedSummary.stored = $1 }),
+            .field("summary_generated_at", \.summaryGeneratedAt, get: { $0._summaryGeneratedAt.stored }, set: { $0._summaryGeneratedAt.stored = $1 }),
+            .field("summary_generation_version", \.summaryGenerationVersion, get: { $0._summaryGenerationVersion.stored }, set: { $0._summaryGenerationVersion.stored = $1 }),
+            .field("summary_source_raw", \.summarySourceRaw, get: { $0._summarySourceRaw.stored }, set: { $0._summarySourceRaw.stored = $1 }),
+            .field("classified_by_ai", \.classifiedByAI, get: { $0._classifiedByAI.stored }, set: { $0._classifiedByAI.stored = $1 }),
+            .field("user_edited", \.userEdited, get: { $0._userEdited.stored }, set: { $0._userEdited.stored = $1 }),
+            .field("kept_by_temporary_home", \.keptByTemporaryHome, get: { $0._keptByTemporaryHome.stored }, set: { $0._keptByTemporaryHome.stored = $1 }),
+            .field("source_raw", \.sourceRaw, get: { $0._sourceRaw.stored }, set: { $0._sourceRaw.stored = $1 }),
+        ])
 }
 
 // MARK: - Flag Emoji Helper
@@ -658,176 +704,5 @@ extension Trip {
     /// drift.
     nonisolated static func completedPredicate() -> Predicate<Trip> {
         #Predicate<Trip> { $0.isComplete == true }
-    }
-}
-
-// MARK: - Current Trip widget read (app + widget)
-
-extension Trip {
-
-    /// Value snapshot of the trip the Current Trip widget shows. The title
-    /// is resolved while the model is still in its context; the provider only
-    /// formats dates and the fallback copy.
-    nonisolated struct WidgetSnapshot: Sendable, Equatable {
-        /// nil for an ongoing trip with no usable name yet; the widget then
-        /// shows its own "Traveling" fallback.
-        let title: String?
-        let countryFlags: String
-        let startDate: Date
-        let endDate: Date?
-        let dayCount: Int
-        let isOngoing: Bool
-        /// An active temporary home the user is at, not a trip: `startDate`
-        /// is its start and `dayCount` the day of the stay.
-        var isTemporaryHome = false
-        /// A temporary home's stored zone, the one its days are read in.
-        /// nil for a trip.
-        var timeZoneIdentifier: String? = nil
-        /// An ongoing trip's last stay's zone, where its day count changes.
-        /// Scheduling only: its dates read in the zones below.
-        var dayCountTimeZoneIdentifier: String? = nil
-        /// A trip's earliest and latest-ending stays' zones, where its first
-        /// and last days are read, as `dayCount` reads them. nil for a
-        /// temporary home, or a stay with no zone: the device's then.
-        var startDayTimeZoneIdentifier: String? = nil
-        var endDayTimeZoneIdentifier: String? = nil
-
-        /// The start day as the widget prints it ("Sep 13"): a temporary
-        /// home's in its stored zone, a trip's in its first stay's, else in
-        /// the device's.
-        func startDayText(locale: Locale) -> String {
-            var style = Date.FormatStyle(locale: locale).month().day()
-            if let zone = timeZoneIdentifier ?? startDayTimeZoneIdentifier {
-                style.timeZone = StayTimeZone.resolve(zone)
-            }
-            return startDate.formatted(style)
-        }
-
-        /// A finished trip's dates as the widget prints them ("Sep 13 to 18"):
-        /// each end's civil day in its stay's zone, so they agree with
-        /// `dayCount` wherever the device is. nil for an ongoing one.
-        func dateRangeText(locale: Locale) -> String? {
-            guard let endDate else { return nil }
-            let first = TravelDays.label(for: startDate, zone: StayTimeZone.resolve(startDayTimeZoneIdentifier)) ?? startDate
-            let last = TravelDays.label(for: endDate, zone: StayTimeZone.resolve(endDayTimeZoneIdentifier)) ?? endDate
-            var style = Date.IntervalFormatStyle(locale: locale).month().day()
-            style.timeZone = TravelDays.labelCalendar.timeZone
-            return DateRangeText.format(first..<max(first, last), style)
-        }
-
-        /// When the day count next changes: a minute past the next midnight
-        /// of the device's calendar, or of the zone the count is read in
-        /// (a temporary home's stored zone, an ongoing trip's last stay's)
-        /// when its midnight comes first. A temporary home's end is the last
-        /// second of a day in that zone, so this catches it too.
-        func nextDayBoundary(after date: Date, deviceCalendar: Calendar = .current) -> Date {
-            var calendars = [deviceCalendar]
-            if let countingZone = dayCountTimeZoneIdentifier ?? timeZoneIdentifier {
-                var stored = Calendar(identifier: .gregorian)
-                stored.timeZone = StayTimeZone.resolve(countingZone, fallback: deviceCalendar.timeZone)
-                calendars.append(stored)
-            }
-            let midnights = calendars.compactMap {
-                $0.nextDate(after: date, matching: DateComponents(hour: 0, minute: 0, second: 0),
-                            matchingPolicy: .nextTime)
-            }
-            return (midnights.min() ?? date.addingTimeInterval(12 * 3600 - 60)).addingTimeInterval(60)
-        }
-    }
-
-    /// The newest ongoing trip, else an active temporary home the user is
-    /// at, else the newest completed trip, else nil. nil means every read
-    /// succeeded and found nothing. Throws when a read fails, and never
-    /// reaches the completed trip after a failed earlier read: that would
-    /// show a finished trip while the user is traveling or at the temporary
-    /// home.
-    @MainActor
-    static func widgetSnapshot(
-        in context: ModelContext, now: Date, languageTag: String
-    ) throws -> WidgetSnapshot? {
-        var ongoingDescriptor = FetchDescriptor<Trip>(
-            predicate: #Predicate<Trip> { $0.isComplete == false },
-            sortBy: [SortDescriptor(\.startDate, order: .reverse)]
-        )
-        ongoingDescriptor.fetchLimit = 1
-        try WidgetStoreRead.check(.ongoingTrip)
-        if let trip = try context.fetch(ongoingDescriptor).first {
-            let first = (trip.stays ?? []).min {
-                $0.startTime == $1.startTime ? $0.id.uuidString < $1.id.uuidString : $0.startTime < $1.startTime
-            }
-            let last = (trip.stays ?? []).max {
-                $0.endTime == $1.endTime ? $0.id.uuidString > $1.id.uuidString : $0.endTime < $1.endTime
-            }
-            let dayCount = min(3_651, inclusiveDays(
-                from: trip.startDate, in: StayTimeZone.resolve(first?.timeZoneIdentifier),
-                to: now, in: StayTimeZone.resolve(last?.timeZoneIdentifier)))
-            return WidgetSnapshot(
-                title: trip.hasUsableDisplayName ? trip.displayName(languageTag: languageTag) : nil,
-                countryFlags: trip.countryFlags,
-                startDate: trip.startDate,
-                endDate: nil,
-                dayCount: dayCount,
-                isOngoing: true,
-                dayCountTimeZoneIdentifier: last?.timeZoneIdentifier,
-                startDayTimeZoneIdentifier: first?.timeZoneIdentifier
-            )
-        }
-
-        // A temporary home the user is at outranks the last finished trip:
-        // it is active now and recorded the newest home stay in the store
-        // (`Stay.temporaryHomeID`, never the nearest centre), so a newer
-        // routine or tripless stay near it changes nothing. With no temporary
-        // home active now, nothing else is read.
-        try WidgetStoreRead.check(.temporaryHomes)
-        let temporaryHomes = try HomeAnchors.collapsingTwins(context.fetch(FetchDescriptor<TemporaryHome>()))
-        if temporaryHomes.contains(where: { $0.isActive(at: now) }) {
-            let homeRaw = StayCategory.home.rawValue
-            var latestDescriptor = FetchDescriptor<Stay>(
-                predicate: #Predicate<Stay> { $0.categoryRaw == homeRaw },
-                sortBy: [SortDescriptor(\.startTime, order: .reverse), SortDescriptor(\.id, order: .reverse)]
-            )
-            latestDescriptor.propertiesToFetch = [\.startTime, \.temporaryHomeID]
-            latestDescriptor.fetchLimit = 1
-            try WidgetStoreRead.check(.latestHomeStay)
-            // nil is the real Home's; a removed or unsynced id has no live
-            // row here. Either falls through to the finished trip.
-            if let stay = try context.fetch(latestDescriptor).first,
-               let ownerID = stay.temporaryHomeID,
-               let base = temporaryHomes.first(where: { $0.id == ownerID }),
-               base.isActive(at: now) {
-                let zone = StayTimeZone.resolve(base.timeZoneIdentifier)
-                return WidgetSnapshot(
-                    title: base.displayLabel(locale: AppLanguagePreference.locale(for: languageTag)),
-                    countryFlags: base.isoCountryCode.flatMap { flagEmoji(for: $0) } ?? "",
-                    startDate: base.startedAt,
-                    endDate: nil,
-                    dayCount: min(3_651, inclusiveDays(from: base.startedAt, in: zone, to: now, in: zone)),
-                    isOngoing: true,
-                    isTemporaryHome: true,
-                    timeZoneIdentifier: base.timeZoneIdentifier
-                )
-            }
-        }
-
-        var completedDescriptor = FetchDescriptor<Trip>(
-            predicate: completedPredicate(),
-            sortBy: [SortDescriptor(\.startDate, order: .reverse)]
-        )
-        completedDescriptor.fetchLimit = 1
-        try WidgetStoreRead.check(.completedTrip)
-        if let trip = try context.fetch(completedDescriptor).first {
-            let boundary = TravelDays.boundaryStays(of: trip.stays ?? [])
-            return WidgetSnapshot(
-                title: trip.displayName(languageTag: languageTag),
-                countryFlags: trip.countryFlags,
-                startDate: trip.startDate,
-                endDate: trip.endDate,
-                dayCount: trip.durationDays ?? 1,
-                isOngoing: false,
-                startDayTimeZoneIdentifier: boundary.first?.timeZoneIdentifier,
-                endDayTimeZoneIdentifier: boundary.last?.timeZoneIdentifier
-            )
-        }
-        return nil
     }
 }

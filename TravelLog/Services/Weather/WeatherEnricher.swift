@@ -4,13 +4,18 @@
 //
 
 import Foundation
-import SwiftData
 import WeatherKit
 import CoreLocation
 import os.log
 
-@ModelActor
-actor WeatherEnricher {
+actor WeatherEnricher: ModelActor {
+    nonisolated let modelContainer: ModelContainer
+    let modelContext: ModelContext
+
+    init(modelContainer: ModelContainer) {
+        self.modelContainer = modelContainer
+        modelContext = ModelContext(modelContainer)
+    }
 
     private let logger = Logger(subsystem: "com.travellog.app", category: "WeatherEnricher")
 

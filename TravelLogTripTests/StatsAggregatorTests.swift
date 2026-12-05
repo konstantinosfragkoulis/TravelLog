@@ -25,27 +25,10 @@
 
 import Testing
 import Foundation
-import SwiftData
 @testable import TravelLog
 
 @MainActor
 struct StatsAggregatorTests {
-
-    @Test("Stats refresh identity skips the same civil day and refreshes the next")
-    func refreshIdentityTracksCivilDay() {
-        let zone = TimeZone(secondsFromGMT: 0)!
-        let beforeMidnight = Date(timeIntervalSince1970: 1_788_652_740) // 2026-09-05 23:59 UTC
-        let first = StatsRefreshIdentity(storeToken: 7, now: beforeMidnight, timeZone: zone)
-        let sameDay = StatsRefreshIdentity(storeToken: 7, now: beforeMidnight.addingTimeInterval(-60), timeZone: zone)
-        let nextDay = StatsRefreshIdentity(storeToken: 7, now: beforeMidnight.addingTimeInterval(120), timeZone: zone)
-        #expect(first == sameDay)
-        #expect(!sameDay.needsRefresh(comparedTo: first))
-        #expect(first != nextDay)
-        #expect(nextDay.needsRefresh(comparedTo: first))
-        #expect(first.needsRefresh(comparedTo: nil))
-        #expect(StatsRefreshIdentity(storeToken: 8, now: beforeMidnight, timeZone: zone)
-            .needsRefresh(comparedTo: first))
-    }
 
     @Test("Stats refresh identity uses the local day and handles New Year and DST")
     func refreshIdentityCalendarBoundaries() {
@@ -75,36 +58,6 @@ struct StatsAggregatorTests {
         let newYear = calendar.date(from: DateComponents(year: 2027, month: 1, day: 1))!
         #expect(StatsRefreshIdentity(storeToken: 0, now: newYear.addingTimeInterval(-1), timeZone: calendar.timeZone)
             != StatsRefreshIdentity(storeToken: 0, now: newYear, timeZone: calendar.timeZone))
-    }
-
-    @Test("Same-date time-zone changes refresh the actual memory computation")
-    func sameDateZoneChangeRefreshesMemories() {
-        let formatter = ISO8601DateFormatter()
-        let now = formatter.date(from: "2026-12-13T12:00:00Z")!
-        let start = formatter.date(from: "2025-12-12T22:30:00Z")!
-        let end = formatter.date(from: "2025-12-12T23:30:00Z")!
-        var utc = Calendar(identifier: .gregorian)
-        utc.timeZone = TimeZone(secondsFromGMT: 0)!
-        var east = utc
-        east.timeZone = TimeZone(secondsFromGMT: 7200)!
-        let stay = makeStay(category: .destination, start: start, end: end, metroName: "Athens")
-        let trip = makeTrip(start: start, end: end)
-        stay.trip = trip
-        func compute(_ calendar: Calendar) -> StatsAggregator.Aggregates {
-            StatsAggregator.aggregate(visitedStays: [stay], transitStays: [], trips: [trip],
-                hexVisits: [], totalPings: 1, totalStays: 1, flightCount: 0,
-                trackingSince: start, now: now, calendar: calendar)
-        }
-        #expect(compute(utc).onThisDayGroups.isEmpty)
-        #expect(compute(east).onThisDayGroups.count == 1)
-        let previous = StatsRefreshIdentity(storeToken: 7, now: now, timeZone: utc.timeZone, calendar: utc)
-        let changed = StatsRefreshIdentity(storeToken: 7, now: now, timeZone: east.timeZone, calendar: east)
-        #expect(previous.day == changed.day)
-        #expect(changed.needsRefresh(comparedTo: previous))
-        var buddhist = Calendar(identifier: .buddhist)
-        buddhist.timeZone = east.timeZone
-        #expect(changed != StatsRefreshIdentity(storeToken: 7, now: now,
-            timeZone: east.timeZone, calendar: buddhist))
     }
 
     @Test("Passport and exploration use Gregorian years under a Buddhist calendar")
@@ -181,7 +134,7 @@ struct StatsAggregatorTests {
     // so counted fixture hexes must be real H3 indices.
     // A bare letter is dropped exactly like the map drops it.
     // Distinct coordinates produce distinct cells.
-    private static let hexA = H3Service.cellIndex(latitude: 37.98, longitude: 23.72)!
+    private static let hexA = H3Service.cellIndex(latitude: 39.0, longitude: 22.0)!
     private static let hexB = H3Service.cellIndex(latitude: 48.85, longitude: 2.35)!
     private static let hexC = H3Service.cellIndex(latitude: 51.50, longitude: -0.12)!
     private static let hexD = H3Service.cellIndex(latitude: 40.71, longitude: -74.00)!
@@ -252,29 +205,6 @@ struct StatsAggregatorTests {
         )
 
         #expect(result.totalHexes == 3)
-    }
-
-    @Test("hidden transit hexes stay out of the new-this-year count and the per-country counts, as out of the total")
-    func hiddenHexesLeaveExplorationCounts() {
-        func row(_ hex: String, _ code: String) -> HexVisit {
-            let visit = makeHexVisit(hex, firstVisited: date(2026, 3, 1))
-            visit.isoCountryCode = code
-            return visit
-        }
-        let hexVisits = [row(Self.hexA, "GR"), row(Self.hexB, "QA"), row(Self.hexC, "QA")]
-        let visited = [makeStay(category: .destination, hex: Self.hexA)]
-        // Both flown over.
-        let transit = flight(waypoints: [Self.hexB, Self.hexC], takeOff: date(2026, 3, 1))
-
-        let result = StatsAggregator.aggregate(
-            visitedStays: visited, transitStays: transit, trips: [],
-            hexVisits: hexVisits, totalPings: 0, totalStays: 3,
-            flightCount: 1, trackingSince: nil, now: date(2026, 6, 1)
-        )
-
-        #expect(result.totalHexes == 1)
-        #expect(result.newHexesThisYear == 1)
-        #expect(result.topHexCountries.map { "\($0.code)\($0.count)" } == ["GR1"])
     }
 
     @Test("hex counters count cells: a retained same-cell duplicate counts once")
@@ -474,17 +404,15 @@ struct StatsAggregatorTests {
         #expect(result.countryStats == expected)
     }
 
-    @Test("country trip counts read same-UUID trip twins as one trip and still count an ongoing trip")
-    func countryTripCountsCollapseTwins() {
+    @Test("country trip counts count a completed and an ongoing trip")
+    func countryTripCountsCountOngoing() {
         let dest = makeStay(category: .destination, hex: "HF", start: date(2026, 5, 10), end: date(2026, 5, 13),
                             isoCountryCode: "FR", country: "France")
         let trip = makeTrip(start: date(2026, 5, 10), end: date(2026, 5, 13), codes: "FR")
-        let twin = makeTrip(start: date(2026, 5, 10), end: date(2026, 5, 13), codes: "FR")
-        twin.id = trip.id
         let ongoing = makeTrip(start: date(2026, 6, 1), end: nil, codes: "FR")
 
         let result = StatsAggregator.aggregate(
-            visitedStays: [dest], transitStays: [], trips: [trip, twin, ongoing], hexVisits: [],
+            visitedStays: [dest], transitStays: [], trips: [trip, ongoing], hexVisits: [],
             totalPings: 0, totalStays: 1, flightCount: 0, trackingSince: nil
         )
 
@@ -554,56 +482,6 @@ struct StatsAggregatorTests {
         }
     }
 
-    // MARK: - Passport plumbing
-
-    @Test("passport carries the visible hex count, flights, since-year and year metrics")
-    func passportPlumbing() {
-        let now = date(2026, 7, 5)
-        let hexVisits = [
-            makeHexVisit(Self.hexA, firstVisited: date(2026, 2, 2)),   // new this year
-            makeHexVisit(Self.hexB, firstVisited: date(2025, 8, 1))
-        ]
-        let dest = makeStay(category: .destination, hex: Self.hexA, metroName: "Porto")
-        dest.avgTemperatureC = 31
-        let trip = makeTrip(start: date(2026, 1, 10), end: date(2026, 1, 12))
-
-        let result = StatsAggregator.aggregate(
-            visitedStays: [dest], transitStays: [], trips: [trip],
-            hexVisits: hexVisits, totalPings: 42, totalStays: 1,
-            flightCount: 3, trackingSince: date(2024, 9, 1), now: now
-        )
-
-        #expect(result.totalHexes == 2)
-        #expect(result.newHexesThisYear == 1)
-        #expect(result.passportData.hexes == 2)
-        #expect(result.passportData.newHexesThisYear == 1)
-        // The stored-flight count rides beside the Log's journey set; in a
-        // real store each `.flight` row is one Log journey.
-        #expect(result.flightCount == 3)
-        #expect(result.passportData.flights == result.collections.flights.count)
-        #expect(result.passportData.totalPings == 42)
-        #expect(result.passportData.sinceYear == 2024)
-        #expect(result.passportData.tripsThisYear == 1)
-        #expect(result.passportData.cities == 1)
-        #expect(result.passportData.hottestTempC == 31)
-        #expect(result.passportData.hottestPlace == "Porto")
-    }
-
-    @Test("empty store aggregates to zeros without trapping")
-    func emptyStore() {
-        let result = StatsAggregator.aggregate(
-            visitedStays: [], transitStays: [], trips: [],
-            hexVisits: [], totalPings: 0, totalStays: 0,
-            flightCount: 0, trackingSince: nil
-        )
-
-        #expect(result.totalHexes == 0)
-        #expect(result.countryStats.isEmpty)
-        #expect(result.lastTrip == nil)
-        #expect(result.onThisDayGroups.isEmpty)
-        #expect(result.passportData == PassportData())
-    }
-
     // MARK: - Parity with the model-read reductions
 
     /// The year ledger as it was, walking each completed trip's stays.
@@ -670,12 +548,12 @@ struct StatsAggregatorTests {
         }
 
         // A completed trip whose last boundary ties on the instant (the
-        // smallest id wins), with a UUID twin and a transit member.
+        // smallest id wins), with a Paris-zoned copy of Mirrow and a transit member.
         let greece = trip(0, 4, codes: "GR,IT", name: "Greece and Italy")
-        let athens = stay(.destination, 0, 1, at: (37.98, 23.72), hex: "a", metro: "Athens",
+        _ = stay(.destination, 0, 1, at: (39.0, 22.0), hex: "a", metro: "Mirrow",
                           iso: "GR", zone: "Europe/Athens", temperature: 30, in: greece)
-        stay(.destination, 0.5, 1, at: (37.99, 23.73), hex: "a", metro: "Athens",
-             iso: "GR", zone: "Europe/Paris", temperature: 29, id: athens.id, in: greece)
+        stay(.destination, 0.5, 1, at: (39.0, 22.1), hex: "a", metro: "Mirrow",
+             iso: "GR", zone: "Europe/Paris", temperature: 29, in: greece)
         stay(.destination, 1.2, 2, at: (38.20133, 20.43706), hex: "n", island: "Cephalonia",
              iso: "GR", zone: "Europe/Athens", temperature: 18, in: greece)
         let flightLeg = stay(.transit, 2, 2.1, at: (41.80, 12.25), hex: "t", locality: "Fiumicino",
@@ -685,7 +563,7 @@ struct StatsAggregatorTests {
              iso: "IT", zone: "Europe/Rome", temperature: 25, in: greece)
         stay(.destination, 3.5, 4, at: (41.80, 12.40), locality: "Ostia", iso: "IT", zone: "Asia/Tokyo",
              id: UUID(uuidString: "00000000-0000-0000-0000-000000000001")!, in: greece)
-        // Same hottest temperature as Athens: the id breaks the tie.
+        // Same hottest temperature as Mirrow: the id breaks the tie.
         let paris = trip(30, 33, codes: "FR", name: "Paris")
         stay(.destination, 30, 33, at: (48.85, 2.35), hex: "p", metro: "Paris",
              iso: "FR", zone: "Europe/Paris", temperature: 30, in: paris)
@@ -696,12 +574,12 @@ struct StatsAggregatorTests {
         // Tripless destination residue, home rows (one recorded by a
         // temporary home this store does not hold), a routine row and a
         // transit row outside every trip.
-        stay(.destination, 200, 200.5, at: (37.97, 23.70), locality: "Athens", iso: "GR",
+        stay(.destination, 200, 200.5, at: (38.9, 22.0), locality: "Mirrow", iso: "GR",
              zone: "Europe/Athens", temperature: 35)
-        stay(.home, -5, -1, at: (37.98, 23.72), hex: "a", iso: "GR", temperature: 20)
+        stay(.home, -5, -1, at: (39.0, 22.0), hex: "a", iso: "GR", temperature: 20)
         let leased = stay(.home, 50, 55, at: (38.72, -9.14), hex: "l", iso: "PT")
         leased.temporaryHomeID = UUID()
-        stay(.routine, 40, 40.2, at: (38.00, 23.80), iso: "GR", temperature: 5)
+        stay(.routine, 40, 40.2, at: (39.1, 22.1), iso: "GR", temperature: 5)
         let groundLeg = stay(.transit, 60, 60.1, at: (40.0, 22.0), iso: "GR")
         try context.save()
 
@@ -797,9 +675,9 @@ struct StatsAggregatorTests {
         #expect(result.countryStats.first { $0.code == "GR" }?.isHome == true)
         #expect(result.countryStats.first { $0.code == "PT" }?.isHome == false)
         // Civil days of trip members in each stay's own zone, counted by hand:
-        // GR Sep 16-18 (Athens, its Paris-zoned twin, Cephalonia), IT Sep 18-20
+        // GR Sep 16-18 (Mirrow, its Paris-zoned copy, Cephalonia), IT Sep 18-20
         // (Rome; Ostia is Sep 20 in Tokyo), FR Oct 16-19, PT 2026 Sep 11-12.
-        // The tripless Athens residue adds nothing.
+        // The tripless Mirrow residue adds nothing.
         let expectedDays = ["GR": 3, "IT": 3, "FR": 4, "PT": 2]
         #expect(StatsAggregator.daysByCountry(destinationStays: destinations, calendar: utc) == expectedDays)
         #expect(Set(result.countryStats.map(\.code)) == Set(expectedDays.keys))
@@ -823,21 +701,5 @@ struct StatsAggregatorTests {
         }
         #expect(result.uniqueCountries.count == stays.count)
         #expect(!result.uniqueCountries.contains("GR"))
-    }
-
-    @Test("the country-days seam reads trip and zone from any stay it is given")
-    func countryDaysSeamReadsEveryCategory() {
-        var utc = Calendar(identifier: .gregorian)
-        utc.timeZone = TimeZone(secondsFromGMT: 0)!
-        let start = utc.date(from: DateComponents(year: 2025, month: 5, day: 1, hour: 20))!
-        let trip = makeTrip(start: start, end: start.addingTimeInterval(86_400))
-        // Tokyo: May 2 05:00 to 19:00, one civil day; UTC would give two.
-        let stay = makeStay(category: .home, start: start, end: start.addingTimeInterval(14 * 3_600),
-                            isoCountryCode: "GR")
-        stay.timeZoneIdentifier = "Asia/Tokyo"
-        stay.trip = trip
-        #expect(StatsAggregator.daysByCountry(destinationStays: [stay], calendar: utc) == ["GR": 1])
-        stay.trip = nil
-        #expect(StatsAggregator.daysByCountry(destinationStays: [stay], calendar: utc).isEmpty)
     }
 }

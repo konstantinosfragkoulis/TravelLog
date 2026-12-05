@@ -45,10 +45,8 @@ nonisolated enum DataSource: String, Codable, CaseIterable, Sendable {
     /// restores every row with its stored provenance, so this case only
     /// survives on rows already in a store. Deliberately
     /// distinct from `.photoImport` so the photo-import discard flow and
-    /// `PhotoImportPingDeduplicator` never touch JSON-imported rows
-    /// (cross-device double-imports are prevented by `ImportFence`
-    /// instead — see the deduplicator's header for why healing them
-    /// post-hoc is not convergence-safe).
+    /// `PhotoImportPingDeduplicator` never touch JSON-imported rows (a
+    /// backup restored on two devices keeps its ids, so sync merges it).
     case jsonImport = "jsonImport"
 
     /// Created by the Google Timeline import (Settings → Data): pings

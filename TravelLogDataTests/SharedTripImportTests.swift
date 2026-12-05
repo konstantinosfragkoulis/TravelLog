@@ -12,7 +12,6 @@
 
 import Testing
 import Foundation
-import SwiftData
 @testable import TravelLog
 
 // `.serialized`: the importer's single-flight flag and
@@ -402,8 +401,7 @@ final class ShareHarness {
                         waitingForInFlight: false
                     ).completed
                 },
-                generateTitles: {},
-                reloadWidgets: {}),
+                generateTitles: {}),
             ledgerDirectory: ledgerDirectory,
             afterRemoval: { _, _ in })
     }

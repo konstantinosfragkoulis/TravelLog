@@ -1,5 +1,4 @@
 import Foundation
-import SwiftData
 import Testing
 @testable import TravelLog
 
@@ -54,7 +53,10 @@ struct FlightJourneyEdgeTests {
         #expect(departed.lastSeen(0) == at(2))
 
         #expect(try records([origin, arrival]).flights.first?.departureWindowStart == at(0))
-        let record = try #require(try records([origin, arrival], departed: [origin.id]).flights.first)
+        // Fresh rows: a model belongs to the context it was inserted into.
+        let origin2 = stay(0, 2, 37.9364, 23.9445, airport: true)
+        let arrival2 = stay(5, 29, 52.3086, 4.76389, airport: true, mode: .flight)
+        let record = try #require(try records([origin2, arrival2], departed: [origin2.id]).flights.first)
         #expect(record.departureWindowStart == at(2))
     }
 

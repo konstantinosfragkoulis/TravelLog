@@ -31,7 +31,6 @@
 
 import CoreLocation
 import Foundation
-import SwiftData
 
 nonisolated enum TripShareExport {
 
@@ -266,10 +265,15 @@ nonisolated enum TripShareExport {
 }
 
 /// Reads the chosen trips off the main actor, as stored, for
-/// `TripShareExport.excludingHomeAreas`. Physical UUID twins of one trip
-/// leave as one entry holding every twin's stays once.
-@ModelActor
-actor TripShareSnapshotter {
+/// `TripShareExport.excludingHomeAreas`.
+actor TripShareSnapshotter: ModelActor {
+    nonisolated let modelContainer: ModelContainer
+    let modelContext: ModelContext
+
+    init(modelContainer: ModelContainer) {
+        self.modelContainer = modelContainer
+        modelContext = ModelContext(modelContainer)
+    }
 
     /// Fetch failures throw: a partial read must not become a file.
     func trips(ids: [UUID]) throws -> [SharedTrip] {
@@ -280,11 +284,8 @@ actor TripShareSnapshotter {
             predicate: #Predicate { idSet.contains($0.id) }))
         var result: [SharedTrip] = []
         for id in ids {
-            let twins = rows.filter { $0.id == id && !$0.isDeleted }
-                .sorted { ($0.stays?.count ?? 0) > ($1.stays?.count ?? 0) }
-            guard let base = twins.first else { continue }
-            var seenStays = Set<UUID>()
-            let stays = twins.flatMap(\.orderedStays).filter { !$0.isDeleted && seenStays.insert($0.id).inserted }
+            guard let base = rows.first(where: { $0.id == id && !$0.isDeleted }) else { continue }
+            let stays = base.orderedStays.filter { !$0.isDeleted }
             let pingIDs = Array(Set(stays.flatMap(\.pingIDs)))
             var pings: [UUID: SharedPing] = [:]
             for chunk in stride(from: 0, to: pingIDs.count, by: 500) {
@@ -310,7 +311,7 @@ actor TripShareSnapshotter {
                     latitude: visit.latitude, longitude: visit.longitude,
                     horizontalAccuracy: visit.horizontalAccuracy, stayID: visit.stayID))
             }
-            let named = twins.lazy.compactMap { TripTitleStore.normalized($0.customName) }.first
+            let named = TripTitleStore.normalized(base.customName)
             result.append(SharedTrip(
                 shareID: id,
                 customName: named,

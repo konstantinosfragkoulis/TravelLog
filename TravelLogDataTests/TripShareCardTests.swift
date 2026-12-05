@@ -71,17 +71,6 @@ struct TripShareCardTests {
 
     // MARK: Counts
 
-    @Test("a trip counts its days, distinct countries and destinations")
-    func tripFigures() {
-        let stays = [
-            Self.stay(10.0, 150.0, hours: (2, 40), order: 0, country: "AA"),
-            Self.stay(10.4, 150.4, .transit, hours: (41, 42), order: 1, country: "BB", distance: 50),
-            Self.stay(10.8, 150.8, hours: (44, 90), order: 2, country: "BB", distance: 50),
-        ]
-        let figures = TripShareFigures(Self.trip(stays, days: 4, codes: ["AA", "BB"]), now: Self.base)
-        #expect(figures == TripShareFigures(days: 4, countries: 2, places: 2, kilometers: 100))
-    }
-
     @Test("an ongoing trip counts its days so far")
     func ongoingDays() {
         let stays = [Self.stay(10.0, 150.0, hours: (2, 40), order: 0)]

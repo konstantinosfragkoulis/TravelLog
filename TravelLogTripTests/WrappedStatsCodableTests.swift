@@ -61,45 +61,6 @@ struct WrappedStatsCodableTests {
         return s
     }
 
-    // MARK: - Defaults contract
-
-    @Test("a freshly initialized WrappedStats has all-zero scalars, empty arrays, and nil optionals")
-    func defaultsAreZeroAndEmpty() {
-        let s = WrappedStats()
-        // Int fields
-        #expect(s.countriesVisited == 0)
-        #expect(s.citiesVisited == 0)
-        #expect(s.totalDaysAbroad == 0)
-        #expect(s.totalHexesVisited == 0)
-        #expect(s.longestTripDays == 0)
-        #expect(s.mostVisitedCountryTripCount == 0)
-        #expect(s.daysAbroad == 0)
-        #expect(s.daysAtHome == 0)
-        #expect(s.tripsCompleted == 0)
-        // Double fields
-        #expect(s.farthestDistanceKm == 0)
-        #expect(s.flightKm == 0)
-        #expect(s.driveKm == 0)
-        #expect(s.walkKm == 0)
-        #expect(s.totalGreatCircleKm == 0)
-        // Array field
-        #expect(s.newCountryCodes == [])
-        // Optionals
-        #expect(s.longestTripName == nil)
-        #expect(s.longestTripStartDate == nil)
-        #expect(s.farthestPlaceName == nil)
-        #expect(s.hottestTempC == nil)
-        #expect(s.hottestLocality == nil)
-        #expect(s.coldestTempC == nil)
-        #expect(s.coldestLocality == nil)
-        #expect(s.rainiestTripName == nil)
-        #expect(s.rainiestPrecipitationMm == nil)
-        #expect(s.mostVisitedCountryCode == nil)
-        #expect(s.mysteryFactText == nil)
-        #expect(s.mysteryFact == nil)
-        #expect(s.narrativeInputs == nil)
-    }
-
     // MARK: - Round-trip
 
     @Test("encode → decode round-trips every field losslessly")

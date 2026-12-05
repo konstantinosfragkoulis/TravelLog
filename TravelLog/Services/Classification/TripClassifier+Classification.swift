@@ -6,7 +6,6 @@
 //
 
 import Foundation
-import SwiftData
 import CoreLocation
 import os.log
 
@@ -284,6 +283,11 @@ extension TripClassifier {
     /// as large each time the last one ended before the walk did, so UUID
     /// twins cannot crowd a stay out of it and it reads little more of
     /// history than it walks. A failed read throws.
+    ///
+    /// The store keeps `Stay.id` unique, so a stay has copies only in a
+    /// context holding an unsaved stay or an unsaved change of a stay's id.
+    /// Without one, the window's rows are every copy of their stays and the
+    /// walk reads no more.
     nonisolated static func journeyWalk(from start: Date, backward: Bool, excluding excluded: UUID,
                                         in context: ModelContext) throws -> [(stay: Stay, copies: [Stay])] {
         var copies: [UUID: [Stay]] = [:]
@@ -306,7 +310,20 @@ extension TripClassifier {
             read.formUnion(fresh)
             if !fresh.isEmpty {
                 // Every copy of those stays, wherever it starts.
-                let rows = try context.fetch(FetchDescriptor<Stay>(predicate: #Predicate { fresh.contains($0.id) }))
+                let rows: [Stay]
+                if reuses(.journeyCopies), stayIDsUnique(in: context) {
+                    let wanted = Set(fresh)
+                    rows = window.filter { wanted.contains($0.id) }
+                    noteReused(.journeyCopies)
+                    if StoreReadReuse.crossChecking {
+                        let fetched = try context.fetch(FetchDescriptor<Stay>(predicate: #Predicate { fresh.contains($0.id) }))
+                        StoreReadReuse.noteCrossCheck(.journeyCopies,
+                            same: Set(fetched.filter { !$0.isDeleted }.map(ObjectIdentifier.init))
+                                == Set(rows.filter { !$0.isDeleted }.map(ObjectIdentifier.init)))
+                    }
+                } else {
+                    rows = try context.fetch(FetchDescriptor<Stay>(predicate: #Predicate { fresh.contains($0.id) }))
+                }
                 for row in rows where !row.isDeleted {
                     copies[row.id, default: []].append(row)
                 }
@@ -334,6 +351,19 @@ extension TripClassifier {
         }
     }
 
+    /// True when no two stays `context` reads share a UUID: the store keeps
+    /// `Stay.id` unique, so only an unsaved stay, an unsaved change of a
+    /// stay's id, or an unsaved object still holding the UUID its row gave up
+    /// (it owes a refresh: `settled`) could give one a second row.
+    nonisolated static func stayIDsUnique(in context: ModelContext) -> Bool {
+        guard StoreReadReuse.settled(context) else { return false }
+        if context.insertedModelsArray.contains(where: { $0 is Stay }) { return false }
+        let idColumn = Stay.table.columnBit(for: \Stay.id)
+        return !context.changedModelsArray.contains {
+            $0 is Stay && $0.persistentBackingData.dirtyMask & idColumn != 0
+        }
+    }
+
     // MARK: - Stage 2: Classification
 
     /// Heal summaries of user-edited trips after member reclassification because assembly never rebuilds them.
@@ -344,11 +374,50 @@ extension TripClassifier {
         guard !changed.isEmpty else { return }
         let predicate = #Predicate<Trip> { $0.userEdited == true }
         let trips = try modelContext.fetch(FetchDescriptor<Trip>(predicate: predicate))
-        for trip in trips where (trip.stays ?? []).contains(where: { changed.contains($0.id) }) {
+        guard !trips.isEmpty else { return }
+        let holding = try editedTripsHoldingChangedStays(trips, changed: changed)
+        if let holding, StoreReadReuse.crossChecking {
+            let scanned = trips.filter { trip in (trip.stays ?? []).contains { changed.contains($0.id) } }
+            let found = trips.filter { holding.contains($0.id) }
+            StoreReadReuse.noteCrossCheck(.healScan,
+                same: Set(scanned.map { $0.id }) == Set(found.map { $0.id }))
+        }
+        for trip in trips where holding?.contains(trip.id)
+            ?? (trip.stays ?? []).contains(where: { changed.contains($0.id) }) {
             TripTitleStore.invalidateGeneratedTitles(
                 for: trip, in: modelContext)
             recomputeBackHalfSummary(trip)
         }
+    }
+
+    /// The ids among `trips` that hold a stay whose UUID is in `changed`,
+    /// read from the stays' side: the changed stays that reference one of
+    /// them, a read that loads no stay of an edited trip unless it changed.
+    /// A trip's `stays` are the rows whose reference holds its UUID now
+    /// (the store's `children`), which is what the predicate selects, with
+    /// this context's unsaved links and unlinks applied by the fetch. A trip
+    /// whose UUID changed unsaved still has members stored under the old one,
+    /// so then this returns nil and the caller reads every trip's members.
+    private func editedTripsHoldingChangedStays(_ trips: [Trip], changed: Set<UUID>) throws -> Set<UUID>? {
+        guard Self.reuses(.healScan) else { return nil }
+        let idColumn = Trip.table.columnBit(for: \Trip.id)
+        if modelContext.changedModelsArray.contains(where: {
+            $0 is Trip && $0.persistentBackingData.dirtyMask & idColumn != 0
+        }) { return nil }
+        let references: [UUID?] = trips.map(\.id)
+        let ids = Array(changed)
+        var holding = Set<UUID>()
+        for start in stride(from: 0, to: ids.count, by: 500) {
+            let chunk = Array(ids[start..<min(start + 500, ids.count)])
+            let stays = try modelContext.fetch(FetchDescriptor<Stay>(predicate: #Predicate {
+                chunk.contains($0.id) && references.contains($0._tripRef)
+            }))
+            for stay in stays where !stay.isDeleted {
+                if let reference = stay._tripRef { holding.insert(reference) }
+            }
+        }
+        Self.noteReused(.healScan)
+        return holding
     }
 
     /// Back-half summary writers commit under the launch latch, so a summary
@@ -361,8 +430,7 @@ extension TripClassifier {
     /// Merge the capped oldest-first backlog with guaranteed Stage 1.5 resets and bounded current-journey rows.
     /// Reset rows must classify this pass; journey priority prevents cancellation from stranding them behind imports.
     /// Journey priority requires a home anchor to avoid treating all history as the current journey.
-    /// Deduplicate physical rows and sort chronologically; internal for guaranteed-inclusion tests.
-    /// Every unclassified copy of an admitted UUID joins, so one decision covers the logical stay.
+    /// Deduplicate rows and sort chronologically; internal for guaranteed-inclusion tests.
     /// Every source is a required read: a failure throws instead of shrinking the batch.
     internal func fetchStage2Batch(cap: Int?, priorityIDs: [UUID]) throws -> [Stay] {
         #if DEBUG
@@ -427,21 +495,6 @@ extension TripClassifier {
             where seenRows.insert(stay.persistentModelID).inserted {
                 batch.append(stay)
                 seen.insert(stay.id)
-            }
-        }
-
-        // A cap can cut between UUID twins; admit the remaining copies.
-        if cap != nil, !batch.isEmpty {
-            #if DEBUG
-            if failStage2CohortFetchForTesting { throw CocoaError(.fileReadUnknown) }
-            #endif
-            let admitted = Array(seen)
-            let twinPredicate = #Predicate<Stay> {
-                admitted.contains($0.id) && $0.categoryRaw == "unclassified"
-            }
-            for stay in try modelContext.fetch(FetchDescriptor<Stay>(predicate: twinPredicate))
-            where seenRows.insert(stay.persistentModelID).inserted {
-                batch.append(stay)
             }
         }
 

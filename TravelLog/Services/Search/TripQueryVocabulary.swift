@@ -679,6 +679,11 @@ nonisolated enum TripQueryVocabulary {
     }
 
     // Native review needed for every table below.
+    #if DEBUG
+    /// The languages with their own table (a test seam).
+    static var tableTagsForTesting: [String] { tables.keys.sorted() }
+    #endif
+
     private static let tables: [String: Table] = [
         "en": Table(
             seasons: [

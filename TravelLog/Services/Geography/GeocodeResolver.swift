@@ -10,7 +10,6 @@
 import Foundation
 import CoreLocation
 import SQLite3
-import SwiftData
 import os.log
 
 // SQLite requires this immutable destructor sentinel to copy bound strings.
@@ -474,6 +473,9 @@ actor GeocodeResolver {
 
         // FUA gravity candidates within ~55 km; bind latitude-scaled, dateline-split longitude bounds.
         // ?1 = latitude, ?2/?3 = longitude bounds, ?4 = the country the parts' stays store.
+        // The unary `+` keeps `fua_stay_iso_idx` from driving the plan (it walked every part of a
+        // large country and probed the R*Tree per part); the window drives instead, and the
+        // ORDER BY returns the rows in the order the index-driven plan returned them.
         prepare(&stmtFuaNearby, sql: """
             SELECT fua.name, fua.uc_pop_2015,
                    (fua_rtree.min_lat + fua_rtree.max_lat) * 0.5 AS cy,
@@ -483,7 +485,8 @@ actor GeocodeResolver {
             JOIN fua ON fua.efua_id = fua_rtree.efua_id
             WHERE fua_rtree.min_lat <= ?1 + 0.5 AND fua_rtree.max_lat >= ?1 - 0.5
               AND fua_rtree.min_lon <= ?3 AND fua_rtree.max_lon >= ?2
-              AND fua.stay_iso = ?4
+              AND +fua.stay_iso = ?4
+            ORDER BY fua.efua_id
             """)
 
         // Nearest-city candidates within ~5 km; Swift ranks them by distance.
@@ -1519,23 +1522,29 @@ extension String {
     /// declaration earlier in this file causes Swift 6 to infer
     /// `@MainActor` on subsequent extensions — which would block the
     /// actor's resolve() (running on its own executor) from calling it.
-    nonisolated var toLatinAscii: String {
-        if utf8.allSatisfy({ $0 < 0x80 }) { return self }
+    nonisolated var toLatinAscii: String { latinAsciiTransform().value }
+
+    /// `toLatinAscii`, and whether both transforms succeeded (`complete`):
+    /// an incomplete answer is a fallback the next call retries, so a
+    /// persistent memo (`ShippedNameTransformCache`) must not keep it.
+    nonisolated func latinAsciiTransform() -> (value: String, complete: Bool) {
+        if utf8.allSatisfy({ $0 < 0x80 }) { return (self, true) }
         // Exact bytes, not String equality (canonical equivalence): two
         // equivalent spellings need not transliterate alike.
         let key = Array(utf8)
-        if let memoized = Self.nonASCIILatin.withLock({ $0[key] }) { return memoized }
+        if let memoized = Self.nonASCIILatin.withLock({ $0[key] }) { return (memoized, true) }
         let latin = self.applyingTransform(.toLatin, reverse: false)
         let stripped = (latin ?? self).applyingTransform(.stripDiacritics, reverse: false)
         let ascii = stripped ?? latin ?? self
+        let complete = latin != nil && stripped != nil
         // A failed transform is retried next call, as before the memo.
         // Bounded like `TripTitleStore.normalizedPlaceName`'s memo.
-        if latin != nil, stripped != nil, key.count <= 256 {
+        if complete, key.count <= 256 {
             Self.nonASCIILatin.withLock { memo in
                 if memo.count < 2_048 { memo[key] = ascii }
             }
         }
-        return ascii
+        return (ascii, complete)
     }
 
     nonisolated private static let nonASCIILatin = OSAllocatedUnfairLock(

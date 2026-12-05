@@ -9,26 +9,12 @@
 //
 
 import Foundation
-import SwiftData
 import Testing
 @testable import TravelLog
 
 @MainActor
 @Suite("Localized trip-title persistence", .serialized)
 struct TripTitleStorePersistenceTests {
-
-    @Test("same-ID content ties resolve by normalized title, independent of input order")
-    func valueComparatorHasFinalContentTiebreak() {
-        let id = UUID(uuidString: "00000000-0000-0000-0000-000000000001")!
-        let date = Date(timeIntervalSinceReferenceDate: 100)
-        let winner = TripTitleStore.ContentValue(
-            id: id, title: "Alpha", generationVersion: 2, updatedAt: date)
-        let loser = TripTitleStore.ContentValue(
-            id: id, title: "Zulu", generationVersion: 2, updatedAt: date)
-
-        #expect(TripTitleStore.hasPreferredContent(winner, over: loser))
-        #expect(!TripTitleStore.hasPreferredContent(loser, over: winner))
-    }
 
     private func makeTrip(
         in context: ModelContext,
@@ -438,35 +424,6 @@ struct TripTitleStorePersistenceTests {
         #expect(remaining.first { $0.id == second.id }?.title == "et Alès")
     }
 
-    @Test("dedup copies usable content onto every malformed survivor twin")
-    func malformedSurvivorTwinsAbsorbUsableContent() async throws {
-        let container = try TestSupport.makeInMemoryContainer()
-        let context = ModelContext(container)
-        let trip = try makeTrip(in: context)
-        let sharedID = UUID(uuidString: "00000000-0000-0000-0000-000000000001")!
-        for title in ["Αθήνα και", "και Κρήτη"] {
-            context.insert(TripTitleVariant(
-                id: sharedID, languageTag: "el", title: title,
-                sourceTitle: "Cycladic Summer", generationVersion: 3,
-                updatedAt: Date(timeIntervalSinceReferenceDate: 300), trip: trip))
-        }
-        context.insert(TripTitleVariant(
-            id: UUID(uuidString: "00000000-0000-0000-0000-000000000009")!,
-            languageTag: "el", title: "Αθήνα και Κρήτη",
-            sourceTitle: "Cycladic Summer", generationVersion: 1,
-            updatedAt: Date(timeIntervalSinceReferenceDate: 100), trip: trip))
-        try context.save()
-
-        #expect(await TripTitleVariantDeduplicator.deduplicateAll(
-            modelContainer: container))
-
-        let remaining = try ModelContext(container).fetch(
-            FetchDescriptor<TripTitleVariant>())
-        #expect(remaining.count == 2)
-        #expect(remaining.allSatisfy { $0.id == sharedID })
-        #expect(remaining.allSatisfy { $0.title == "Αθήνα και Κρήτη" })
-    }
-
     @Test("dedup converges every trip across one-trip gate batches")
     func dedupConvergesAcrossBoundedBatches() async throws {
         let container = try TestSupport.makeInMemoryContainer()
@@ -495,84 +452,6 @@ struct TripTitleStorePersistenceTests {
         #expect(remaining.count == 3)
         #expect(remaining.allSatisfy { $0.languageTag == "de" })
         #expect(remaining.allSatisfy { $0.generationVersion == 2 })
-    }
-
-    @Test("dedup retains indistinguishable same-ID twins")
-    func identicalIDTwinsAreRetained() async throws {
-        let container = try TestSupport.makeInMemoryContainer()
-        let context = ModelContext(container)
-        let trip = try makeTrip(in: context)
-        let sharedID = UUID(uuidString: "00000000-0000-0000-0000-000000000042")!
-        let old = TripTitleVariant(
-            id: sharedID,
-            languageTag: "fr",
-            title: "Ancien titre",
-            sourceTitle: "Cycladic Summer",
-            generationVersion: 1,
-            updatedAt: Date(timeIntervalSinceReferenceDate: 100),
-            trip: trip)
-        let new = TripTitleVariant(
-            id: sharedID,
-            languageTag: "fr",
-            title: "Été cycladique",
-            sourceTitle: "Cycladic Summer",
-            generationVersion: 2,
-            updatedAt: Date(timeIntervalSinceReferenceDate: 200),
-            trip: trip)
-        context.insert(old)
-        context.insert(new)
-        try context.save()
-
-        await TripTitleVariantDeduplicator.deduplicateAll(modelContainer: container)
-
-        let remaining = try variants(in: context)
-        #expect(remaining.count == 2)
-        #expect(remaining.allSatisfy { $0.id == sharedID })
-        #expect(remaining.allSatisfy { $0.title == "Été cycladique" })
-        #expect(remaining.allSatisfy { $0.generationVersion == 2 })
-
-        await TripTitleVariantDeduplicator.deduplicateAll(modelContainer: container)
-        #expect(try variants(in: context).count == 2)
-    }
-
-    @Test("dedup never merges variants across physical trips sharing an app UUID")
-    func physicalTripTwinsRemainIndependent() async throws {
-        let container = try TestSupport.makeInMemoryContainer()
-        let context = ModelContext(container)
-        let sharedTripID = UUID()
-        let sharedRevision = UUID()
-        let firstTrip = Trip(startDate: Date(timeIntervalSinceReferenceDate: 100))
-        let secondTrip = Trip(startDate: Date(timeIntervalSinceReferenceDate: 200))
-        for trip in [firstTrip, secondTrip] {
-            trip.id = sharedTripID
-            trip.aiGeneratedTitle = "Cycladic Summer"
-            trip.titleSourceRevision = sharedRevision
-            context.insert(trip)
-        }
-        let firstVariant = TripTitleVariant(
-            languageTag: "de",
-            title: "Kykladischer Sommer A",
-            sourceTitle: "Cycladic Summer",
-            sourceRevision: sharedRevision,
-            trip: firstTrip)
-        let secondVariant = TripTitleVariant(
-            languageTag: "de",
-            title: "Kykladischer Sommer B",
-            sourceTitle: "Cycladic Summer",
-            sourceRevision: sharedRevision,
-            trip: secondTrip)
-        context.insert(firstVariant)
-        context.insert(secondVariant)
-        try context.save()
-
-        await TripTitleVariantDeduplicator.deduplicateAll(modelContainer: container)
-
-        let remaining = try variants(in: context)
-        #expect(remaining.count == 2)
-        #expect((firstTrip.localizedTitles ?? []).map(\.id) == [firstVariant.id])
-        #expect((secondTrip.localizedTitles ?? []).map(\.id) == [secondVariant.id])
-        #expect(firstTrip.displayName(languageTag: "de") == "Kykladischer Sommer A")
-        #expect(secondTrip.displayName(languageTag: "de") == "Kykladischer Sommer B")
     }
 
     @Test("upsert keeps immutable survivor while absorbing preferred content")
@@ -609,41 +488,6 @@ struct TripTitleStorePersistenceTests {
         #expect(remaining.first?.id == survivorID)
         #expect(remaining.first?.title == "Kykladischer Sommer")
         #expect(remaining.first?.generationVersion == 2)
-    }
-
-    @Test("upsert retains same-ID twins and synchronizes their content")
-    func upsertRetainsSameIDTwins() throws {
-        let container = try TestSupport.makeInMemoryContainer()
-        let context = ModelContext(container)
-        let trip = try makeTrip(in: context)
-        let sharedID = UUID(uuidString: "00000000-0000-0000-0000-000000000099")!
-        let first = TripTitleVariant(
-            id: sharedID, languageTag: "it", title: "Vecchio",
-            sourceTitle: "Cycladic Summer", generationVersion: 1,
-            updatedAt: Date(timeIntervalSinceReferenceDate: 100), trip: trip)
-        let second = TripTitleVariant(
-            id: sharedID, languageTag: "it", title: "Ancora vecchio",
-            sourceTitle: "Cycladic Summer", generationVersion: 1,
-            updatedAt: Date(timeIntervalSinceReferenceDate: 100), trip: trip)
-        context.insert(first)
-        context.insert(second)
-        try context.save()
-
-        #expect(TripTitleStore.upsertVariant(
-            languageTag: "it",
-            title: "Estate nelle Cicladi",
-            sourceTitle: "Cycladic Summer",
-            generationVersion: 2,
-            updatedAt: Date(timeIntervalSinceReferenceDate: 200),
-            for: trip,
-            in: context))
-        try context.save()
-
-        let remaining = try variants(in: context)
-        #expect(remaining.count == 2)
-        #expect(remaining.allSatisfy { $0.id == sharedID })
-        #expect(remaining.allSatisfy { $0.title == "Estate nelle Cicladi" })
-        #expect(remaining.allSatisfy { $0.generationVersion == 2 })
     }
 
     @Test("active-home fingerprint seeds safely, then invalidates only a proven change")

@@ -7,7 +7,6 @@
 
 import EventKit
 import Foundation
-import SwiftData
 import Testing
 @testable import TravelLog
 
@@ -194,13 +193,13 @@ struct PhantomHexCellSweepTests {
             #expect(try cells() == ["phantom-cell", "remote-cell"])
 
             // Past the grace, but the last completed import is not: still hydrating.
-            defaults.set(Self.base.addingTimeInterval(grace - 60), forKey: AppDelegate.lastSuccessfulCloudImportAtKey)
+            defaults.stampCloudImport(endedAt: Self.base.addingTimeInterval(grace - 60))
             #expect(await sweep(at: Self.base.addingTimeInterval(grace * 2)))
             #expect(try cells() == ["phantom-cell", "remote-cell"])
             #expect(pending(defaults).count == 2)
 
             // An import completed past the grace: the cell with no fix goes, the other stays.
-            defaults.set(Self.base.addingTimeInterval(grace + 60), forKey: AppDelegate.lastSuccessfulCloudImportAtKey)
+            defaults.stampCloudImport(endedAt: Self.base.addingTimeInterval(grace + 60))
             #expect(await sweep(at: Self.base.addingTimeInterval(grace * 2)))
             #expect(try cells() == ["remote-cell"])
             #expect(pending(defaults).isEmpty)

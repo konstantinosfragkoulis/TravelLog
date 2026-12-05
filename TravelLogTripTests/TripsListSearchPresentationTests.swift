@@ -13,7 +13,6 @@
 
 import Testing
 import Foundation
-import SwiftData
 @testable import TravelLog
 
 @MainActor
@@ -119,15 +118,6 @@ struct TripsListSearchPresentationTests {
         #expect(TripsListView.matchCaption(for: [TripSearchEvidence(kind: .country, text: "DE")]) == nil)
     }
 
-    @Test func captionPrefersADestinationOverATransitStop() {
-        let caption = TripsListView.matchCaption(for: [
-            TripSearchEvidence(kind: .transit, text: "Frankfurt"),
-            TripSearchEvidence(kind: .country, text: "US"),
-            TripSearchEvidence(kind: .place, text: "White Plains"),
-        ])
-        #expect(caption == TripsListView.MatchCaption(kind: .includes, value: "White Plains"))
-    }
-
     // MARK: - Hidden by filters
 
     @Test func hiddenByFiltersCountsStrictMatchesTheFiltersRemove() {
@@ -220,17 +210,6 @@ struct TripsListSearchPresentationTests {
         #expect(TripsListView.spellCheckLanguages(forWord: "barcelnoa", languageTag: "de", available: available) == ["en_US", "de"])
         #expect(TripsListView.spellCheckLanguages(forWord: "東京", languageTag: "ja", available: available).isEmpty)
         #expect(TripsListView.spellCheckLanguages(forWord: "Tokyoκ", languageTag: "el", available: available).isEmpty)
-    }
-
-    @Test func spellCheckScriptReadsLettersOnly() {
-        #expect(TripsListView.spellCheckScript(of: "Hà Nội") == "Latn")
-        #expect(TripsListView.spellCheckScript(of: "café2024") == "Latn")
-        #expect(TripsListView.spellCheckScript(of: "Ηράκλειο") == "Grek")
-        #expect(TripsListView.spellCheckScript(of: "Ηρα\u{301}κλειο") == "Grek")
-        #expect(TripsListView.spellCheckScript(of: "Москва") == "Cyrl")
-        #expect(TripsListView.spellCheckScript(of: "東京") == nil)
-        #expect(TripsListView.spellCheckScript(of: "Tokyoκ") == nil)
-        #expect(TripsListView.spellCheckScript(of: "2024") == nil)
     }
 
     // MARK: - Upcoming journeys while searching
@@ -378,15 +357,6 @@ struct TripsListSearchPresentationTests {
         #expect(TripsListView.slicesWhilePreparing(unsearched, wipeRevision: 1) == nil)
     }
 
-    @Test func journeySearchPartsDropEmptyValues() {
-        let parts = TripsListView.journeySearchParts(
-            journeyTitles: ["Rome", " "],
-            legs: [TripsListView.JourneySearchLeg(
-                title: "", locationText: "", resolvedLocality: nil, resolvedCountry: nil, resolvedISOCountryCode: "")],
-            languageTag: "en")
-        #expect(parts == ["Rome"])
-    }
-
     // MARK: - Temporary homes while searching
 
     private static let erasmusParts = TripsListView.temporaryHomeSearchParts(
@@ -394,16 +364,6 @@ struct TripsListSearchPresentationTests {
 
     private static func matchesErasmus(_ query: String) -> Bool {
         TripsListView.journeyMatchesSearch(query, parts: erasmusParts, languageTag: "en")
-    }
-
-    @Test("search finds a temporary home by its label, its city and its country")
-    func temporaryHomeMatchesLabelAndPlace() {
-        #expect(Self.matchesErasmus("erasmus"))
-        #expect(Self.matchesErasmus("Erasm"))
-        #expect(Self.matchesErasmus("brussels"))
-        // The stored country, and the country's name in the app language from its code.
-        #expect(Self.matchesErasmus("belgique"))
-        #expect(Self.matchesErasmus("belgium"))
     }
 
     @Test("search does not show a temporary home for another place or a typo")

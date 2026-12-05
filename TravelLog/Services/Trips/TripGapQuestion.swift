@@ -5,7 +5,6 @@
 
 import Foundation
 import Observation
-import SwiftData
 
 /// A gap inside one trip that `TripGapJudge` calls `.unsure`: home was
 /// reachable but not clearly on the way, so only the user knows whether they

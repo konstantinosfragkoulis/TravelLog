@@ -14,7 +14,6 @@
 
 import Testing
 import Foundation
-import SwiftData
 import os
 @testable import TravelLog
 
@@ -30,7 +29,6 @@ struct ExternalHistoryImporterTests {
         var clustered = 0
         var classified = 0
         var generatedTitles = 0
-        var reloadedWidgets = 0
     }
 
     nonisolated static let athens = (lat: 37.9838, lon: 23.7275)
@@ -40,7 +38,7 @@ struct ExternalHistoryImporterTests {
     /// summary recompute) run for real against the in-memory container.
     private var stubStages: ExternalHistoryImporter.Stages {
         ExternalHistoryImporter.Stages(
-            cluster: { true }, classify: { true }, generateTitles: {}, reloadWidgets: {})
+            cluster: { true }, classify: { true }, generateTitles: {})
     }
 
     private func ping(_ secondsAfterBase: TimeInterval) -> TimelinePing {
@@ -69,7 +67,7 @@ struct ExternalHistoryImporterTests {
                 return true
             },
             classify: { #expect(gateCompleted.withLock { $0 }); return true },
-            generateTitles: {}, reloadWidgets: {})
+            generateTitles: {})
 
         let outcome = await ExternalHistoryImporter.record(
             [ping(0)], source: .timelineImport, recorder: recorder, stages: stages)
@@ -152,8 +150,7 @@ struct ExternalHistoryImporterTests {
                 }
                 return true
             },
-            generateTitles: {},
-            reloadWidgets: {})
+            generateTitles: {})
         let recorder = PingRecorder(modelContainer: container)
         let outcome = await ExternalHistoryImporter.record(
             [ping(-1800)], source: .timelineImport,
@@ -267,8 +264,7 @@ struct ExternalHistoryImporterTests {
         let stages = ExternalHistoryImporter.Stages(
             cluster: { counter.clustered += 1; return true },
             classify: { counter.classified += 1; return true },
-            generateTitles: { counter.generatedTitles += 1 },
-            reloadWidgets: { counter.reloadedWidgets += 1 })
+            generateTitles: { counter.generatedTitles += 1 })
 
         let outcome = await ExternalHistoryImporter.record(
             pings, source: .timelineImport,
@@ -281,7 +277,6 @@ struct ExternalHistoryImporterTests {
         #expect(counter.clustered == 1)
         #expect(counter.classified == 1)
         #expect(counter.generatedTitles == 1)
-        #expect(counter.reloadedWidgets == 1)
         #expect(!ExternalHistoryImporter.isImportRunning)
     }
 
@@ -295,8 +290,7 @@ struct ExternalHistoryImporterTests {
         let stages = ExternalHistoryImporter.Stages(
             cluster: { counter.clustered += 1; return true },
             classify: { counter.classified += 1; return true },
-            generateTitles: { counter.generatedTitles += 1 },
-            reloadWidgets: { counter.reloadedWidgets += 1 })
+            generateTitles: { counter.generatedTitles += 1 })
         let outcome = await ExternalHistoryImporter.record(
             pings, source: .timelineImport, recorder: recorder, stages: stages)
         let durable = failingFetch == 1 ? 0 : ExternalHistoryImporter.batchSize
@@ -309,7 +303,6 @@ struct ExternalHistoryImporterTests {
         #expect(counter.clustered == expectedStages)
         #expect(counter.classified == expectedStages)
         #expect(counter.generatedTitles == expectedStages)
-        #expect(counter.reloadedWidgets == expectedStages)
         #expect(!ExternalHistoryImporter.isImportRunning)
 
         let retry = await ExternalHistoryImporter.record(

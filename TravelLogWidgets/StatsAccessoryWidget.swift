@@ -1,5 +1,4 @@
 import SwiftUI
-import SwiftData
 import WidgetKit
 
 struct StatsAccessoryEntry: TimelineEntry {
@@ -16,10 +15,6 @@ struct StatsAccessoryEntry: TimelineEntry {
 
 struct StatsAccessoryProvider: TimelineProvider {
 
-    // Computed, not stored: a stored nil would never retry (see
-    // `SharedModelContainer.container`).
-    var modelContainer: ModelContainer? { SharedModelContainer.container }
-
     func placeholder(in context: Context) -> StatsAccessoryEntry {
         StatsAccessoryEntry(date: .now, countryCount: 12)
     }
@@ -35,7 +30,7 @@ struct StatsAccessoryProvider: TimelineProvider {
     func getTimeline(in context: Context, completion: @escaping (Timeline<StatsAccessoryEntry>) -> Void) {
         let fetched = fetchEntry()
         guard !fetched.retrySoon else {
-            completion(Timeline(entries: [fetched.entry], policy: .after(SharedModelContainer.retryDate)))
+            completion(Timeline(entries: [fetched.entry], policy: .after(WidgetSupport.retryDate)))
             return
         }
         let entry = fetched.entry
@@ -43,25 +38,21 @@ struct StatsAccessoryProvider: TimelineProvider {
         completion(Timeline(entries: [entry], policy: .after(nextUpdate)))
     }
 
-    /// One container capture per attempt, shared by snapshots and timelines.
-    /// No store, the empty fallback (see `SharedModelContainer.containerIsFallback`)
-    /// or a failed required read: the redacted placeholder and a short retry.
+    /// One snapshot read per attempt, shared by snapshots and timelines.
+    /// No snapshot, or a stats section the app could not read: the redacted
+    /// placeholder and a short retry, never the remembered countries alone.
     private func fetchEntry() -> (entry: StatsAccessoryEntry, retrySoon: Bool) {
-        guard let modelContainer, !SharedModelContainer.containerIsFallback else {
+        // The tracked codes are the Travel Stats widget's: both read the
+        // snapshot's `Stay.widgetTravelStats` section.
+        guard let stats = WidgetSupport.snapshot(for: "StatsAccessoryWidget")?.travelStats else {
             return (.unavailable, true)
         }
-        let countryCodes: Set<String>
-        do {
-            countryCodes = try Stay.widgetVisitedCountryCodes(in: modelContainer)
-        } catch {
-            SharedModelContainer.logReadFailure("StatsAccessoryWidget", error)
-            return (.unavailable, true)
-        }
+        let countryCodes = Set(stats.countryCodes)
 
         // `passportData.countries` is tracked-only; the caller owes the
         // remembered union (see `RememberedCountriesMirror`).
         let remembered = RememberedCountriesMirror.codes(
-            appGroupIdentifier: SharedModelContainer.appGroupIdentifier
+            appGroupIdentifier: WidgetSupport.appGroupIdentifier
         )
         return (StatsAccessoryEntry(date: .now, countryCount: countryCodes.union(remembered).count), false)
     }
@@ -93,7 +84,7 @@ struct StatsAccessoryWidgetView: View {
             Image(systemName: "globe")
                 .font(.caption)
                 .widgetAccentable()
-            Text(verbatim: SharedModelContainer.formatInteger(entry.countryCount))
+            Text(verbatim: WidgetSupport.formatInteger(entry.countryCount))
                 .font(.title2.bold().monospacedDigit())
         }
         // The globe and bare number read as the inline phrase.
@@ -108,14 +99,14 @@ struct StatsAccessoryWidgetView: View {
 
     private var countriesVisitedText: String {
         entry.countryCount == 1
-            ? SharedModelContainer.localizedFormat(
+            ? WidgetSupport.localizedFormat(
                 "widget.travel-counter.countries.one",
                 defaultValue: "%@ country visited",
-                arguments: [SharedModelContainer.formatInteger(entry.countryCount)])
-            : SharedModelContainer.localizedFormat(
+                arguments: [WidgetSupport.formatInteger(entry.countryCount)])
+            : WidgetSupport.localizedFormat(
                 "widget.travel-counter.countries.other",
                 defaultValue: "%@ countries visited",
-                arguments: [SharedModelContainer.formatInteger(entry.countryCount)])
+                arguments: [WidgetSupport.formatInteger(entry.countryCount)])
     }
 }
 
@@ -127,7 +118,7 @@ struct StatsAccessoryWidget: Widget {
             StatsAccessoryWidgetView(entry: entry)
                 .widgetURL(URL(string: "travellog://stats"))
                 .containerBackground(.fill.tertiary, for: .widget)
-                .environment(\.locale, SharedModelContainer.appLocale)
+                .environment(\.locale, WidgetSupport.appLocale)
         }
         .configurationDisplayName("Travel Counter")
         .description("Countries visited on your lock screen.")

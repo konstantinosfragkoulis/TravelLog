@@ -12,7 +12,6 @@
 
 import Testing
 import Foundation
-import SwiftData
 @testable import TravelLog
 
 /// Edit then Done with an untouched name, or re-picking a stay's current
@@ -175,56 +174,21 @@ struct TripDetailNoOpEditTests {
             #expect(!trip.keptByTemporaryHome)
         }
     }
-    @Test("category changes edit only the tapped physical rows", arguments: [false, true])
-    func categoryChangeUsesPhysicalRows(tappedFirst: Bool) throws {
-        let container = try TestSupport.makeInMemoryContainer()
-        let ctx = ModelContext(container)
-        let base = Date(timeIntervalSince1970: 1_735_484_800)
-        let tapped = Trip(startDate: base)
-        let twin = Trip(startDate: base)
-        twin.id = tapped.id
-        for row in tappedFirst ? [tapped, twin] : [twin, tapped] { ctx.insert(row) }
-        let stay = makeStay(start: base, category: .destination)
-        let stayTwin = makeStay(start: base, category: .destination)
-        stayTwin.id = stay.id
-        ctx.insert(stay)
-        ctx.insert(stayTwin)
-        stay.trip = tapped
-        stayTwin.trip = twin
-        tapped.aiGeneratedTitle = "Tapped title"
-        twin.aiGeneratedTitle = "Twin title"
-        try ctx.save()
-
-        #expect(TripDetailView.applyCategoryChange(
-            stayID: stay.id, stayIdentifier: stay.persistentModelID,
-            tripID: tapped.id, tripIdentifier: tapped.persistentModelID, newCategory: .transit, in: ctx))
-        #expect(stay.category == .transit)
-        #expect(stay.userOverridden)
-        #expect(tapped.userEdited)
-        #expect(tapped.aiGeneratedTitle == nil)
-        #expect(stayTwin.category == .destination)
-        #expect(!stayTwin.userOverridden)
-        #expect(!twin.userEdited)
-        #expect(twin.aiGeneratedTitle == "Twin title")
-    }
-
-    @Test("a moved or deleted stay is not replaced by its UUID twin", arguments: [false, true])
+    @Test("a moved or deleted stay rejects the change and edits nothing", arguments: [false, true])
     func categoryChangeRejectsStaleStay(deleted: Bool) throws {
         let container = try TestSupport.makeInMemoryContainer()
         let ctx = ModelContext(container)
         let base = Date(timeIntervalSince1970: 1_735_484_800)
         let trip = Trip(startDate: base)
         let elsewhere = Trip(startDate: base)
-        elsewhere.id = trip.id
         ctx.insert(trip)
         ctx.insert(elsewhere)
         let stay = makeStay(start: base, category: .destination)
-        let twin = makeStay(start: base, category: .destination)
-        twin.id = stay.id
+        let other = makeStay(start: base, category: .destination)
         ctx.insert(stay)
-        ctx.insert(twin)
+        ctx.insert(other)
         stay.trip = trip
-        twin.trip = trip
+        other.trip = trip
         try ctx.save()
         let stayID = stay.id
         let stayRow = stay.persistentModelID
@@ -234,7 +198,7 @@ struct TripDetailNoOpEditTests {
         #expect(!TripDetailView.applyCategoryChange(
             stayID: stayID, stayIdentifier: stayRow,
             tripID: trip.id, tripIdentifier: trip.persistentModelID, newCategory: .transit, in: ctx))
-        #expect(twin.category == .destination)
+        #expect(other.category == .destination)
         #expect(!trip.userEdited)
         #expect(!elsewhere.userEdited)
         #expect(!ctx.hasChanges)

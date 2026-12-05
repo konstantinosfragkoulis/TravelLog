@@ -9,7 +9,6 @@
 //
 
 import Foundation
-import SwiftData
 import Testing
 @testable import TravelLog
 
@@ -18,8 +17,8 @@ import Testing
 struct TitleTemporaryHomeTests {
 
     private typealias Place = (latitude: Double, longitude: Double)
-    private static let athens: Place = (37.9838, 23.7275)
-    private static let brussels: Place = (50.8503, 4.3517)
+    private static let calden: Place = (44.3, 12.9)
+    private static let elara: Place = (46.5, 2.5)
 
     private let base = Date(timeIntervalSinceReferenceDate: 777_017_600)
 
@@ -62,7 +61,7 @@ struct TitleTemporaryHomeTests {
             defer { begin = begin.addingTimeInterval(length + 3_600) }
             let stay = Stay(
                 startTime: begin, endTime: begin.addingTimeInterval(length),
-                centroidLatitude: 51.04954, centroidLongitude: 5.22606,
+                centroidLatitude: 46.3, centroidLongitude: 3.3,
                 h3IndexRes6: "trip-\(start)-\(index)", pingCount: 2,
                 distanceFromHomeKm: 100, pingIDs: [])
             context.insert(stay)
@@ -81,25 +80,25 @@ struct TitleTemporaryHomeTests {
         return trip.destinationSummary
     }
 
-    /// Athens is home throughout (the Home row's own locality is the suburb,
-    /// so "Athens" comes from home stays only). Brussels is a temporary home
+    /// Calden is home throughout (the Home row's own locality is the suburb,
+    /// so "Calden" comes from home stays only). Port Elara is a temporary home
     /// from day 200 to day 350, with one visit home on day 260.
     private func seedSemester(_ context: ModelContext) throws {
         let home = Home(
-            label: "Home", latitude: Self.athens.latitude, longitude: Self.athens.longitude,
+            label: "Home", latitude: Self.calden.latitude, longitude: Self.calden.longitude,
             startedAt: day(-1_000))
-        home.locality = "Palaió Fáliro"
+        home.locality = "Néa Sampléa"
         context.insert(home)
-        homeStay(context, day: 0, at: Self.athens, metro: "Athens")
-        homeStay(context, day: 260, at: Self.athens, metro: "Athens")
+        homeStay(context, day: 0, at: Self.calden, metro: "Calden")
+        homeStay(context, day: 260, at: Self.calden, metro: "Calden")
 
         let temporary = TemporaryHome(
-            label: "Erasmus", latitude: Self.brussels.latitude, longitude: Self.brussels.longitude,
+            label: "Semester", latitude: Self.elara.latitude, longitude: Self.elara.longitude,
             startedAt: day(200), endedAt: day(350))
-        temporary.locality = "Brussels"
+        temporary.locality = "Port Elara"
         context.insert(temporary)
         for offset in [201.0, 300, 349] {
-            homeStay(context, day: offset, at: Self.brussels, metro: "Brussels", by: temporary.id)
+            homeStay(context, day: offset, at: Self.elara, metro: "Port Elara", by: temporary.id)
         }
         try context.save()
         TripTitleStore.invalidateHomePlaceIndex()
@@ -111,26 +110,26 @@ struct TitleTemporaryHomeTests {
     func tripInsideDatesDropsBaseName() throws {
         let context = ModelContext(try TestSupport.makeInMemoryContainer())
         try seedSemester(context)
-        let weekend = try trip(context, from: 220, to: 223, visiting: ["Brussels", "Beringen"])
-        #expect(summary(of: weekend) == "Beringen")
+        let weekend = try trip(context, from: 220, to: 223, visiting: ["Port Elara", "Kostavo"])
+        #expect(summary(of: weekend) == "Kostavo")
     }
 
     @Test("a trip inside the temporary home's dates keeps the base's name when it is the only place")
     func tripInsideDatesKeepsOnlyName() throws {
         let context = ModelContext(try TestSupport.makeInMemoryContainer())
         try seedSemester(context)
-        let errand = try trip(context, from: 230, to: 231, visiting: ["Brussels"])
-        #expect(summary(of: errand) == "Brussels")
+        let errand = try trip(context, from: 230, to: 231, visiting: ["Port Elara"])
+        #expect(summary(of: errand) == "Port Elara")
     }
 
     @Test("a trip that straddles the temporary home's start or end drops the base's name")
     func tripOverlappingDatesDropsBaseName() throws {
         let context = ModelContext(try TestSupport.makeInMemoryContainer())
         try seedSemester(context)
-        let arriving = try trip(context, from: 198, to: 202, visiting: ["Brussels", "Beringen"])
-        let leaving = try trip(context, from: 349.5, to: 352, visiting: ["Brussels", "Beringen"])
-        #expect(summary(of: arriving) == "Beringen")
-        #expect(summary(of: leaving) == "Beringen")
+        let arriving = try trip(context, from: 198, to: 202, visiting: ["Port Elara", "Kostavo"])
+        let leaving = try trip(context, from: 349.5, to: 352, visiting: ["Port Elara", "Kostavo"])
+        #expect(summary(of: arriving) == "Kostavo")
+        #expect(summary(of: leaving) == "Kostavo")
     }
 
     // MARK: - A trip at the base
@@ -144,22 +143,22 @@ struct TitleTemporaryHomeTests {
     func tripMostlyAtTheBaseKeepsTheBaseName() async throws {
         let context = ModelContext(try TestSupport.makeInMemoryContainer())
         try seedSemester(context)
-        // A trip the declaration kept whole: 30 hours in Brussels, 3 in Beringen.
-        let kept = try trip(context, from: 220, to: 223, visiting: ["Brussels", "Beringen"],
+        // A trip the declaration kept whole: 30 hours in Port Elara, 3 in Kostavo.
+        let kept = try trip(context, from: 220, to: 223, visiting: ["Port Elara", "Kostavo"],
                             hours: [30, 3])
-        #expect(summary(of: kept) == "Brussels, Beringen")
-        #expect(titleHomeNames(of: kept, in: context) == ["athens", "palaio faliro"])
+        #expect(summary(of: kept) == "Port Elara, Kostavo")
+        #expect(titleHomeNames(of: kept, in: context) == ["calden", "nea samplea"])
     }
 
     @Test("a side trip from the base still drops a short stop named like the base, in the place list and in the title paths")
     func sideTripStillDropsAShortStopNamedLikeTheBase() async throws {
         let context = ModelContext(try TestSupport.makeInMemoryContainer())
         try seedSemester(context)
-        // An hour at a station in the Brussels metro on the way to Beringen.
-        let side = try trip(context, from: 220, to: 223, visiting: ["Brussels", "Beringen"],
+        // An hour at a station in the Port Elara metro on the way to Kostavo.
+        let side = try trip(context, from: 220, to: 223, visiting: ["Port Elara", "Kostavo"],
                             hours: [1, 30])
-        #expect(summary(of: side) == "Beringen")
-        #expect(titleHomeNames(of: side, in: context) == ["athens", "brussels", "palaio faliro"])
+        #expect(summary(of: side) == "Kostavo")
+        #expect(titleHomeNames(of: side, in: context) == ["calden", "nea samplea", "port elara"])
     }
 
     @Test("the real home's name is dropped from a trip however much of the trip was spent there, with a temporary home in the store")
@@ -167,20 +166,20 @@ struct TitleTemporaryHomeTests {
         let context = ModelContext(try TestSupport.makeInMemoryContainer())
         try seedSemester(context)
         // Inside the temporary home's dates, 40 days from the visit home on day 260.
-        let nearHome = try trip(context, from: 300.5, to: 303, visiting: ["Athens", "Aegina"],
+        let nearHome = try trip(context, from: 300.5, to: 303, visiting: ["Calden", "Marenza"],
                                 hours: [30, 3])
-        #expect(summary(of: nearHome) == "Aegina")
+        #expect(summary(of: nearHome) == "Marenza")
     }
 
     @Test("with no temporary home the home names are the same whatever the trip's destinations are")
     func noTemporaryHomeIgnoresTheDestinations() throws {
         let context = ModelContext(try TestSupport.makeInMemoryContainer())
-        let brussels = Home(
-            label: "Brussels", latitude: Self.brussels.latitude, longitude: Self.brussels.longitude,
+        let elara = Home(
+            label: "Port Elara", latitude: Self.elara.latitude, longitude: Self.elara.longitude,
             startedAt: day(200))
-        brussels.locality = "Brussels"
-        context.insert(brussels)
-        homeStay(context, day: 201, at: Self.brussels, metro: "Brussels")
+        elara.locality = "Port Elara"
+        context.insert(elara)
+        homeStay(context, day: 201, at: Self.elara, metro: "Port Elara")
         try context.save()
         TripTitleStore.invalidateHomePlaceIndex()
 
@@ -188,13 +187,13 @@ struct TitleTemporaryHomeTests {
             tripStart: day(220), tripEnd: day(223), in: context)
         let atHome = try TripTitleStore.homePlaceNames(
             tripStart: day(220), tripEnd: day(223),
-            destinations: { [("Brussels", 1_800), ("Beringen", 180)] }, in: context)
-        #expect(plain == ["brussels"])
+            destinations: { [("Port Elara", 1_800), ("Kostavo", 180)] }, in: context)
+        #expect(plain == ["port elara"])
         #expect(atHome == plain)
-        // A trip that is nearly all Brussels still loses the real home's name.
-        let mostly = try trip(context, from: 220, to: 223, visiting: ["Brussels", "Beringen"],
+        // A trip that is nearly all Port Elara still loses the real home's name.
+        let mostly = try trip(context, from: 220, to: 223, visiting: ["Port Elara", "Kostavo"],
                               hours: [30, 3])
-        #expect(summary(of: mostly) == "Beringen")
+        #expect(summary(of: mostly) == "Kostavo")
     }
 
     // MARK: - Outside the dates
@@ -203,41 +202,41 @@ struct TitleTemporaryHomeTests {
     func tripBeforeStartKeepsBaseName() throws {
         let context = ModelContext(try TestSupport.makeInMemoryContainer())
         try seedSemester(context)
-        let flatHunting = try trip(context, from: 137, to: 140, visiting: ["Brussels", "Beringen"])
-        #expect(summary(of: flatHunting) == "Brussels, Beringen")
+        let flatHunting = try trip(context, from: 137, to: 140, visiting: ["Port Elara", "Kostavo"])
+        #expect(summary(of: flatHunting) == "Port Elara, Kostavo")
         let names = try TripTitleStore.homePlaceNames(
             tripStart: day(137), tripEnd: day(140), in: context)
-        #expect(!names.contains("brussels"))
+        #expect(!names.contains("port elara"))
     }
 
     @Test("a trip 60 days after the temporary home ends keeps the base's name")
     func tripAfterEndKeepsBaseName() throws {
         let context = ModelContext(try TestSupport.makeInMemoryContainer())
         try seedSemester(context)
-        let reunion = try trip(context, from: 410, to: 413, visiting: ["Brussels", "Beringen"])
-        #expect(summary(of: reunion) == "Brussels, Beringen")
+        let reunion = try trip(context, from: 410, to: 413, visiting: ["Port Elara", "Kostavo"])
+        #expect(summary(of: reunion) == "Port Elara, Kostavo")
         let names = try TripTitleStore.homePlaceNames(
             tripStart: day(410), tripEnd: day(413), in: context)
-        #expect(!names.contains("brussels"))
+        #expect(!names.contains("port elara"))
     }
 
     // MARK: - Recorded owner
 
-    /// A Brussels home stay on day 210, inside the dates, that the real Home
+    /// A Port Elara home stay on day 210, inside the dates, that the real Home
     /// recorded (nil) or whose recorded owner has no row here.
     @Test("a home stay at the base is named by its record, never the nearest centre: the real Home's feeds the 180-day window, an unsynced owner's names nothing",
           arguments: [false, true])
     func homeStayAtTheBaseReadsItsRecord(unsynced: Bool) throws {
         let context = ModelContext(try TestSupport.makeInMemoryContainer())
         try seedSemester(context)
-        homeStay(context, day: 210, at: Self.brussels, metro: "Brussels", by: unsynced ? UUID() : nil)
+        homeStay(context, day: 210, at: Self.elara, metro: "Port Elara", by: unsynced ? UUID() : nil)
         try context.save()
         TripTitleStore.invalidateHomePlaceIndex()
 
         // 73 days before the stay, outside the temporary home's dates.
         let names = try TripTitleStore.homePlaceNames(
             tripStart: day(137), tripEnd: day(140), in: context)
-        #expect(names.contains("brussels") == !unsynced)
+        #expect(names.contains("port elara") == !unsynced)
     }
 
     // MARK: - The real Home
@@ -247,15 +246,15 @@ struct TitleTemporaryHomeTests {
         let context = ModelContext(try TestSupport.makeInMemoryContainer())
         try seedSemester(context)
         // 100 days after the day-0 home stay.
-        let spring = try trip(context, from: 100, to: 102, visiting: ["Athens", "Aegina"])
+        let spring = try trip(context, from: 100, to: 102, visiting: ["Calden", "Marenza"])
         // 140 days after the visit home on day 260, which lies inside the
         // temporary home's dates and is still the real Home's stay.
-        let afterVisit = try trip(context, from: 400, to: 402, visiting: ["Athens", "Aegina"])
+        let afterVisit = try trip(context, from: 400, to: 402, visiting: ["Calden", "Marenza"])
         // 200 days after that visit: outside the window.
-        let muchLater = try trip(context, from: 460, to: 462, visiting: ["Athens", "Aegina"])
-        #expect(summary(of: spring) == "Aegina")
-        #expect(summary(of: afterVisit) == "Aegina")
-        #expect(summary(of: muchLater) == "Athens, Aegina")
+        let muchLater = try trip(context, from: 460, to: 462, visiting: ["Calden", "Marenza"])
+        #expect(summary(of: spring) == "Marenza")
+        #expect(summary(of: afterVisit) == "Marenza")
+        #expect(summary(of: muchLater) == "Calden, Marenza")
     }
 
     // MARK: - No temporary home
@@ -286,25 +285,25 @@ struct TitleTemporaryHomeTests {
     @Test("with no temporary home every trip window gets the home names it got before")
     func noTemporaryHomeMatchesTheOldRule() throws {
         let context = ModelContext(try TestSupport.makeInMemoryContainer())
-        // The same places as the semester, declared the old way: Brussels
+        // The same places as the semester, declared the old way: Port Elara
         // as a second Home that ended.
-        let athens = Home(
-            label: "Home", latitude: Self.athens.latitude, longitude: Self.athens.longitude,
+        let calden = Home(
+            label: "Home", latitude: Self.calden.latitude, longitude: Self.calden.longitude,
             startedAt: day(-1_000))
-        athens.locality = "Palaió Fáliro"
-        context.insert(athens)
-        let brussels = Home(
-            label: "Brussels", latitude: Self.brussels.latitude, longitude: Self.brussels.longitude,
+        calden.locality = "Néa Sampléa"
+        context.insert(calden)
+        let elara = Home(
+            label: "Port Elara", latitude: Self.elara.latitude, longitude: Self.elara.longitude,
             startedAt: day(200))
-        brussels.locality = "Brussels"
-        brussels.endedAt = day(350)
-        context.insert(brussels)
+        elara.locality = "Port Elara"
+        elara.endedAt = day(350)
+        context.insert(elara)
         context.insert(Home(label: "Unnamed", latitude: 0, longitude: 0, startedAt: day(-50)))
-        homeStay(context, day: 0, at: Self.athens, metro: "Athens")
-        homeStay(context, day: 260, at: Self.athens, metro: "Athens")
-        homeStay(context, day: 270, at: Self.athens, metro: nil)
+        homeStay(context, day: 0, at: Self.calden, metro: "Calden")
+        homeStay(context, day: 260, at: Self.calden, metro: "Calden")
+        homeStay(context, day: 270, at: Self.calden, metro: nil)
         for offset in [201.0, 300, 349] {
-            homeStay(context, day: offset, at: Self.brussels, metro: "Brussels")
+            homeStay(context, day: offset, at: Self.elara, metro: "Port Elara")
         }
         try context.save()
         TripTitleStore.invalidateHomePlaceIndex()
@@ -323,10 +322,10 @@ struct TitleTemporaryHomeTests {
             }
         }
         // The matrix crosses every combination the store can produce.
-        #expect(distinct.contains(["palaio faliro"]))
-        #expect(distinct.contains(["palaio faliro", "athens"]))
-        #expect(distinct.contains(["palaio faliro", "athens", "brussels"]))
-        #expect(distinct.contains(["palaio faliro", "brussels"]))
+        #expect(distinct.contains(["nea samplea"]))
+        #expect(distinct.contains(["nea samplea", "calden"]))
+        #expect(distinct.contains(["nea samplea", "calden", "port elara"]))
+        #expect(distinct.contains(["nea samplea", "port elara"]))
     }
 
     // MARK: - Invalidation
@@ -335,16 +334,16 @@ struct TitleTemporaryHomeTests {
     func temporaryHomeEditInvalidatesIndex() throws {
         let context = ModelContext(try TestSupport.makeInMemoryContainer())
         let temporary = TemporaryHome(
-            label: "Erasmus", latitude: Self.brussels.latitude, longitude: Self.brussels.longitude,
+            label: "Semester", latitude: Self.elara.latitude, longitude: Self.elara.longitude,
             startedAt: day(200), endedAt: day(350))
-        temporary.locality = "Brussels"
+        temporary.locality = "Port Elara"
         context.insert(temporary)
         try context.save()
         TripTitleStore.invalidateHomePlaceIndex()
 
         // With no home stay yet, the row's own place name already applies.
         #expect(try TripTitleStore.homePlaceNames(
-            tripStart: day(220), tripEnd: day(223), in: context) == ["brussels"])
+            tripStart: day(220), tripEnd: day(223), in: context) == ["port elara"])
 
         temporary.endedAt = day(210)
         try context.save()

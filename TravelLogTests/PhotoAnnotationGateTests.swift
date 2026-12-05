@@ -1,5 +1,4 @@
 import Foundation
-import SwiftData
 import Testing
 @testable import TravelLog
 
@@ -58,24 +57,22 @@ struct PhotoAnnotationGateTests {
         #expect(try ModelContext(container).fetchCount(FetchDescriptor<PinnedPhoto>()) == 1)
     }
 
-    @Test("Opening Wrapped saves viewedAt for physical twins and preserves first view")
+    @Test("Opening Wrapped saves viewedAt durably and preserves the first view")
     func viewedStampIsDurable() async throws {
         let container = try TestSupport.makeInMemoryContainer()
         let context = ModelContext(container)
-        let first = YearWrapped(year: 2025)
-        let twin = YearWrapped(year: 2025)
-        twin.id = first.id
-        context.insert(first)
-        context.insert(twin)
+        context.insert(YearWrapped(year: 2025))
         let old = Date(timeIntervalSince1970: 1_700_000_000)
-        let viewed = YearWrapped(year: 2025)
+        let viewed = YearWrapped(year: 2024)
         viewed.viewedAt = old
         context.insert(viewed)
         try context.save()
-        await WrappedView.stampViewed(year: 2025, in: container, gate: PipelineGate(forTesting: ()))
+        for year in [2025, 2024] {
+            await WrappedView.stampViewed(year: year, in: container, gate: PipelineGate(forTesting: ()))
+        }
         let rows = try ModelContext(container).fetch(FetchDescriptor<YearWrapped>())
-        #expect(rows.count == 3)
-        #expect(rows.allSatisfy { $0.viewedAt != nil })
-        #expect(rows.first { $0.id == viewed.id }?.viewedAt == old)
+        #expect(rows.count == 2)
+        #expect(rows.first { $0.year == 2025 }?.viewedAt != nil)
+        #expect(rows.first { $0.year == 2024 }?.viewedAt == old)
     }
 }

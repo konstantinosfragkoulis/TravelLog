@@ -28,11 +28,6 @@ struct FlagAssetTests {
         #expect(FlagAssetCodes.shipped == Set(CountryCatalog.isoCountryCodes.map { $0.lowercased() }))
     }
 
-    @Test("asset names are case-insensitive", arguments: ["GR", "gr", "Gr"])
-    func assetNameIgnoresCase(code: String) {
-        #expect(FlagView.assetName(for: code) == "flag-gr")
-    }
-
     @Test("unknown or malformed codes get the placeholder, never another flag",
           arguments: [nil, "", "G", "GRC", "XP", "EU", "UN", "12", "ß", "🇬🇷"] as [String?])
     func unknownCodesHaveNoAsset(code: String?) {

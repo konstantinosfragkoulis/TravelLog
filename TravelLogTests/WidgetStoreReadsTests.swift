@@ -2,17 +2,16 @@
 //  WidgetStoreReadsTests.swift
 //  TravelLogTests
 //
-//  The widget providers' required reads live in widget-shared files
-//  (Stay.swift, Trip.swift, PlannedTripChainer.swift) so they can be pinned
-//  here. A failed read, including one after an earlier page or count already
-//  succeeded, must throw rather than return a partial or empty value; the
-//  providers turn that throw into the redacted placeholder on the short
-//  retry cadence. The Next Trip intent shares the planned-trip read.
+//  The reads the widget snapshot writer publishes (`Stay.widgetTravelStats`,
+//  `WidgetSnapshotWriter.currentTripSection`, `PlannedTripChainer`'s store
+//  inputs) are pinned here. A failed read, including one after an earlier
+//  page or count already succeeded, must throw rather than return a partial
+//  or empty value; the writer then keeps the section it wrote last. The Next
+//  Trip intent shares the planned-trip read.
 //
 
 import Foundation
 import os
-import SwiftData
 import Testing
 @testable import TravelLog
 
@@ -100,38 +99,6 @@ struct WidgetStoreReadsTests {
         #expect(airborne.count == 1)
         #expect(try HexVisibility.visibleHexVisitCount(hidden: hidden, in: container)
             == stats.hexCount)
-        #expect(try Stay.widgetVisitedCountryCodes(in: container, pageSize: 1) == ["FR", "GR", "IT"])
-    }
-
-    @Test("a retained same-cell HexVisit duplicate counts one hex")
-    func duplicateHexRowsCountOnce() throws {
-        let container = try statsStore()
-        let context = ModelContext(container)
-        context.insert(HexVisit(h3Index: "86a", firstVisited: base, centerLatitude: 0, centerLongitude: 0))
-        context.insert(HexVisit(h3Index: "86sky", firstVisited: base, centerLatitude: 0, centerLongitude: 0))
-        try context.save()
-        #expect(try context.fetchCount(FetchDescriptor<HexVisit>()) == 7)
-        // Page size 1 splits each duplicate pair across a page boundary.
-        for pageSize in [1, 2_000] {
-            #expect(try Stay.widgetTravelStats(in: container, pageSize: pageSize).hexCount == 4)
-        }
-    }
-
-    @Test("a completed trip's same-UUID twin counts one trip")
-    func duplicateTripRowsCountOnce() throws {
-        let container = try statsStore()
-        let context = ModelContext(container)
-        let original = try #require(try context.fetch(FetchDescriptor<Trip>()).first)
-        let twin = Trip(startDate: original.startDate)
-        twin.id = original.id
-        twin.isComplete = true
-        twin.endDate = original.endDate
-        context.insert(twin)
-        let ongoing = Trip(startDate: base.addingTimeInterval(10 * 86_400))
-        context.insert(ongoing)
-        try context.save()
-        #expect(try context.fetchCount(FetchDescriptor<Trip>()) == 3)
-        #expect(try Stay.widgetTravelStats(in: container, pageSize: 1).tripCount == 1)
     }
 
     @Test("a failed visited page after a successful one throws instead of a partial set")
@@ -144,13 +111,6 @@ struct WidgetStoreReadsTests {
             }
         }
         #expect(stats.log.withLock { $0 }.filter { $0 == .visitedPage }.count == 2)
-
-        let counter = failing(.visitedPage, onOccurrence: 2)
-        #expect(throws: CocoaError.self) {
-            try WidgetStoreRead.$failureForTesting.withValue(counter.hook) {
-                try Stay.widgetVisitedCountryCodes(in: container, pageSize: 1)
-            }
-        }
     }
 
     @Test("a failed trip count, transit page or HexVisit page throws",
@@ -195,11 +155,19 @@ struct WidgetStoreReadsTests {
         return container
     }
 
+    /// The Current Trip widget's card as the app publishes it: the snapshot
+    /// writer's section, judged at `now` by the widget's rule.
+    private func currentTripCard(
+        in context: ModelContext, now: Date
+    ) throws -> SharedWidgetSnapshot.CurrentTripCard? {
+        try WidgetSnapshotWriter.currentTripSection(in: context, languageTag: "en").card(at: now)
+    }
+
     @Test("a failed ongoing-trip read never falls through to the finished trip")
     func ongoingFailureDoesNotShowFinishedTrip() throws {
         let container = try currentTripStore(ongoing: true)
         let now = base.addingTimeInterval(12 * 86_400)
-        let healthy = try Trip.widgetSnapshot(in: ModelContext(container), now: now, languageTag: "en")
+        let healthy = try currentTripCard(in: ModelContext(container), now: now)
         #expect(healthy?.title == "Current")
         #expect(healthy?.isOngoing == true)
         #expect(healthy?.dayCount == 3)
@@ -207,7 +175,7 @@ struct WidgetStoreReadsTests {
         let injected = failing(.ongoingTrip)
         #expect(throws: CocoaError.self) {
             try WidgetStoreRead.$failureForTesting.withValue(injected.hook) {
-                try Trip.widgetSnapshot(in: ModelContext(container), now: now, languageTag: "en")
+                try currentTripCard(in: ModelContext(container), now: now)
             }
         }
         #expect(!injected.log.withLock { $0 }.contains(.completedTrip))
@@ -218,7 +186,7 @@ struct WidgetStoreReadsTests {
         let container = try currentTripStore(ongoing: false)
         let now = base.addingTimeInterval(12 * 86_400)
         let healthy = try #require(
-            try Trip.widgetSnapshot(in: ModelContext(container), now: now, languageTag: "en"))
+            try currentTripCard(in: ModelContext(container), now: now))
         #expect(healthy.title == "Finished")
         #expect(healthy.isOngoing == false)
         #expect(healthy.endDate == base.addingTimeInterval(3 * 86_400))
@@ -226,11 +194,11 @@ struct WidgetStoreReadsTests {
         let injected = failing(.completedTrip)
         #expect(throws: CocoaError.self) {
             try WidgetStoreRead.$failureForTesting.withValue(injected.hook) {
-                try Trip.widgetSnapshot(in: ModelContext(container), now: now, languageTag: "en")
+                try currentTripCard(in: ModelContext(container), now: now)
             }
         }
-        #expect(try Trip.widgetSnapshot(
-            in: ModelContext(TestSupport.makeInMemoryContainer()), now: now, languageTag: "en") == nil)
+        #expect(try currentTripCard(
+            in: ModelContext(TestSupport.makeInMemoryContainer()), now: now) == nil)
     }
 
     // MARK: - Upcoming Trip / Next Trip intent

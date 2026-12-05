@@ -11,7 +11,6 @@
 import AppIntents
 import CoreSpotlight
 import Foundation
-import SwiftData
 import UniformTypeIdentifiers
 
 // MARK: - TripEntity
@@ -20,8 +19,8 @@ import UniformTypeIdentifiers
 /// (models never cross an isolation boundary; only value copies do).
 ///
 /// **Identity caveat** (mirrors `PinnedTripsStorage`): `Trip.id` is stable
-/// and syncs through CloudKit (the classifier reuses the ongoing trip's row
-/// in place), but Settings → "Rebuild Trip History" re-mints every
+/// and unique in the store (the classifier reuses the ongoing trip's row in
+/// place), but Settings → "Rebuild Trip History" re-mints every
 /// non-user-edited trip, and merges or deletes retire ids.
 /// Consumers must treat a UUID that no longer resolves as a soft miss
 /// (`TripEntityQuery.entities(for:)` silently drops it; `SpotlightIndexer`
@@ -35,11 +34,10 @@ nonisolated struct TripEntity: AppEntity, IndexedEntity {
     static let typeDisplayRepresentation = TypeDisplayRepresentation(name: "Trip")
     static let defaultQuery = TripEntityQuery()
 
-    /// The trip's UUID and, for an entity that shows one physical row (a
-    /// search result, the trip on screen), that row (`TripEntityID`).
+    /// The trip's UUID (`TripEntityID`).
     let id: TripEntityID
 
-    /// `Trip.id`, the logical identity favorites and photo choices key on.
+    /// `Trip.id`, the identity favorites and photo choices key on.
     var tripID: UUID { id.tripID }
 
     /// `Trip.displayName` at snapshot time (custom name > AI title >
@@ -189,61 +187,35 @@ nonisolated struct TripEntity: AppEntity, IndexedEntity {
 
 // MARK: - TripEntityID
 
-/// A `TripEntity`'s identity. `Trip.id` is not unique: two physical rows can
-/// share it (converged imports) and differ in name, stays and dates. An
-/// entity built from one row (a search result, the trip on screen) carries
-/// that row, and resolves to exactly it or to nothing: when the row is gone,
-/// no twin stands in for it. A UUID-only identity (Spotlight items, saved
-/// Shortcuts, Favorites, Where Was I) resolves to its twins' representative
-/// (`TripEntityFetcher.representative(of:)`), or to nothing when the twins
-/// disagree.
-///
-/// The identifier string is the UUID, so UUID-only identities stay what
-/// earlier builds donated and saved; a row adds "~" and the row's
-/// `PersistentIdentifier` as base64url JSON.
+/// A `TripEntity`'s identity: the trip's UUID, which the store keeps unique
+/// (one row per `Trip.id`). The identifier string is the UUID, as earlier
+/// builds donated and saved it for Spotlight items, Shortcuts, Favorites and
+/// Where Was I. An earlier build also wrote "UUID~token" for a row that
+/// shared its UUID with a twin; such a string resolves to its UUID's trip,
+/// the only row that UUID can name now.
 nonisolated struct TripEntityID: Hashable, Sendable, EntityIdentifierConvertible {
     let tripID: UUID
-    let row: PersistentIdentifier?
 
-    init(tripID: UUID, row: PersistentIdentifier? = nil) {
+    init(tripID: UUID) {
         self.tripID = tripID
-        self.row = row
     }
 
-    private static let separator: Character = "~"
-
-    var entityIdentifierString: String {
-        guard let row, let token = Self.token(for: row) else { return tripID.uuidString }
-        return "\(tripID.uuidString)\(Self.separator)\(token)"
+    /// The row is the trip itself now that ids are unique: kept only for
+    /// callers not yet moved to `init(tripID:)`.
+    @available(*, deprecated, message: "Trip ids are unique: use init(tripID:)")
+    init(tripID: UUID, row: PersistentIdentifier?) {
+        self.init(tripID: tripID)
     }
 
-    /// nil for a string that is no UUID, or whose row part does not decode:
-    /// a row identity never degrades to the UUID's representative.
+    private static let legacyRowSeparator: Character = "~"
+
+    var entityIdentifierString: String { tripID.uuidString }
+
+    /// nil for a string that does not start with a UUID.
     static func entityIdentifier(for entityIdentifierString: String) -> TripEntityID? {
-        let parts = entityIdentifierString.split(separator: separator, maxSplits: 1)
-        guard let first = parts.first, let tripID = UUID(uuidString: String(first)) else { return nil }
-        guard parts.count == 2 else { return TripEntityID(tripID: tripID) }
-        guard let row = row(fromToken: String(parts[1])) else { return nil }
-        return TripEntityID(tripID: tripID, row: row)
-    }
-
-    static func token(for row: PersistentIdentifier) -> String? {
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = .sortedKeys
-        guard let data = try? encoder.encode(row) else { return nil }
-        return data.base64EncodedString()
-            .replacingOccurrences(of: "+", with: "-")
-            .replacingOccurrences(of: "/", with: "_")
-            .replacingOccurrences(of: "=", with: "")
-    }
-
-    static func row(fromToken token: String) -> PersistentIdentifier? {
-        var base64 = token
-            .replacingOccurrences(of: "-", with: "+")
-            .replacingOccurrences(of: "_", with: "/")
-        base64 += String(repeating: "=", count: (4 - base64.count % 4) % 4)
-        guard let data = Data(base64Encoded: base64) else { return nil }
-        return try? JSONDecoder().decode(PersistentIdentifier.self, from: data)
+        let uuidPart = entityIdentifierString.split(separator: legacyRowSeparator, maxSplits: 1).first
+        guard let uuidPart, let tripID = UUID(uuidString: String(uuidPart)) else { return nil }
+        return TripEntityID(tripID: tripID)
     }
 }
 
@@ -319,18 +291,16 @@ nonisolated struct TripEntityQuery: EntityQuery, EnumerableEntityQuery, EntitySt
 /// Off-main fetch + snapshot reduction for `TripEntity` — the
 /// `StatsAggregator` pattern: a `nonisolated` enum whose synchronous
 /// functions open their OWN `ModelContext(container)`, touch only stored
-/// properties (macro accessors are nonisolated) plus the hand-marked
-/// `nonisolated` derived members (`Trip.displayName`), and discard the
-/// models on the same executor. Only Sendable `TripEntity` values escape.
+/// properties plus the hand-marked `nonisolated` derived members
+/// (`Trip.displayName`), and discard the models on the same executor. Only
+/// Sendable `TripEntity` values escape.
 ///
 /// Static functions take the container as a parameter so tests can drive
 /// them against `TestSupport.makeInMemoryContainer()`.
 nonisolated enum TripEntityFetcher {
 
-    /// Every trip, newest first: one UUID-only entity per `Trip.id`, showing
-    /// its twins' representative, and one entity per row of twins that
-    /// disagree (`entities(forTwins:)`). Throws on a failed fetch so a read
-    /// failure is never mistaken for an empty library.
+    /// Every trip, newest first. Throws on a failed fetch so a read failure
+    /// is never mistaken for an empty library.
     static func allEntities(container: ModelContainer) throws -> [TripEntity] {
         let context = ModelContext(container)
         var descriptor = FetchDescriptor<Trip>(
@@ -340,20 +310,17 @@ nonisolated enum TripEntityFetcher {
         // its title variants: one batched fetch each instead of one per trip.
         descriptor.relationshipKeyPathsForPrefetching = [\.stays, \.localizedTitles]
         try IntentRead.check(.tripEntities)
-        return groupedByID(try context.fetch(descriptor)).flatMap { entities(forTwins: $0) }
+        return try context.fetch(descriptor).map { entity(from: $0) }
     }
 
-    /// UUID-only identities (`TripEntityID`) for `ids`, as `entities(for:)`
-    /// resolves them.
+    /// The entities for `ids`, as `entities(for:)` resolves them.
     static func entities(for ids: [UUID], container: ModelContainer) throws -> [TripEntity] {
         try entities(for: ids.map { TripEntityID(tripID: $0) }, container: container)
     }
 
-    /// Resolve specific identities, preserving the input order. A row
-    /// identity resolves to that row only; a UUID-only one to its twins'
-    /// representative. Unknown ones (churned ongoing-trip UUIDs, stale
-    /// Spotlight entries, a row since deleted) and UUIDs whose twins
-    /// disagree are dropped silently — the system treats a missing entity as
+    /// Resolve specific identities, preserving the input order. Unknown ones
+    /// (churned ongoing-trip UUIDs, stale Spotlight entries, a trip since
+    /// deleted) are dropped silently — the system treats a missing entity as
     /// "no longer exists". A failed fetch throws instead, so it never reads
     /// as every trip gone.
     static func entities(for identifiers: [TripEntityID], container: ModelContainer) throws -> [TripEntity] {
@@ -362,107 +329,34 @@ nonisolated enum TripEntityFetcher {
         let context = ModelContext(container)
         let predicate = #Predicate<Trip> { wanted.contains($0.id) }
         try IntentRead.check(.tripEntities)
-        // `Trip.id` has no uniqueness constraint (CloudKit forbids
-        // `@Attribute(.unique)`), so one id can hold several rows.
-        let rowsByID = Dictionary(grouping: try context.fetch(FetchDescriptor<Trip>(predicate: predicate)), by: \.id)
+        let rows = try context.fetch(FetchDescriptor<Trip>(predicate: predicate))
+        let rowsByID = Dictionary(rows.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         return identifiers.compactMap { identifier in
-            guard let trip = resolve(identifier, among: rowsByID[identifier.tripID] ?? []) else { return nil }
+            guard let trip = rowsByID[identifier.tripID] else { return nil }
             return entity(from: trip, id: identifier)
         }
     }
 
-    /// The row `identifier` names among the rows sharing its UUID: its own
-    /// row, never a twin, or for a UUID-only identity the representative.
+    /// The live row `identifier` names among `rows`, or nil.
     static func resolve(_ identifier: TripEntityID, among rows: [Trip]) -> Trip? {
-        let live = rows.filter { !$0.isDeleted && $0.id == identifier.tripID }
-        guard let row = identifier.row else { return representative(of: live) }
-        let token = TripEntityID.token(for: row)
-        return live.first { $0.persistentModelID == row || (token != nil && TripEntityID.token(for: $0.persistentModelID) == token) }
-    }
-
-    /// The row a UUID-only route opens among rows sharing one `Trip.id`:
-    /// the only populated one (an empty twin is a shell), or, when several
-    /// are populated (or none is), one of them only if they hold the same
-    /// stays under the same name, picked by row identifier so every caller
-    /// agrees. Twins that disagree have no representative: opening either
-    /// could show a trip the route never meant.
-    static func representative(of rows: [Trip]) -> Trip? {
-        let live = rows.filter { !$0.isDeleted }
-        let populated = live.filter { !($0.stays ?? []).isEmpty }
-        let candidates = populated.isEmpty ? live : populated
-        guard let first = candidates.first else { return nil }
-        guard candidates.count > 1 else { return first }
-        func signature(_ trip: Trip) -> (Set<UUID>, String, Date, Date?) {
-            (Set((trip.stays ?? []).map(\.id)), trip.displayName(languageTag: "en"), trip.startDate, trip.endDate)
-        }
-        let reference = signature(first)
-        guard candidates.dropFirst().allSatisfy({ signature($0) == reference }) else { return nil }
-        return candidates.min { (TripEntityID.token(for: $0.persistentModelID) ?? "") < (TripEntityID.token(for: $1.persistentModelID) ?? "") }
-    }
-
-    /// The entities one `Trip.id` lists as: its representative under the
-    /// UUID-only identity, or, when its twins disagree, each populated row
-    /// (every row when none is) under its own row identity.
-    static func entities(forTwins rows: [Trip]) -> [TripEntity] {
-        guard let first = rows.first else { return [] }
-        if let representative = representative(of: rows) {
-            return [entity(from: representative, id: TripEntityID(tripID: first.id))]
-        }
-        let populated = rows.filter { !$0.isDeleted && !($0.stays ?? []).isEmpty }
-        return (populated.isEmpty ? rows.filter { !$0.isDeleted } : populated).map {
-            entity(from: $0, id: TripEntityID(tripID: $0.id, row: $0.persistentModelID))
-        }
-    }
-
-    /// Rows grouped by `Trip.id`, in the order each id first appears.
-    private static func groupedByID(_ trips: [Trip]) -> [[Trip]] {
-        var indexByID: [UUID: Int] = [:]
-        var groups: [[Trip]] = []
-        for trip in trips {
-            if let index = indexByID[trip.id] {
-                groups[index].append(trip)
-            } else {
-                indexByID[trip.id] = groups.count
-                groups.append([trip])
-            }
-        }
-        return groups
+        rows.first { !$0.isDeleted && $0.id == identifier.tripID }
     }
 
     /// The most recently started trips (ongoing first by virtue of the
     /// start-date sort) — feeds `suggestedEntities` for Shortcuts pickers.
-    /// `limit` counts distinct `Trip.id`s, so twins never crowd out another
-    /// trip: a page that held twins is followed by the next one. Each id
-    /// lists as `entities(forTwins:)` lists it.
     static func recentEntities(limit: Int, container: ModelContainer) throws -> [TripEntity] {
         guard limit > 0 else { return [] }
         let context = ModelContext(container)
-        // The id tiebreak keeps offset pages consistent across fetches.
         var descriptor = FetchDescriptor<Trip>(
             sortBy: [SortDescriptor(\Trip.startDate, order: .reverse), SortDescriptor(\Trip.id)]
         )
         descriptor.fetchLimit = limit
         try IntentRead.check(.tripEntities)
-        var seen = Set<UUID>()
-        var ids: [UUID] = []
-        while ids.count < limit {
-            let page = try context.fetch(descriptor)
-            for trip in page where ids.count < limit && seen.insert(trip.id).inserted {
-                ids.append(trip.id)
-            }
-            guard page.count == limit else { break }
-            descriptor.fetchOffset = (descriptor.fetchOffset ?? 0) + page.count
-        }
-        let wanted = Set(ids)
-        let rowsByID = Dictionary(
-            grouping: try context.fetch(FetchDescriptor<Trip>(predicate: #Predicate<Trip> { wanted.contains($0.id) })),
-            by: \.id)
-        return ids.flatMap { entities(forTwins: rowsByID[$0] ?? []) }
+        return try context.fetch(descriptor).map { entity(from: $0) }
     }
 
-    /// Snapshot one trip under `id` (the trip's UUID-only identity when
-    /// nil). Reads stored fields and `nonisolated` members only — safe from
-    /// any executor.
+    /// Snapshot one trip under `id` (the trip's own when nil). Reads stored
+    /// fields and `nonisolated` members only — safe from any executor.
     static func entity(
         from trip: Trip,
         id: TripEntityID? = nil,

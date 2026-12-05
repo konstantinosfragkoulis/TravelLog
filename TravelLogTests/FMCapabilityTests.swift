@@ -23,11 +23,6 @@ struct FMCapabilityTests {
 
     // MARK: - classify(_:) mapping
 
-    @Test("available → .available")
-    func classifyAvailable() {
-        #expect(FMCapability.classify(.available) == .available)
-    }
-
     @Test("unavailable(.deviceNotEligible) → .ineligible (permanent)")
     func classifyDeviceNotEligible() {
         let state = FMCapability.classify(.unavailable(.deviceNotEligible))

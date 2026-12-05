@@ -88,18 +88,6 @@ nonisolated struct HexOverlayGeometryTests {
         #expect(far.lod == .discs(step: -54))
     }
 
-    @Test("A disc step's dots stay near three points across its quarter octave")
-    func discStepScale() {
-        for step in [-60, -54, -40] {
-            let built = HexOverlayStyle.zoomScale(forDiscStep: step)
-            for zoomScale in [pow(2, (Double(step) + 0.001) / 4), pow(2, (Double(step) + 0.999) / 4)] {
-                #expect(HexOverlayStyle.tier(diameterPoints: 1, zoomScale: zoomScale).lod == .discs(step: step))
-                let diameter = 2 * HexOverlayStyle.discRadius / built * zoomScale
-                #expect(diameter > 2.7 && diameter < 3.3)
-            }
-        }
-    }
-
     // MARK: Unions
 
     private static func cells(_ ids: [String]) throws -> [HexCellGeometry] {

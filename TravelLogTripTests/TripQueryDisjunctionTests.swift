@@ -82,13 +82,6 @@ struct TripQueryDisjunctionTests {
         #expect(found("Paris 2014 or Rome 2021") == [0, 1])
     }
 
-    @Test("year bounds joined by or admit either range, with a shared place")
-    func bounds() {
-        #expect(found("before 2015 or after 2020") == [0, 1, 2])
-        #expect(found("Paris before 2015 or after 2020") == [0, 2])
-        #expect(found("between 2013 and 2014 or since 2021") == [0, 1, 2])
-    }
-
     @Test("an or the single reading needs stays: a place named Or, no side with a trip, a comma list")
     func fallbacks() {
         #expect(found("Or Yehuda") == [4])

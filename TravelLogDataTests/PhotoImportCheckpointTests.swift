@@ -1,5 +1,4 @@
 import Foundation
-import SwiftData
 import Testing
 @testable import TravelLog
 
@@ -9,7 +8,7 @@ struct PhotoImportCheckpointTests {
     private let date = Date(timeIntervalSince1970: 1_631_449_600)
 
     private func fileBackedContainer(at url: URL) throws -> ModelContainer {
-        let schema = Schema(versionedSchema: CurrentTravelLogSchema.self)
+        let schema = TestSupport.schema
         let configuration = ModelConfiguration(
             "PhotoCheckpointTests", schema: schema, url: url, cloudKitDatabase: .none
         )
@@ -57,61 +56,7 @@ struct PhotoImportCheckpointTests {
         return try result.get()
     }
 
-    @Test("UUID twins mutate only the validated physical row in both insertion orders",
-          arguments: [false, true])
-    func uuidTwinWriteTarget(reverseInsertion: Bool) async throws {
-        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: directory) }
-        let container = try fileBackedContainer(at: directory.appendingPathComponent("twins.sqlite"))
-        let context = ModelContext(container)
-        let a = PhotoImportState(originDeviceID: "A")
-        let b = PhotoImportState(originDeviceID: "B")
-        b.id = a.id
-        for row in reverseInsertion ? [b, a] : [a, b] {
-            row.startedAt = date
-            row.status = .running
-            context.insert(row)
-            try context.save()
-        }
-        let initial = try read(container)
-        let recorder = PingRecorder(modelContainer: container)
-        // Register the recorder's target before divergent values arrive.
-        _ = try await commit(
-            recorder, [], expected: initial,
-            checkpoint: PhotoImportCohortCheckpoint(
-                processedIncrement: 0, creationDate: nil, legacyLocalIdentifier: nil
-            )
-        )
-        let otherContext = ModelContext(container)
-        let rows = try otherContext.fetch(FetchDescriptor<PhotoImportState>())
-        let other = try #require(rows.first { $0.persistentModelID != initial.persistentModelID })
-        other.status = .cancelled
-        other.processedAssetCount = 500
-        other.acceptedPingCount = 500
-        other.watermarkCreationDate = date.addingTimeInterval(9000)
-        try otherContext.save()
-        let untouched = PhotoImportStateSnapshot(from: other)
-        let prepared = try read(container)
-        #expect(prepared.persistentModelID == initial.persistentModelID)
-        let inputs = [candidate()]
-        let next = checkpoint(processed: 1)
-        let committed = try await commit(recorder, inputs, expected: prepared, checkpoint: next)
-        let savedRows = try ModelContext(container).fetch(FetchDescriptor<PhotoImportState>())
-        let changed = savedRows.filter { $0.acceptedPingCount == 1 }
-        #expect(changed.map(\.persistentModelID) == [prepared.persistentModelID])
-        let savedOther = try #require(savedRows.first { $0.persistentModelID == untouched.persistentModelID })
-        #expect(PhotoImportStateSnapshot(from: savedOther) == untouched)
-        #expect(committed?.acceptedPingCount == 1)
-        #expect(committed?.processedAssetCount == 1)
-        #expect(committed?.persistentModelID == prepared.persistentModelID)
-        let service = PhotoImportService(modelContainer: container)
-        #expect(await service.currentState()?.persistentModelID == prepared.persistentModelID)
-        await service.updateRunStatusForTesting(prepared, to: .paused)
-        #expect(try read(container).status == .paused)
-    }
-
-    @Test("a physically replaced session cannot satisfy a prepared twin checkpoint")
+    @Test("a session replaced under the same id cannot satisfy a prepared checkpoint")
     func replacedPhysicalCheckpoint() async throws {
         let container = try TestSupport.makeInMemoryContainer()
         let initial = try seed(in: container)
@@ -252,6 +197,8 @@ struct PhotoImportCheckpointTests {
         row.acceptedPingCount = 40
         row.processedAssetCount = 40
         try context.save()
+        // Read now: `row` refreshes when the service saves the resumed state.
+        let advancedStart = row.startedAt
         var stale = PhotoImportCheckpointJournal.Checkpoint(initial)
         stale.accepted = 10
         stale.processed = 10
@@ -260,7 +207,7 @@ struct PhotoImportCheckpointTests {
         let resumed = try await service.prepareResumedStateForTesting(originDeviceID: initial.originDeviceID)
         #expect(resumed.acceptedPingCount == 40)
         #expect(resumed.processedAssetCount == 40)
-        #expect(resumed.startedAt > row.startedAt)
+        #expect(resumed.startedAt > advancedStart)
         #expect(try PhotoImportCheckpointJournal.read(in: container)?.committed.startedAt == resumed.startedAt)
     }
 

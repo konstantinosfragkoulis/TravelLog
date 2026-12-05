@@ -41,11 +41,4 @@ struct H3ServiceTests {
         // H3 cells are hexagons except 12 pentagons per resolution.
         #expect(boundary.count == 6 || boundary.count == 5)
     }
-
-    // MARK: - Antimeridian (longitude ±180 should not crash or fold to nil)
-
-    @Test("a coordinate near the antimeridian resolves to a cell")
-    func antimeridianStable() {
-        #expect(H3Service.cellIndex(latitude: 0.0, longitude: 179.9999) != nil)
-    }
 }

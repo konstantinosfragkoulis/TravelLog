@@ -4,7 +4,6 @@
 //
 
 import Foundation
-import SwiftData
 
 /// One evolving Core Location visit observation.
 ///
@@ -18,18 +17,17 @@ import SwiftData
 ///
 /// `receivedAt` is the receipt time of the latest callback that created or
 /// updated this row. An exact redelivery is a no-op and does not touch it.
-@Model
-final class Visit {
+final class Visit: PersistentModel {
 
-    var id: UUID = UUID()
-    var arrivalDate: Date = Date.now
-    var departureDate: Date? = nil
-    var latitude: Double = 0
-    var longitude: Double = 0
-    var horizontalAccuracy: Double = 0
-    var receivedAt: Date = Date.now
-    var stayID: UUID? = nil
-    var isProcessed: Bool = false
+    @Field var id: UUID = UUID()
+    @Field var arrivalDate: Date = Date.now
+    @Field var departureDate: Date? = nil
+    @Field var latitude: Double = 0
+    @Field var longitude: Double = 0
+    @Field var horizontalAccuracy: Double = 0
+    @Field var receivedAt: Date = Date.now
+    @Field var stayID: UUID? = nil
+    @Field var isProcessed: Bool = false
 
     init(
         id: UUID = UUID(),
@@ -52,6 +50,26 @@ final class Visit {
         self.stayID = stayID
         self.isProcessed = isProcessed
     }
+
+    // MARK: - Store
+
+    private(set) var persistentBackingData = ModelBacking()
+
+    init(backing: ModelBacking) { persistentBackingData = backing }
+
+    static let table = ModelTable<Visit>(
+        entity: "Visit", table: "visit",
+        columns: [
+            .field("id", \.id, get: { $0._id.stored }, set: { $0._id.stored = $1 }),
+            .field("arrival_date", \.arrivalDate, get: { $0._arrivalDate.stored }, set: { $0._arrivalDate.stored = $1 }),
+            .field("departure_date", \.departureDate, get: { $0._departureDate.stored }, set: { $0._departureDate.stored = $1 }),
+            .field("latitude", \.latitude, get: { $0._latitude.stored }, set: { $0._latitude.stored = $1 }),
+            .field("longitude", \.longitude, get: { $0._longitude.stored }, set: { $0._longitude.stored = $1 }),
+            .field("horizontal_accuracy", \.horizontalAccuracy, get: { $0._horizontalAccuracy.stored }, set: { $0._horizontalAccuracy.stored = $1 }),
+            .field("received_at", \.receivedAt, get: { $0._receivedAt.stored }, set: { $0._receivedAt.stored = $1 }),
+            .field("stay_id", \.stayID, get: { $0._stayID.stored }, set: { $0._stayID.stored = $1 }),
+            .field("is_processed", \.isProcessed, get: { $0._isProcessed.stored }, set: { $0._isProcessed.stored = $1 }),
+        ])
 }
 
 extension Visit {

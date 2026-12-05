@@ -6,14 +6,13 @@
 //  removes the app's notifications, the travel-notification state and recap
 //  latches, the dismissals that name deleted trips and stays, and the
 //  Calendar thin-history probe state; the calendar selection, alert
-//  preferences, the iCloud-synced favourites and import fences (shared with
-//  devices that were not wiped), and the split-tip ledger stay. A failed commit touches none of it. A Stats
+//  preferences, the iCloud-synced favourites (shared with devices that were
+//  not wiped), and the split-tip ledger stay. A failed commit touches none of it. A Stats
 //  snapshot left on disk is reported, the Dec 1 reminder needs early data,
 //  and a temporary-home unit acknowledges before its gate lets go.
 //
 
 import Foundation
-import SwiftData
 import Testing
 @testable import TravelLog
 
@@ -65,7 +64,6 @@ struct DataWipeLeftoversTests {
 
         defaults.set(true, forKey: NotificationService.countryWelcomeEnabledKey)
         defaults.set(false, forKey: NotificationService.welcomeHomeEnabledKey)
-        defaults.set("device-A", forKey: ImportFence.deviceIDKey)
         defaults.set([UUID().uuidString], forKey: TripSplitHint.seenTripIDsKey)
         defaults.set(["cal-keep"], forKey: CalendarEnricher.selectedCalendarIDsKey)
     }
@@ -113,7 +111,6 @@ struct DataWipeLeftoversTests {
 
         #expect(defaults.object(forKey: NotificationService.countryWelcomeEnabledKey) as? Bool == true)
         #expect(defaults.object(forKey: NotificationService.welcomeHomeEnabledKey) as? Bool == false)
-        #expect(defaults.string(forKey: ImportFence.deviceIDKey) == "device-A")
         #expect(defaults.stringArray(forKey: TripSplitHint.seenTripIDsKey)?.count == 1)
         #expect(defaults.stringArray(forKey: CalendarEnricher.selectedCalendarIDsKey) == ["cal-keep"],
                 "the calendar selection is consent scope, not wiped history")

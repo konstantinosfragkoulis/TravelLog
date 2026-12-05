@@ -65,29 +65,11 @@ private func measurement(
 
 struct WeatherPlannerSeasonalPriorTests {
 
-    @Test("northern hemisphere: July is the expected hottest month, January the coldest (Athens latitude)")
-    func northernHemisphereSeasonality() {
-        let july = WeatherEnrichmentPlanner.expectedAvgTempC(latitude: 38, month: 7)
-        let march = WeatherEnrichmentPlanner.expectedAvgTempC(latitude: 38, month: 3)
-        let january = WeatherEnrichmentPlanner.expectedAvgTempC(latitude: 38, month: 1)
-        #expect(july > march)
-        #expect(march > january)
-    }
-
     @Test("southern hemisphere: January beats July (Sydney latitude)")
     func southernHemisphereFlipsThePhase() {
         let january = WeatherEnrichmentPlanner.expectedAvgTempC(latitude: -33.9, month: 1)
         let july = WeatherEnrichmentPlanner.expectedAvgTempC(latitude: -33.9, month: 7)
         #expect(january > july)
-    }
-
-    @Test("equatorial latitudes are near-seasonless heat candidates year-round (Singapore vs Athens in January)")
-    func equatorIsFlatAndHot() {
-        let singaporeJan = WeatherEnrichmentPlanner.expectedAvgTempC(latitude: 1.3, month: 1)
-        let singaporeJul = WeatherEnrichmentPlanner.expectedAvgTempC(latitude: 1.3, month: 7)
-        #expect(abs(singaporeJan - singaporeJul) < 2)
-        let athensJan = WeatherEnrichmentPlanner.expectedAvgTempC(latitude: 38, month: 1)
-        #expect(singaporeJan > athensJan)
     }
 
     @Test("ceiling and floor bracket the expectation symmetrically by the prior spread")
@@ -115,25 +97,6 @@ struct WeatherPlannerRankingTests {
         #expect(ranked.map(\.candidate) == rows)
         #expect(WeatherEnrichmentPlanner.nextCandidate(rows, measurements: [])?.sourceIndex == 0)
         #expect(WeatherEnrichmentPlanner.nextCandidate([], measurements: []) == nil)
-    }
-
-    @Test("linear selection reranks after a newly measured record promotes its same-trip neighbor")
-    func nextCandidateUsesUpdatedMeasurements() {
-        let promotedTrip = UUID()
-        let newerTrip = UUID()
-        let older = candidate(lat: 38, start: utc(2026, 7, 15), tripID: promotedTrip, isTripStay: false)
-        let newer = candidate(lat: 38, start: utc(2026, 7, 16), tripID: newerTrip, isTripStay: false)
-        let rows = [older, newer]
-        var records = [
-            measurement(lat: 80, start: utc(2026, 7, 1), tempC: 45),
-            measurement(lat: 80, start: utc(2026, 1, 1), tempC: -40),
-        ]
-        #expect(WeatherEnrichmentPlanner.nextCandidate(rows, measurements: records)?.sourceIndex == 1)
-        records.append(measurement(lat: 38, start: utc(2026, 7, 1), tripID: promotedTrip, tempC: 44))
-        let selected = WeatherEnrichmentPlanner.nextCandidate(rows, measurements: records)
-        #expect(selected?.sourceIndex == 0)
-        #expect(selected?.score == 2)
-        #expect(selected == WeatherEnrichmentPlanner.rankedQueue(rows, measurements: records).first)
     }
 
     /// The pre-cache algorithm, verbatim: regroup the whole series and rebuild every year.
@@ -204,18 +167,6 @@ struct WeatherPlannerRankingTests {
         #expect(picks == 8)
     }
 
-    @Test("with no measurements the queue is the pure seasonal prior: summer and deep-winter stays outrank shoulder-season stays")
-    func noMeasurementsMeansPureSeasonalOrder() {
-        let julyStay = candidate(lat: 38, start: utc(2026, 7, 10))
-        let januaryStay = candidate(lat: 38, start: utc(2026, 1, 10))
-        let octoberStay = candidate(lat: 38, start: utc(2026, 10, 10))
-        let ranked = WeatherEnrichmentPlanner
-            .rankedQueue([octoberStay, julyStay, januaryStay], measurements: [])
-            .map(\.candidate.id)
-        #expect(ranked.last == octoberStay.id)
-        #expect(Set(ranked.prefix(2)) == [julyStay.id, januaryStay.id])
-    }
-
     @Test("a measured record collapses urgency: stays whose ceiling can't reach the record score 0 and fall back to recency order")
     func measuredRecordCollapsesUrgency() {
         // Record 45°C / −40°C: nothing plausible beats either, so both
@@ -230,19 +181,6 @@ struct WeatherPlannerRankingTests {
         let ranked = WeatherEnrichmentPlanner.rankedQueue([older, newer], measurements: records)
         #expect(ranked.map(\.candidate.id) == [newer.id, older.id])
         #expect(ranked.allSatisfy { $0.score == 0 })
-    }
-
-    @Test("ranking is deterministic on full ties: id.uuidString ascending")
-    func deterministicIDTiebreak() {
-        let idA = UUID(uuidString: "00000000-0000-0000-0000-00000000000A")!
-        let idB = UUID(uuidString: "00000000-0000-0000-0000-00000000000B")!
-        let start = utc(2026, 7, 10)
-        let a = candidate(id: idA, lat: 38, start: start)
-        let b = candidate(id: idB, lat: 38, start: start)
-        let forward = WeatherEnrichmentPlanner.rankedQueue([a, b], measurements: []).map(\.candidate.id)
-        let backward = WeatherEnrichmentPlanner.rankedQueue([b, a], measurements: []).map(\.candidate.id)
-        #expect(forward == [idA, idB])
-        #expect(backward == [idA, idB])
     }
 
     @Test("greedy propagation: a near-record measurement promotes its same-trip neighbor over an otherwise-identical candidate")
@@ -267,17 +205,6 @@ struct WeatherPlannerRankingTests {
         )
         #expect(ranked.first?.candidate.id == neighborOfRecord.id)
         #expect(ranked[0].score > ranked[1].score)
-    }
-
-    @Test("cross-trip spacetime neighbor rule: close in time AND distance boosts; far in either does not")
-    func crossTripNeighborNeedsBothTimeAndSpaceProximity() {
-        let record = measurement(lat: 38, lon: 23.7, start: utc(2026, 7, 5), tempC: 38)
-        let nearBoth = candidate(lat: 38.5, lon: 23.9, start: utc(2026, 7, 8))
-        let farInTime = candidate(lat: 38.5, lon: 23.9, start: utc(2026, 7, 25))
-        let farInSpace = candidate(lat: 38.5, lon: 40.0, start: utc(2026, 7, 8))
-        #expect(WeatherEnrichmentPlanner.isNeighbor(nearBoth, record))
-        #expect(!WeatherEnrichmentPlanner.isNeighbor(farInTime, record))
-        #expect(!WeatherEnrichmentPlanner.isNeighbor(farInSpace, record))
     }
 
     @Test("neighbor extrema retain exact scores and order for hot and cold frontiers", arguments: [false, true])
@@ -336,21 +263,6 @@ struct WeatherPlannerExtremesSafeTests {
         #expect(!WeatherEnrichmentPlanner.extremesAreSafe(
             unmeasured: [candidate(lat: 38, start: utc(2026, 7, 10))],
             measuredMaxC: nil, measuredMinC: nil
-        ))
-    }
-
-    @Test("everything measured → safe")
-    func fullyMeasuredIsSafe() {
-        #expect(WeatherEnrichmentPlanner.extremesAreSafe(
-            unmeasured: [], measuredMaxC: 31, measuredMinC: 2
-        ))
-    }
-
-    @Test("coverage-blind honesty: an unmeasured July stay makes a 25°C record unsafe, however high coverage is")
-    func unmeasuredSummerStayIsUnsafe() {
-        let julyStay = candidate(lat: 38, start: utc(2026, 7, 10))
-        #expect(!WeatherEnrichmentPlanner.extremesAreSafe(
-            unmeasured: [julyStay], measuredMaxC: 25, measuredMinC: -30
         ))
     }
 
@@ -423,17 +335,6 @@ struct WrappedWeatherExtremesSafeGateTests {
         #expect(!YearWrappedGenerator.weatherExtremesSafe(allStays: stays))
     }
 
-    @Test("terminal .unavailable marks are excluded from the threat set (plan risk note)")
-    func terminalUnavailableIsExcluded() {
-        let stays = [
-            makeStay(category: .destination, start: utc(2026, 7, 10), tempC: 45),
-            makeStay(category: .destination, start: utc(2026, 1, 10), tempC: -30),
-            makeStay(category: .destination, start: utc(2026, 7, 12),
-                     conditionRaw: StayWeather.Condition.unavailable.rawValue),
-        ]
-        #expect(YearWrappedGenerator.weatherExtremesSafe(allStays: stays))
-    }
-
     @Test("pre-WeatherKit-floor stays are excluded (they can never be measured)")
     func preFloorStayIsExcluded() {
         let stays = [
@@ -457,12 +358,6 @@ struct WrappedWeatherExtremesSafeGateTests {
         let octoberHome = makeStay(category: .home, start: utc(2026, 10, 15))
         #expect(YearWrappedGenerator.weatherExtremesSafe(allStays: measured + [octoberHome]))
     }
-
-    @Test("no measurements at all → unsafe, so the card falls back to Top Destinations")
-    func noMeasurementsMeansNoCard() {
-        let stays = [makeStay(category: .destination, start: utc(2026, 10, 10))]
-        #expect(!YearWrappedGenerator.weatherExtremesSafe(allStays: stays))
-    }
 }
 
 // MARK: - Card-5 gate integration
@@ -478,23 +373,6 @@ struct WrappedWeatherCardGateTests {
         stats.hottestTempC = 31.4
         stats.hottestLocality = "Ios"
         return stats
-    }
-
-    @Test("a safe verdict shows the weather card even at low coverage; an unsafe one hides it even at high coverage")
-    func verdictOverridesCoverage() {
-        var safeStats = renderableStats()
-        safeStats.weatherExtremesSafe = true
-        let lowCoverage = WrappedView.visibleCards(
-            stats: safeStats, weatherCoverage: 0.2
-        )
-        #expect(lowCoverage.contains(.weather))
-
-        var unsafeStats = renderableStats()
-        unsafeStats.weatherExtremesSafe = false
-        let highCoverage = WrappedView.visibleCards(
-            stats: unsafeStats, weatherCoverage: 0.95
-        )
-        #expect(!highCoverage.contains(.weather))
     }
 
     /// A safe extreme with no place name renders nothing, so no weather

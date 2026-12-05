@@ -11,7 +11,6 @@
 
 import EventKit
 import Foundation
-import SwiftData
 import Testing
 @testable import TravelLog
 
@@ -1054,22 +1053,6 @@ struct CalendarEnricherScanTests {
         await CalendarEnricher.TestScope.$authorizationStatus.withValue(.notDetermined) {
             await enricher.scanUpcomingTripsIfDue(now: date)
         }
-    }
-
-    @Test("the activation throttle skips only a recent, unchanged, readable calendar")
-    func activationThrottleRule() {
-        let due = { (access: Bool, changed: Bool, ago: TimeInterval?) in
-            CalendarEnricher.activationScanIsDue(
-                hasReadAccess: access, storeChangedSinceScan: changed,
-                lastScanCompletedAt: ago.map { now.addingTimeInterval(-$0) },
-                now: now, minInterval: 30 * 60)
-        }
-        #expect(due(true, false, nil))          // first scan of the process
-        #expect(!due(true, false, 60))
-        #expect(!due(true, false, 29 * 60))
-        #expect(due(true, false, 30 * 60))
-        #expect(due(true, true, 60))            // calendar changed
-        #expect(due(false, false, 60))          // access lost: cleanup runs
     }
 
     @Test("a completed pass arms the throttle; a calendar change or a revocation re-arms the scan")

@@ -2,7 +2,6 @@ import Testing
 import Foundation
 import CoreLocation
 import Photos
-import SwiftData
 @testable import TravelLog
 
 private actor PhotoSnapshotComputeCounter {
@@ -15,19 +14,17 @@ private actor PhotoSnapshotComputeCounter {
 struct PhotoCacheSnapshotTests {
     private let start = Date(timeIntervalSince1970: 1_750_000_000)
 
-    private func makeTrip(in context: ModelContext, twins: Bool = false) throws -> (Trip, [Stay]) {
+    private func makeTrip(in context: ModelContext) throws -> (Trip, [Stay]) {
         let trip = Trip(startDate: start)
         trip.endDate = start.addingTimeInterval(20_000)
         context.insert(trip)
-        let id = UUID()
         let stays = (0..<2).map { index in
             let stay = Stay(startTime: start, endTime: start.addingTimeInterval(3600),
                             centroidLatitude: 0, centroidLongitude: 0,
                             h3IndexRes6: "86754e64fffffff", pingCount: 3,
                             distanceFromHomeKm: 200, pingIDs: [])
-            if twins { stay.id = id }
             stay.category = .destination
-            stay.orderInTrip = twins ? 0 : index
+            stay.orderInTrip = index
             context.insert(stay)
             stay.trip = trip
             return stay
@@ -36,12 +33,12 @@ struct PhotoCacheSnapshotTests {
         return (trip, stays)
     }
 
-    @Test("gallery and count caches refresh omitted fields and cancelling UUID twins",
-          arguments: ["order", "duration", "twins"], ["gallery", "count"])
+    @Test("gallery and count caches refresh on stay order, duration and centroid changes",
+          arguments: ["order", "duration", "centroid"], ["gallery", "count"])
     func changedInputsMissCache(change: String, consumer: String) async throws {
         let container = try TestSupport.makeInMemoryContainer()
         let context = ModelContext(container)
-        let (trip, stays) = try makeTrip(in: context, twins: change == "twins")
+        let (trip, stays) = try makeTrip(in: context)
         let service = PhotoService(forTesting: ())
         service.mutationContainerForTesting = container
         service.authorizationOverrideForTesting = .authorized
@@ -85,21 +82,6 @@ struct PhotoCacheSnapshotTests {
         #expect(firstID != reversedID, "the existing grouping rule uses the first equal-order stay")
         #expect(first.shapeToken != reversed.shapeToken)
         #expect(PhotoService.stayShapeToken(for: trip) == first.shapeToken)
-    }
-
-    @Test("identical physical rows retain multiplicity rather than cancelling to empty")
-    func duplicateMultiplicityIsPartOfKey() throws {
-        let container = try TestSupport.makeInMemoryContainer()
-        let context = ModelContext(container)
-        let (trip, _) = try makeTrip(in: context, twins: true)
-        let pair = PhotoService.photoSnapshot(for: trip)
-        #expect(pair.stays.count == 2)
-        #expect(pair.stays[0] == pair.stays[1])
-        let empty = TripPhotoSnapshot(startDate: pair.startDate, endDate: pair.endDate, stays: [])
-        let single = TripPhotoSnapshot(startDate: pair.startDate, endDate: pair.endDate,
-                                      stays: [pair.stays[0]])
-        #expect(pair.shapeToken != empty.shapeToken)
-        #expect(pair.shapeToken != single.shapeToken)
     }
 }
 

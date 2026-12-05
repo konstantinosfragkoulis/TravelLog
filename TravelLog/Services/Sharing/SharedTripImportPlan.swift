@@ -22,7 +22,6 @@
 
 import CryptoKit
 import Foundation
-import SwiftData
 
 nonisolated enum SharedTripImportPlan {
 
@@ -214,7 +213,12 @@ extension PingRecorder {
             descriptor.propertiesToFetch = [\.id]
             existing.formUnion(try modelContext.fetch(descriptor).map(\.id))
         }
-        let fresh = batch.filter { $0.id.map { !existing.contains($0) } ?? false }
+        // Ids are unique in the store: an id the batch repeats lands once.
+        var batchIDs = Set<UUID>()
+        let fresh = batch.filter { candidate in
+            guard let id = candidate.id, !existing.contains(id) else { return false }
+            return batchIDs.insert(id).inserted
+        }
         var outcome = SharedUnitOutcome()
         guard let first = fresh.map(\.timestamp).min(), let last = fresh.map(\.timestamp).max() else {
             return outcome

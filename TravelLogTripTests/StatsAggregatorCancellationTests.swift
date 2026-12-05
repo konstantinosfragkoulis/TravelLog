@@ -1,6 +1,5 @@
 import Testing
 import Foundation
-import SwiftData
 import os
 @testable import TravelLog
 

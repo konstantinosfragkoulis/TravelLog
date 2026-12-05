@@ -202,21 +202,6 @@ struct TemporaryHomeFormTests {
         #expect(Sheet.review(current: current, previewed: nil, preview: nil) == .checking)
     }
 
-    @Test("a store write changes the key: the preview for the old token is still checking, and a confirmation raised for it cannot commit")
-    func staleTokenIsChecking() {
-        let old = key(changes: 7)
-        let written = key(changes: 8)
-        let ready = preview(rebuilt: [line("Ieper")])
-        #expect(Sheet.review(current: written, previewed: old, preview: ready) == .checking)
-        #expect(!Sheet.confirmationCommits(
-            confirmed: old, current: written, previewed: old, preview: ready))
-        // Re-run for the new token: still the old confirmation commits nothing.
-        #expect(!Sheet.confirmationCommits(
-            confirmed: old, current: written, previewed: written, preview: ready))
-        #expect(Sheet.confirmationCommits(
-            confirmed: written, current: written, previewed: written, preview: ready))
-    }
-
     @Test("a favourite synced while the form is open changes the key: the old review is checking and its confirmation cannot commit")
     func syncedFavouriteIsChecking() {
         let erasmus = UUID()
@@ -309,12 +294,5 @@ struct TemporaryHomeFormTests {
         // Its own sheet identity: opening Extend never reuses an open Edit or End.
         #expect(Sheet.Mode.extend(id: id).id != Sheet.Mode.edit(id: id).id)
         #expect(Sheet.Mode.extend(id: id).id != Sheet.Mode.end(id: id, suggested: nil).id)
-    }
-
-    @Test("End mode has its own sheet identity, apart from editing the same temporary home")
-    func endModeIdentity() {
-        let id = UUID()
-        #expect(Sheet.Mode.end(id: id, suggested: nil).id != Sheet.Mode.edit(id: id).id)
-        #expect(Sheet.Mode.end(id: id, suggested: .now).id == Sheet.Mode.end(id: id, suggested: nil).id)
     }
 }

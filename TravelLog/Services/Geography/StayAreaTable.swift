@@ -41,7 +41,8 @@ import os.log
 ///   would store it as the stay's sub-locality.
 ///
 /// `prepare()` reads the region names once (about 4k rows), so it runs
-/// off-main: the search index build calls it. Until then lookups answer
+/// off-main: the search index build calls it. The shared table keeps the
+/// names' normalized forms on disk (`ShippedNameTransformCache`). Until then lookups answer
 /// nothing without touching the database; `isPrepared` is part of the
 /// search index key (with `IslandAreaTable`'s), so documents built before
 /// it are rebuilt off-main once it is ready. After it, a stay's areas are
@@ -49,7 +50,9 @@ import os.log
 /// thread-safe.
 nonisolated final class StayAreaTable: @unchecked Sendable {
 
-    static let shared = StayAreaTable(url: Bundle.main.url(forResource: "Geocoder", withExtension: "sqlite"))
+    static let shared = StayAreaTable(
+        url: Bundle.main.url(forResource: "Geocoder", withExtension: "sqlite"),
+        nameCacheURL: ShippedNameTransformCache.defaultURL("region-place-names"))
 
     private static let logger = Logger(subsystem: "com.travellog.app", category: "StayAreaTable")
 
@@ -76,6 +79,9 @@ nonisolated final class StayAreaTable: @unchecked Sendable {
     }
 
     private let url: URL?
+    /// Where the region names' `TripTitleStore.normalizedPlaceName` forms
+    /// persist (`ShippedNameTransformCache`); nil transforms every launch.
+    private let nameCacheURL: URL?
     /// Guards the connection, its statements and the tables below; never
     /// held while `prepare()` reads the names.
     private let lock = NSLock()
@@ -94,8 +100,9 @@ nonisolated final class StayAreaTable: @unchecked Sendable {
     private var regionKeys: Set<String> = []
     private var memo: [String: Areas] = [:]
 
-    init(url: URL?) {
+    init(url: URL?, nameCacheURL: URL? = nil) {
         self.url = url
+        self.nameCacheURL = nameCacheURL
     }
 
     deinit {
@@ -167,6 +174,18 @@ nonisolated final class StayAreaTable: @unchecked Sendable {
             sqlite3_close_v2(connection)
             connection = nil
         }
+        let nameCache = nameCacheURL.map {
+            ShippedNameTransformCache(
+                fileURL: $0,
+                environment: ShippedNameTransformCache.environment(transform: "region-place-names", source: url))
+        }
+        let keys = Set(names.map { key, name in
+            let normalized = name.utf8.allSatisfy({ $0 < 0x80 }) || nameCache == nil
+                ? TripTitleStore.normalizedPlaceName(name)
+                : nameCache!.value(name) { TripTitleStore.normalizedPlaceNameTransform($0) }
+            return String(key.prefix { $0 != "|" }) + "|" + normalized
+        })
+        nameCache?.saveIfNeeded()
         lock.lock()
         db = connection
         nearbyCities = statements[0]
@@ -174,12 +193,42 @@ nonisolated final class StayAreaTable: @unchecked Sendable {
         admin1Polygons = statements[2]
         polygons = [:]
         regions = names
-        regionKeys = Set(names.map { key, name in
-            String(key.prefix { $0 != "|" }) + "|" + TripTitleStore.normalizedPlaceName(name)
-        })
+        regionKeys = keys
         memo = [:]
         didPrepare = true
         lock.unlock()
+    }
+
+    #if DEBUG
+    /// The region keys `prepare()` built (a test seam).
+    var regionKeysForTesting: Set<String> {
+        lock.lock()
+        defer { lock.unlock() }
+        return regionKeys
+    }
+    #endif
+
+    /// `String(format: "%.4f|%.4f", latitude, longitude)`, the memo key's
+    /// coordinates, printed without Foundation's formatter. Anything but
+    /// plain digits, signs and points (nan, inf, a C locale with another
+    /// decimal mark, a key too long for the buffer) is formatted as before.
+    static func coordinateKey(_ latitude: Double, _ longitude: Double) -> String {
+        withUnsafeTemporaryAllocation(of: CChar.self, capacity: 64) { buffer in
+            let base = buffer.baseAddress!
+            let count = withVaList([latitude, longitude]) { vsnprintf(base, 64, "%.4f|%.4f", $0) }
+            guard count > 0, count < 64 else { return String(format: "%.4f|%.4f", latitude, longitude) }
+            let bytes = UnsafeRawBufferPointer(start: base, count: Int(count))
+            var points = 0
+            for byte in bytes {
+                switch byte {
+                case UInt8(ascii: "0")...UInt8(ascii: "9"), UInt8(ascii: "-"), UInt8(ascii: "|"): continue
+                case UInt8(ascii: "."): points += 1
+                default: return String(format: "%.4f|%.4f", latitude, longitude)
+                }
+            }
+            guard points == 2 else { return String(format: "%.4f|%.4f", latitude, longitude) }
+            return String(decoding: bytes, as: UTF8.self)
+        }
     }
 
     /// The areas of a stay at `latitude`, `longitude` that stores
@@ -190,7 +239,7 @@ nonisolated final class StayAreaTable: @unchecked Sendable {
         subLocality: String?
     ) -> Areas {
         let iso = TripTitleStore.homeCountryCode(isoCountryCode)
-        let key = [String(format: "%.4f|%.4f", latitude, longitude), iso ?? "", administrativeArea ?? "",
+        let key = [Self.coordinateKey(latitude, longitude), iso ?? "", administrativeArea ?? "",
                    subLocality ?? ""].joined(separator: "|")
         lock.lock()
         defer { lock.unlock() }

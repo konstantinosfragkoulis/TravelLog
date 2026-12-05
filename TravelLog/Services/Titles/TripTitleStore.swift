@@ -5,7 +5,6 @@
 
 import Foundation
 import CryptoKit
-import SwiftData
 import os
 
 /// The single persistence policy for localized trip titles.
@@ -554,26 +553,22 @@ nonisolated enum TripTitleStore {
                 ? updatedAt
                 : (contentWinner?.updatedAt ?? updatedAt)
 
-            // Same-UUID twins cannot be uniquely identified on another device.
-            // Make their content identical and keep them both. Distinct UUIDs
-            // can be safely converged onto the immutable survivor UUID.
-            for row in matches where row.id == survivor.id {
-                if row.languageTag != languageTag {
-                    row.languageTag = languageTag
-                    changed = true
-                }
-                if row.title != bestTitle {
-                    row.title = bestTitle
-                    changed = true
-                }
-                if row.generationVersion != bestGeneration {
-                    row.generationVersion = bestGeneration
-                    changed = true
-                }
-                if row.updatedAt != bestUpdatedAt {
-                    row.updatedAt = bestUpdatedAt
-                    changed = true
-                }
+            // Converge onto the immutable survivor UUID.
+            if survivor.languageTag != languageTag {
+                survivor.languageTag = languageTag
+                changed = true
+            }
+            if survivor.title != bestTitle {
+                survivor.title = bestTitle
+                changed = true
+            }
+            if survivor.generationVersion != bestGeneration {
+                survivor.generationVersion = bestGeneration
+                changed = true
+            }
+            if survivor.updatedAt != bestUpdatedAt {
+                survivor.updatedAt = bestUpdatedAt
+                changed = true
             }
             for duplicate in matches where duplicate.id != survivor.id {
                 context.delete(duplicate)
@@ -676,7 +671,17 @@ extension TripTitleStore {
         let padding = TimeInterval(homeEraPaddingDays) * 86_400
         let lower = tripStart.addingTimeInterval(-padding)
         let upper = tripEnd.addingTimeInterval(padding)
-        for stay in index.stays where stay.time >= lower && stay.time <= upper {
+        // The stays are sorted by time: start at the first inside the window.
+        let stays = index.stays
+        var first = 0, past = stays.count
+        while first < past {
+            let middle = (first + past) / 2
+            if stays[middle].time < lower { first = middle + 1 } else { past = middle }
+        }
+        // A NaN bound holds no stay, as `time >= lower && time <= upper` held none.
+        let window = lower.timeIntervalSinceReferenceDate.isNaN ? [] : stays[first...]
+        for stay in window {
+            guard stay.time <= upper else { break }
             add(stay.name, stay.iso)
         }
         for home in index.homes
@@ -778,26 +783,35 @@ extension TripTitleStore {
     /// so ASCII names (most stored names) skip them; each transform call
     /// builds a new ICU transliterator, so other names are memoized.
     nonisolated static func normalizedPlaceName(_ name: String) -> String {
+        normalizedPlaceNameTransform(name).value
+    }
+
+    /// `normalizedPlaceName`, and whether both transforms succeeded
+    /// (`complete`): an incomplete answer is a fallback the next call
+    /// retries, so a persistent memo (`ShippedNameTransformCache`) must not
+    /// keep it.
+    nonisolated static func normalizedPlaceNameTransform(_ name: String) -> (value: String, complete: Bool) {
         func folded(_ value: String) -> String {
             value.lowercased()
                 .split(whereSeparator: { $0.isWhitespace })
                 .joined(separator: " ")
         }
-        if name.utf8.allSatisfy({ $0 < 0x80 }) { return folded(name) }
+        if name.utf8.allSatisfy({ $0 < 0x80 }) { return (folded(name), true) }
         // Exact bytes, not String equality (canonical equivalence): two
         // equivalent spellings need not transliterate alike.
         let key = Array(name.utf8)
-        if let memoized = nonASCIIPlaceNames.withLock({ $0[key] }) { return memoized }
+        if let memoized = nonASCIIPlaceNames.withLock({ $0[key] }) { return (memoized, true) }
         let latin = name.applyingTransform(.toLatin, reverse: false)
         let stripped = (latin ?? name).applyingTransform(.stripDiacritics, reverse: false)
         let normalized = folded(stripped ?? latin ?? name)
+        let complete = latin != nil && stripped != nil
         // A failed transform is retried next call, as before the memo.
-        if latin != nil, stripped != nil, key.count <= memoMaxBytes {
+        if complete, key.count <= memoMaxBytes {
             nonASCIIPlaceNames.withLock { memo in
                 if memo.count < memoCapacity { memo[key] = normalized }
             }
         }
-        return normalized
+        return (normalized, complete)
     }
 
     /// Bounds for the process-lifetime transliteration memos: place names
@@ -817,6 +831,7 @@ extension TripTitleStore {
         /// Each name with the country its source records, if any.
         struct Snapshot: Sendable {
             let fetchedAt: Date
+            /// Sorted by time, for `homePlaceNames`' window search.
             let stays: [(time: Date, name: String, iso: String?)]
             let homes: [(name: String, iso: String?, start: Date, end: Date?)]
             /// Kept apart from `homes`: `homePlaceNames` drops one for a trip at the base.
@@ -921,6 +936,9 @@ extension TripTitleStore {
                     continue
                 }
             }
+            // A NaN time is in no window; the rest sorted for the window search.
+            stays.removeAll { $0.time.timeIntervalSinceReferenceDate.isNaN }
+            stays.sort { $0.time < $1.time }
             var temporaryEras: [(name: String, iso: String?, start: Date, end: Date?)] = []
             for home in temporaryHomes {
                 var places = temporaryNames[home.id] ?? []

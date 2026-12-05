@@ -23,8 +23,10 @@ struct CloudScanGateTests {
         #expect(CloudScanGate.holds(iCloudSyncEnabled: true, importedBefore: false, remote: .unknown))
     }
 
-    @Test("The probe reads the zone the store is mirrored into")
-    func mirrorZone() {
-        #expect(CloudScanGate.mirrorZone.zoneName == "com.apple.coredata.cloudkit.zone")
+    @Test("The probe reads the sync engine's zone, not the old mirror zone")
+    func syncZone() {
+        #expect(CloudScanGate.syncZone == CloudSyncEngine.zoneID)
+        #expect(CloudScanGate.syncZone.zoneName == SyncRecordNaming.zoneName)
+        #expect(CloudScanGate.syncZone != LegacyMirrorZoneCleanup.mirrorZoneID)
     }
 }

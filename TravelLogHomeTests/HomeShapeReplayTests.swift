@@ -17,12 +17,12 @@
 //  blast radius of the cutover.
 //
 //  **The external fixture is never committed and never mutated.**
-//  Point `TRAVELLOG_REAL_FIXTURE` at a store to run; without
-//  it every test here skips, so the suite stays green for anyone without the
-//  data. The store family is copied — including `-wal`/`-shm`, whose loss would
-//  silently drop the most recent travel — and only the copy is opened.
+//  Point `TRAVELLOG_REAL_FIXTURE` at a v15 backup (the app's JSON export,
+//  stored read-only) to run; without it every test here skips, so the suite
+//  stays green for anyone without the data. The backup is only read: each
+//  test restores it into a fresh in-memory store (`RealFixtureBackup`).
 //
-//      TEST_RUNNER_TRAVELLOG_REAL_FIXTURE=/path/to/TravelLog.store \
+//      TEST_RUNNER_TRAVELLOG_REAL_FIXTURE=/path/to/backup.json \
 //      xcodebuild test -only-testing:TravelLogHomeTests/HomeShapeReplayTests \
 //        -parallel-testing-enabled NO
 //
@@ -35,7 +35,6 @@
 
 import Foundation
 import CoreLocation
-import SwiftData
 import Testing
 @testable import TravelLog
 
@@ -43,25 +42,7 @@ import Testing
 @Suite("Home-shape replay", .serialized)
 struct HomeShapeReplayTests {
 
-    nonisolated private static var fixtureURL: URL? {
-        guard let raw = ProcessInfo.processInfo.environment["TRAVELLOG_REAL_FIXTURE"],
-              !raw.isEmpty else { return nil }
-        let url = URL(fileURLWithPath: raw)
-        return FileManager.default.fileExists(atPath: url.path) ? url : nil
-    }
-
-    private func openFixture(label: String) throws -> (ModelContainer, URL) {
-        let fixture = try #require(Self.fixtureURL, "TRAVELLOG_REAL_FIXTURE unset")
-        let schema = Schema(versionedSchema: TravelLogSchemaV14.self)
-        let configuration = ModelConfiguration(
-            "\(label)-\(UUID().uuidString)", schema: schema,
-            isStoredInMemoryOnly: false, cloudKitDatabase: .none)
-        try TestSupport.copyStoreFamily(from: fixture, to: configuration.url)
-        let container = try ModelContainer(for: schema,
-                                           migrationPlan: TravelLogMigrationPlan.self,
-                                           configurations: [configuration])
-        return (container, configuration.url)
-    }
+    nonisolated private static var fixtureURL: URL? { RealFixtureBackup.url }
 
     // MARK: - The replay
 
@@ -70,8 +51,7 @@ struct HomeShapeReplayTests {
         "Point TRAVELLOG_REAL_FIXTURE at an external fixture to run the replay"
     ))
     func replay() async throws {
-        let (container, storeURL) = try openFixture(label: "HomeShapeReplay")
-        defer { TestSupport.removeStoreFamily(at: storeURL) }
+        let container = try await RealFixtureBackup.restore()
         let context = ModelContext(container)
 
         let homes = try context.fetch(FetchDescriptor<Home>())
@@ -156,11 +136,10 @@ struct HomeShapeReplayTests {
         if: HomeShapeReplayTests.fixtureURL != nil,
         "Point TRAVELLOG_REAL_FIXTURE at an external fixture to run the replay"
     ))
-    func fixtureIsPristine() throws {
+    func fixtureIsPristine() async throws {
         let fixture = try #require(Self.fixtureURL)
         let before = try FileManager.default.attributesOfItem(atPath: fixture.path)
-        let (container, storeURL) = try openFixture(label: "HomeShapePristine")
-        defer { TestSupport.removeStoreFamily(at: storeURL) }
+        let container = try await RealFixtureBackup.restore()
         let context = ModelContext(container)
         _ = try context.fetchCount(FetchDescriptor<Stay>())
         let after = try FileManager.default.attributesOfItem(atPath: fixture.path)

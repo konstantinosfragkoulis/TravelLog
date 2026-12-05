@@ -7,15 +7,25 @@
 
 import Foundation
 import CryptoKit
-import SwiftData
 import CoreLocation
-import WidgetKit
 import os.log
 
 /// Classifies stays and assembles trips after clustering.
 /// Trip boundaries are deterministic: a home stay separates journeys and closes the preceding trip.
-@ModelActor
-actor TripClassifier {
+actor TripClassifier: ModelActor {
+    nonisolated let modelContainer: ModelContainer
+    let modelContext: ModelContext
+
+    init(modelContainer: ModelContainer) {
+        self.modelContainer = modelContainer
+        modelContext = ModelContext(modelContainer)
+    }
+
+    typealias ReusedRead = StoreReadReuse.Read
+
+    nonisolated static func reuses(_ read: ReusedRead) -> Bool { StoreReadReuse.reuses(read) }
+    nonisolated static func noteReused(_ read: ReusedRead) { StoreReadReuse.noteReused(read) }
+
     #if DEBUG
     // Task-local scope keeps fault injection per invocation across actor awaits.
     nonisolated enum SaveTestHook {
@@ -90,6 +100,9 @@ actor TripClassifier {
     /// The home and routine stays the pre-filter's latest call stamped: new
     /// anchors whose journey tails Stage 1.5 hands back.
     var stampedAnchors: [Stay] = []
+    /// The classification timeline a pass's units share
+    /// (`ClassificationTimelineCache`); nil outside a pass.
+    var classificationTimelineCache: ClassificationTimelineCache?
 
     /// Whether any stage of the current pipeline pass changed data —
     /// gates the widget-timeline reload in the
@@ -180,7 +193,6 @@ actor TripClassifier {
     nonisolated(unsafe) var failRebuildResetStayFetchForTesting = false
     nonisolated(unsafe) var failRebuildDetachFetchForTesting = false
     nonisolated(unsafe) var failStage2BatchFetchForTesting = false
-    nonisolated(unsafe) var failStage2CohortFetchForTesting = false
     nonisolated(unsafe) var failPreFilterStayFetchForTesting = false
     nonisolated(unsafe) var failInvariantOverrideFetchForTesting = false
     nonisolated(unsafe) var failSanityFetchForTesting = false
@@ -316,20 +328,30 @@ actor TripClassifier {
     }
 
     /// Memoized shapes let synchronous classification and reconciliation cores read home geometry.
-    var resolvedHomeShapes: [String: HomeShape] = [:]
+    var resolvedHomeShapes: [String: HomeShape] = [:] { didSet { homeOrbitStateVersion &+= 1 } }
 
     /// Learned orbit discs per home, reused only when a fresh projected scan
     /// produces the same SHA-256 digest of all derivation inputs.
     /// Pass units derive these immediately before their first read; readers outside a pass prime
     /// themselves, and healing reads its own fingerprint's prime.
-    var resolvedHomeOrbits: [String: [HomeOrbit.OrbitDisc]] = [:]
-    var resolvedHomeOrbitInputDigests: [String: SHA256.Digest] = [:]
+    var resolvedHomeOrbits: [String: [HomeOrbit.OrbitDisc]] = [:] { didSet { homeOrbitStateVersion &+= 1 } }
+    var resolvedHomeOrbitInputDigests: [String: SHA256.Digest] = [:] { didSet { homeOrbitStateVersion &+= 1 } }
+    /// Advances with every write to the shapes, orbits or digests above, so
+    /// an orbit state another path wrote (a restore, a prime over supplied
+    /// stays) is never taken for the one `homeOrbitEvidenceMark` describes.
+    var homeOrbitStateVersion = 0
+    /// What the last full orbit prime read its evidence against
+    /// (`HomeOrbitEvidenceMark`); nil when the state may stand on anything else.
+    var homeOrbitEvidenceMark: HomeOrbitEvidenceMark?
     /// The merged stays' own live support, as the last orbit prime resolved
     /// it (`MergedLiveSupport`). Nil before one resolved it against history.
     var mergedLiveSupport: MergedLiveSupport?
 
     #if DEBUG
     var orbitDerivationCountForTesting = 0
+    /// Orbit primes that read their evidence from the store (not skipped by
+    /// `homeOrbitEvidenceUnchanged`).
+    var orbitEvidenceReadCountForTesting = 0
     /// Assemblies that walked the completed trips for retroactive home boundaries.
     var historicalScanCountForTesting = 0
     /// Ping queries the orbit prime made to resolve merged stays' live support.
@@ -411,9 +433,6 @@ actor TripClassifier {
         defer { isRunning = false }
         let result = await runPipelineStagesWithGates(reclassifyRecentStays: reclassifyRecentStays,
             maxStaysPerCall: maxStaysPerCall, gate: gate)
-        if lastPipelineMadeChanges {
-            await MainActor.run { WidgetCenter.shared.reloadAllTimelines() }
-        }
         return (result.created, result.needsPublication, result.completed)
     }
 
@@ -435,9 +454,6 @@ actor TripClassifier {
         }) else { return false }
         defer { isRunning = false }
         let result = await runPipelineStagesWithGates(maxStaysPerCall: maxStaysPerCall, gate: gate)
-        if lastPipelineMadeChanges {
-            await MainActor.run { WidgetCenter.shared.reloadAllTimelines() }
-        }
         return result.completed
     }
 
@@ -464,9 +480,6 @@ actor TripClassifier {
         defer { isRunning = false }
         let result = await runPipelineStagesWithGates(reclassifyRecentStays: reclassifyRecentStays,
             maxStaysPerCall: maxStaysPerCall, gate: gate, unitPolicy: unitPolicy)
-        if lastPipelineMadeChanges {
-            await MainActor.run { WidgetCenter.shared.reloadAllTimelines() }
-        }
         return ForegroundClassificationDrain.BiteOutcome(
             completed: result.completed, classified: result.classified)
     }

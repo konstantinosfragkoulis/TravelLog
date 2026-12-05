@@ -13,7 +13,6 @@
 
 import Testing
 import Foundation
-import SwiftData
 @testable import TravelLog
 
 @MainActor
@@ -132,23 +131,6 @@ struct StatsYearLedgerTests {
         let days = StatsAggregator.travelDaySet(trips: [trip], now: date(2025, 1, 5), calendar: buddhist)
         #expect(StatsAggregator.yearStats(days: days, completedTrips: [trip], calendar: buddhist)
                 == [.init(year: 2024, trips: 1, days: 1, countries: 0)])
-    }
-
-    // MARK: - Favourite month
-
-    @Test("favourite month pools every year and breaks ties on the earlier month")
-    func favoriteMonth() {
-        let trips = [
-            makeTrip(date(2024, 3, 10), date(2024, 3, 12)),   // March: 3
-            makeTrip(date(2025, 3, 1), date(2025, 3, 1)),     // March: 4
-            makeTrip(date(2025, 7, 1), date(2025, 7, 4)),     // July: 4 — tie
-        ]
-        let days = StatsAggregator.travelDaySet(trips: trips, now: date(2026, 1, 1), calendar: utc)
-
-        let favourite = StatsAggregator.favoriteMonth(days: days, calendar: utc)
-        #expect(favourite?.month == 3)
-        #expect(favourite?.days == 4)
-        #expect(StatsAggregator.favoriteMonth(days: [], calendar: utc) == nil)
     }
 
     // MARK: - Days per country

@@ -20,9 +20,7 @@
 //
 
 import SwiftUI
-import SwiftData
 import CoreLocation
-import WidgetKit
 
 // MARK: - Near-home activity
 
@@ -255,7 +253,6 @@ struct NearHomeActivityView: View {
                 // of the same trip still holds its own stays' membership.
                 try? DissolvedTripQueue.remove(archive: record)
                 StoreChangeTracker.shared.bump([.stay, .trip, .hiddenPhoto, .pinnedPhoto])
-                WidgetCenter.shared.reloadAllTimelines()
             case .alreadyExists:
                 // It came back by another route (auto-rescue, another
                 // device, undo) while this list was open, and restore
@@ -494,7 +491,6 @@ struct NearHomeActivityView: View {
                     .generateLocalizedTitlesStage(maxTripsPerCall: nil)
             }
             StoreChangeTracker.shared.bump([.stay, .trip])
-            WidgetCenter.shared.reloadAllTimelines()
             await reload()
             workingGroupID = nil
         }

@@ -15,7 +15,6 @@
 
 import Testing
 import Foundation
-import SwiftData
 import CoreLocation
 @testable import TravelLog
 
@@ -429,9 +428,10 @@ struct BackupLosslessTests {
     private static let excludedAttributes: [String: String] = [:]
 
     /// Relationships carried by nesting: a trip's `stays` and
-    /// `localizedTitles` arrays hold the rows, so the inverse is implied.
+    /// `localizedTitles` arrays hold the rows, so the child's reference to
+    /// its trip is implied.
     private static let nestedRelationships: Set<String> = [
-        "Trip.stays", "Trip.localizedTitles", "Stay.trip", "TripTitleVariant.trip",
+        "Trip.stays", "Trip.localizedTitles",
     ]
 
     /// Where each entity's rows sit in the document.
@@ -469,29 +469,54 @@ struct BackupLosslessTests {
             return level
         }
 
-        let schema = Schema(versionedSchema: CurrentTravelLogSchema.self)
+        let context = ModelContext(source)
         var unaccounted: [String] = []
-        for entity in schema.entities {
-            guard let paths = Self.sectionsByEntity[entity.name] else {
-                unaccounted.append("\(entity.name): no section in the backup")
-                continue
+        func audit<T: PersistentModel>(_ type: T.Type) throws {
+            let entity = T.entityName
+            guard let paths = Self.sectionsByEntity[entity] else {
+                unaccounted.append("\(entity): no section in the backup")
+                return
             }
             let rows = paths.flatMap(records(at:))
-            #expect(!rows.isEmpty, "the fixture exports no \(entity.name) row")
+            #expect(!rows.isEmpty, "the fixture exports no \(entity) row")
+            guard let model = try context.fetch(FetchDescriptor<T>()).first else {
+                unaccounted.append("\(entity): the fixture stores no row to read the fields of")
+                return
+            }
+            // Every column is one `@Field`; a child's reference to its parent
+            // is a separate underscored field (`_tripRef`) behind the relationship.
+            let fields = Self.storedFieldNames(of: model)
+            #expect(fields.count == T.table.columns.count, "\(entity): fields and columns disagree")
             let written = rows.reduce(into: Set<String>()) { $0.formUnion($1.keys) }
-            for attribute in entity.attributes {
-                let name = "\(entity.name).\(attribute.name)"
-                if Self.excludedAttributes[name] == nil, !written.contains(attribute.name) {
+            for field in fields where !field.hasPrefix("_") {
+                let name = "\(entity).\(field)"
+                if Self.excludedAttributes[name] == nil, !written.contains(field) {
                     unaccounted.append("\(name): neither exported nor excluded")
                 }
             }
-            for relationship in entity.relationships
-            where !Self.nestedRelationships.contains("\(entity.name).\(relationship.name)") {
-                unaccounted.append("\(entity.name).\(relationship.name): relationship not carried")
+            for column in T.table.columns where column.referencedEntity != nil {
+                let carried = StoreModelTypes.relations.contains {
+                    $0.childEntity == entity && $0.column == column.name
+                        && Self.nestedRelationships.contains($0.name)
+                }
+                if !carried { unaccounted.append("\(entity).\(column.name): relationship not carried") }
             }
         }
+        for type in StoreModelTypes.all { try audit(type) }
+        for relation in StoreModelTypes.relations where !Self.nestedRelationships.contains(relation.name) {
+            unaccounted.append("\(relation.name): relationship not carried")
+        }
         #expect(unaccounted.isEmpty, "\(unaccounted.sorted().joined(separator: "\n"))")
-        #expect(Set(schema.entities.map(\.name)) == Set(Self.sectionsByEntity.keys))
+        #expect(Set(StoreModelTypes.all.map { $0.entityName }) == Set(Self.sectionsByEntity.keys))
+    }
+
+    /// A model's stored `@Field` property names, as declared (the backup's keys).
+    private static func storedFieldNames(of model: any PersistentModel) -> [String] {
+        Mirror(reflecting: model).children.compactMap { child in
+            guard let label = child.label, label.hasPrefix("_"),
+                  String(describing: type(of: child.value)).hasPrefix("Field<") else { return nil }
+            return String(label.dropFirst())
+        }
     }
 
     @Test("a v14 file and an unversioned one are refused with the localized older-format message", arguments: [14, nil] as [Int?])

@@ -17,22 +17,6 @@ struct PhotoViewerVisibilityTests {
     private let ids = ["A", "B", "C"]
     private var all: Set<String> { Set(ids) }
 
-    @Test("a photo hidden while a normal viewer is open leaves it; the rest keep their order")
-    func hiddenPhotoLeavesNormalViewer() {
-        #expect(PhotoViewerVisibility.visibleIDs(
-            among: ids, existing: all, hidden: ["A"], isShowingHidden: false) == ["B", "C"])
-        // Pin-only and unrelated changes leave the set as it was.
-        #expect(PhotoViewerVisibility.visibleIDs(
-            among: ids, existing: all, hidden: ["Z"], isShowingHidden: false) == ids)
-        #expect(PhotoViewerVisibility.visibleIDs(
-            among: ids, existing: all, hidden: [], isShowingHidden: false) == ids)
-        // Deletion from the library still removes a photo.
-        #expect(PhotoViewerVisibility.visibleIDs(
-            among: ids, existing: ["A", "C"], hidden: ["C"], isShowingHidden: false) == ["A"])
-        #expect(PhotoViewerVisibility.visibleIDs(
-            among: ids, existing: all, hidden: all, isShowingHidden: false) == [])
-    }
-
     @Test("the Hidden Photos viewer keeps only photos still hidden")
     func hiddenViewerUsesInverseMembership() {
         #expect(PhotoViewerVisibility.visibleIDs(

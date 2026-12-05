@@ -1,5 +1,4 @@
 import SwiftUI
-import SwiftData
 import WidgetKit
 
 struct TravelStatsEntry: TimelineEntry {
@@ -20,10 +19,6 @@ struct TravelStatsEntry: TimelineEntry {
 
 struct TravelStatsProvider: TimelineProvider {
 
-    // Computed, not stored: a stored nil would never retry (see
-    // `SharedModelContainer.container`).
-    var modelContainer: ModelContainer? { SharedModelContainer.container }
-
     func placeholder(in context: Context) -> TravelStatsEntry {
         TravelStatsEntry(date: .now, countryCount: 12, cityCount: 45, tripCount: 8, hexCount: 234)
     }
@@ -39,7 +34,7 @@ struct TravelStatsProvider: TimelineProvider {
     func getTimeline(in context: Context, completion: @escaping (Timeline<TravelStatsEntry>) -> Void) {
         let fetched = fetchEntry()
         guard !fetched.retrySoon else {
-            completion(Timeline(entries: [fetched.entry], policy: .after(SharedModelContainer.retryDate)))
+            completion(Timeline(entries: [fetched.entry], policy: .after(WidgetSupport.retryDate)))
             return
         }
         let entry = fetched.entry
@@ -47,31 +42,23 @@ struct TravelStatsProvider: TimelineProvider {
         completion(Timeline(entries: [entry], policy: .after(nextUpdate)))
     }
 
-    /// One container capture per attempt, shared by snapshots and timelines.
-    /// No store, the empty fallback (see `SharedModelContainer.containerIsFallback`)
-    /// or a failed required read: the redacted placeholder and a short retry.
-    /// None of them is an empty history.
+    /// One snapshot read per attempt, shared by snapshots and timelines.
+    /// No snapshot, or a stats section the app could not read: the redacted
+    /// placeholder and a short retry. Neither is an empty history.
     private func fetchEntry() -> (entry: TravelStatsEntry, retrySoon: Bool) {
-        guard let modelContainer, !SharedModelContainer.containerIsFallback else {
-            return (.unavailable, true)
-        }
-        let stats: Stay.WidgetTravelStats
-        do {
-            stats = try Stay.widgetTravelStats(in: modelContainer)
-        } catch {
-            SharedModelContainer.logReadFailure("TravelStatsWidget", error)
+        guard let stats = WidgetSupport.snapshot(for: "TravelStatsWidget")?.travelStats else {
             return (.unavailable, true)
         }
 
         // `passportData.countries` is tracked-only; the caller owes the
         // remembered union (see `RememberedCountriesMirror`).
         let remembered = RememberedCountriesMirror.codes(
-            appGroupIdentifier: SharedModelContainer.appGroupIdentifier
+            appGroupIdentifier: WidgetSupport.appGroupIdentifier
         )
 
         return (TravelStatsEntry(
             date: .now,
-            countryCount: stats.countryCodes.union(remembered).count,
+            countryCount: Set(stats.countryCodes).union(remembered).count,
             cityCount: stats.cityCount,
             tripCount: stats.tripCount,
             hexCount: stats.hexCount
@@ -87,13 +74,13 @@ struct TravelStatsWidgetView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .top, spacing: 12) {
-                statCell(icon: "flag.fill", value: entry.countryCount, label: SharedModelContainer.localizedString("widget.travel-stats.countries", defaultValue: "Countries"))
-                statCell(icon: "building.2.fill", value: entry.cityCount, label: SharedModelContainer.localizedString("widget.travel-stats.cities", defaultValue: "Cities"))
+                statCell(icon: "flag.fill", value: entry.countryCount, label: WidgetSupport.localizedString("widget.travel-stats.countries", defaultValue: "Countries"))
+                statCell(icon: "building.2.fill", value: entry.cityCount, label: WidgetSupport.localizedString("widget.travel-stats.cities", defaultValue: "Cities"))
             }
             Spacer(minLength: 6)
             HStack(alignment: .top, spacing: 12) {
-                statCell(icon: "airplane", value: entry.tripCount, label: SharedModelContainer.localizedString("widget.travel-stats.trips", defaultValue: "Trips"))
-                statCell(icon: "hexagon.fill", value: entry.hexCount, label: SharedModelContainer.localizedString("widget.travel-stats.hexes", defaultValue: "Hexes"))
+                statCell(icon: "airplane", value: entry.tripCount, label: WidgetSupport.localizedString("widget.travel-stats.trips", defaultValue: "Trips"))
+                statCell(icon: "hexagon.fill", value: entry.hexCount, label: WidgetSupport.localizedString("widget.travel-stats.hexes", defaultValue: "Hexes"))
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
@@ -105,7 +92,7 @@ struct TravelStatsWidgetView: View {
     @ViewBuilder
     private func statCell(icon: String, value: Int, label: String) -> some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text(verbatim: SharedModelContainer.formatInteger(value))
+            Text(verbatim: WidgetSupport.formatInteger(value))
                 .font(.system(size: 24, weight: .bold, design: .rounded))
                 .monospacedDigit()
                 .lineLimit(1)
@@ -137,7 +124,7 @@ struct TravelStatsWidget: Widget {
             TravelStatsWidgetView(entry: entry)
                 .widgetURL(URL(string: "travellog://stats"))
                 .containerBackground(WidgetTheme.card, for: .widget)
-                .environment(\.locale, SharedModelContainer.appLocale)
+                .environment(\.locale, WidgetSupport.appLocale)
         }
         .configurationDisplayName("Travel Stats")
         .description("Countries, cities, trips, and hexes at a glance.")

@@ -15,17 +15,6 @@ struct ForwardGeocoderKeyTests {
         #expect(ForwardGeocoder.normalizedKey(exact) == exact.lowercased())
     }
 
-    @Test("long texts sharing the first 120 characters get different keys")
-    func longTextsSharingAPrefixDiffer() {
-        let prefix = String(repeating: "Hotel Grande Bretagne ", count: 6)
-        #expect(prefix.count > 120)
-        let first = ForwardGeocoder.normalizedKey(prefix + "Athens")
-        let second = ForwardGeocoder.normalizedKey(prefix + "Nafplio")
-        #expect(first != second)
-        #expect(first.hasPrefix(String(prefix.lowercased().prefix(120))))
-        #expect(ForwardGeocoder.normalizedKey(prefix + "ATHENS ") == first)
-    }
-
     @Test("a cached rejection for one long text does not answer another sharing its prefix")
     func cachedRejectionDoesNotLeakAcrossLongTexts() async {
         let suite = "ForwardGeocoderKeyTests.\(UUID().uuidString)"

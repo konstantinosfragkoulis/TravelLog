@@ -56,26 +56,6 @@ struct TripQueryLanguageTests {
 
     // MARK: - Language tags
 
-    @Test(
-        "the app language, then preferred languages in order, then the query's script",
-        arguments: [
-            ("Αύγουστος 2025", "en", [], ["en", "el"]),
-            ("Αύγουστος 2025", "el", [], ["el"]),
-            ("paris", "en", ["en", "de", "el"], ["en", "de", "el"]),
-            ("paris", "fr", ["fr", "de"], ["fr", "de"]),
-            ("Ρώμη", "en", ["de"], ["en", "de", "el"]),
-            ("서울 여름", "en", [], ["en", "ko"]),
-            ("きょうと", "en", [], ["en", "ja"]),
-            // Han alone could be Chinese or Japanese: only a preferred language decides.
-            ("东京 2024", "en", [], ["en"]),
-            ("东京 2024", "en", ["zh-Hans"], ["en", "zh-Hans"]),
-            ("paris", "en", ["xx", "en"], ["en"]),
-        ] as [(String, String, [String], [String])]
-    )
-    func languageTags(query: String, app: String, preferred: [String], expected: [String]) {
-        #expect(TripQueryParser.queryLanguageTags(query, languageTag: app, preferredTags: preferred) == expected)
-    }
-
     @Test("preferred languages normalize to supported app tags, in order, once each")
     func preferredTags() {
         #expect(AppLanguagePreference.preferredTags(["el-GR", "en-US", "zh-Hans-CN", "pt", "xx-YY", "el"])

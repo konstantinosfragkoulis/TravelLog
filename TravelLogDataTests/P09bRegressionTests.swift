@@ -8,7 +8,6 @@
 //
 
 import Foundation
-import SwiftData
 import Testing
 @testable import TravelLog
 
@@ -395,80 +394,6 @@ struct WrappedRainReadingTests {
     }
 }
 
-// MARK: - STATS-002: Wrapped counts a trip once, whatever its twins
-
-@MainActor
-@Suite("Wrapped counts same-UUID twins as one trip")
-struct WrappedLogicalTripTests {
-
-    @Test("three copies of one trip do not reach the three-trip minimum")
-    func twinsDoNotMeetMinimum() async throws {
-        let store = try WrappedStore()
-        let id = UUID()
-        for _ in 0..<3 {
-            let copy = store.trip("Trip A", start: WrappedStore.date(3, 1), id: id)
-            store.stay(copy, start: WrappedStore.date(3, 1))
-        }
-        let (outcome, stats) = try await store.generate()
-        #expect(outcome == .insufficientData)
-        #expect(stats == nil)
-        // Every copy is still there: counting never touches a row.
-        #expect(try store.context.fetch(FetchDescriptor<Trip>()).count == 3)
-    }
-
-    @Test("identical twins count once in trips, months and countries")
-    func identicalTwinsCountOnce() async throws {
-        let store = try WrappedStore()
-        let id = UUID()
-        for _ in 0..<2 {
-            let copy = store.trip("Trip A", start: WrappedStore.date(3, 1), id: id, countries: "QA")
-            store.stay(copy, start: WrappedStore.date(3, 1))
-        }
-        store.trip("Trip B", start: WrappedStore.date(5, 1), countries: "QB")
-        store.trip("Trip C", start: WrappedStore.date(7, 1), countries: "QB")
-        let recap = try #require(try await store.generate().stats)
-        #expect(recap.tripsCompleted == 3)
-        #expect(recap.tripStartMonthCounts?.reduce(0, +) == 3)
-        #expect(recap.mostVisitedCountryCode == "QB")
-        #expect(recap.mostVisitedCountryTripCount == 2)
-        #expect(recap.narrativeInputs?.tripDisplayNames == ["Trip A", "Trip B", "Trip C"])
-    }
-
-    @Test("divergent twins pool their countries and name nothing they disagree on")
-    func divergentTwinsWithholdNarrative() async throws {
-        let store = try WrappedStore()
-        let a = store.trip("Trip A", start: WrappedStore.date(3, 1), countries: "QA")
-        store.stay(a, start: WrappedStore.date(3, 1))
-        let id = UUID()
-        store.trip("Trip X", start: WrappedStore.date(5, 1), days: 10, id: id, countries: "QA")
-        store.trip("Trip Y", start: WrappedStore.date(5, 1), days: 10, id: id, countries: "QB")
-        store.trip("Trip C", start: WrappedStore.date(7, 1), countries: "QA")
-        store.trip("Trip D", start: WrappedStore.date(9, 1), days: 3, countries: "QC")
-        let recap = try #require(try await store.generate().stats)
-        #expect(recap.tripsCompleted == 4)
-        #expect(recap.tripStartMonthCounts?.reduce(0, +) == 4)
-        #expect(recap.mostVisitedCountryCode == "QA")
-        #expect(recap.mostVisitedCountryTripCount == 3)
-        // The disputed trip is the longest: no other trip is named for it.
-        #expect(recap.longestTripName == nil)
-        #expect(recap.narrativeInputs?.tripDisplayNames == ["Trip A", "Trip C", "Trip D"])
-    }
-
-    @Test("a disputed trip at either end of the year leaves the year's arc unnamed")
-    func disputedEndWithholdsArc() async throws {
-        let store = try WrappedStore()
-        let id = UUID()
-        let x = store.trip("Trip X", start: WrappedStore.date(2, 1), id: id)
-        store.stay(x, start: WrappedStore.date(2, 1))
-        store.trip("Trip Y", start: WrappedStore.date(2, 1), id: id)
-        store.trip("Trip B", start: WrappedStore.date(5, 1))
-        store.trip("Trip C", start: WrappedStore.date(7, 1))
-        let recap = try #require(try await store.generate().stats)
-        #expect(recap.tripsCompleted == 3)
-        #expect(recap.narrativeInputs?.tripDisplayNames == [])
-    }
-}
-
 // MARK: - COV-001: This Year's trip-only days are travel days
 
 @MainActor
@@ -483,60 +408,5 @@ struct ThisYearTravelDaysLabelTests {
         #expect(days.label == StatsByYearCard.daysLabel)
         #expect(days.value == 3)
         #expect(days.label != "Days away")
-    }
-}
-
-// MARK: - FU-5: the import-ping twin scan runs once per ping revision
-
-@MainActor
-@Suite("Stats reuses the import-ping twin count until pings change")
-struct ImportPingSurplusCacheTests {
-
-    private static let base = Date(timeIntervalSinceReferenceDate: 830_000_000)
-
-    @discardableResult
-    private func insertPing(_ context: ModelContext, minutes: Double, id: UUID? = nil) -> LocationPing {
-        let ping = LocationPing(
-            timestamp: Self.base.addingTimeInterval(minutes * 60),
-            latitude: 44.3, longitude: 12.9, horizontalAccuracy: 10,
-            h3IndexRes6: H3Service.cellIndex(latitude: 44.3, longitude: 12.9) ?? "",
-            source: .photoImport)
-        if let id { ping.id = id }
-        context.insert(ping)
-        return ping
-    }
-
-    @Test("a revision that has not moved reuses the count; a new one counts again")
-    func countIsKeyedByRevision() throws {
-        let container = try TestSupport.makeInMemoryContainer()
-        let context = ModelContext(container)
-        let twin = insertPing(context, minutes: 0)
-        insertPing(context, minutes: 0, id: twin.id)
-        try context.save()
-        let revision = Int.random(in: 1_000_000...2_000_000)
-
-        #expect(try StatsAggregator.compute(container: container, importPingRevision: revision).totalPings == 1)
-        // A third copy lands without the revision moving: the scan is not
-        // repeated, so the stale surplus shows that the count was reused.
-        insertPing(context, minutes: 0, id: twin.id)
-        try context.save()
-        #expect(try StatsAggregator.compute(container: container, importPingRevision: revision).totalPings == 2)
-        // Writers bump the revision after they save: a new revision counts again.
-        #expect(try StatsAggregator.compute(container: container, importPingRevision: revision + 1).totalPings == 1)
-        // No revision never caches.
-        #expect(try StatsAggregator.compute(container: container).totalPings == 1)
-    }
-
-    @Test("the scan stops on cancellation")
-    func scanHonoursCancellation() throws {
-        let container = try TestSupport.makeInMemoryContainer()
-        let context = ModelContext(container)
-        insertPing(context, minutes: 0)
-        try context.save()
-        #expect(throws: CancellationError.self) {
-            try StatsAggregator.importPingTwinSurplus(in: ModelContext(container)) {
-                throw CancellationError()
-            }
-        }
     }
 }

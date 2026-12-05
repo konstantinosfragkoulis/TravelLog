@@ -6,9 +6,7 @@
 //
 
 import Foundation
-import SwiftData
 import CoreLocation
-import WidgetKit
 import os.log
 
 extension PingRecorder {
@@ -652,7 +650,6 @@ extension PingRecorder {
                 // A new stay or one moved into another cell: the ping and hex phases would
                 // re-examine exactly the inputs the last completed drain already handled.
                 let stayPhase = await runStayCentroidPhase(gate: gate)
-                await reloadWidgetsAfterDrainProgress(stayPhase.progress)
                 lastDrainedBacklogToken = stayPhase.completed && !Task.isCancelled ? token : nil
                 return
             }
@@ -700,18 +697,7 @@ extension PingRecorder {
     @discardableResult
     func retryAllFailedGeocodingGated(gate: PipelineGate = .shared) async -> Bool {
         let drain = await runGeocodeDrainPhases(gate: gate)
-        await reloadWidgetsAfterDrainProgress(drain.progress)
         return drain.completed && !Task.isCancelled
-    }
-
-    /// Widget timelines only need a reload when something changed; a per-activation reload
-    /// spins up the widget extension for nothing. Publish on every exit: a later failed or
-    /// interrupted unit must not hide earlier durable work.
-    private func reloadWidgetsAfterDrainProgress(_ progress: Int) async {
-        guard progress > 0 else { return }
-        await MainActor.run {
-            WidgetCenter.shared.reloadAllTimelines()
-        }
     }
 
     /// Phases in order: hex-first pings, remaining pings by ID, stay centroids, HexVisit heal.

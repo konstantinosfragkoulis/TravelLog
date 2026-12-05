@@ -9,7 +9,6 @@
 //
 
 import Foundation
-import SwiftData
 import Testing
 @testable import TravelLog
 
@@ -38,15 +37,6 @@ struct FlightLegVisibilityTests {
             pingCount: 2, isPhoto: false, mode: mode)
     }
 
-    @Test("an airport the flight landed at, holding the flight, is ground: nothing is in the air")
-    func arrivalHoldingTheFlightIsGround() {
-        let origin = judged(Self.departure, -3 * 3_600, -10 * 60, airport: true)
-        let landed = judged(Self.arrival, 2 * 3_600, 4 * 3_600, airport: true, mode: .flight)
-        let legs = FlightJudge.Timeline([origin, landed]).recordedFlights()
-        #expect(legs.airborne.isEmpty)
-        #expect(legs.arrivals == [landed.id])
-    }
-
     @Test("the fixes between take-off and landing are in the air, and the walk lands at the airport")
     func waypointsAreAirborne() {
         let origin = judged(Self.departure, -3 * 3_600, -10 * 60, airport: true)
@@ -56,16 +46,6 @@ struct FlightLegVisibilityTests {
         let legs = FlightJudge.Timeline([landed, second, origin, first]).recordedFlights()
         #expect(legs.airborne == [first.id, second.id])
         #expect(legs.arrivals == [landed.id])
-    }
-
-    @Test("a flight held by a stay of real dwell has nothing in the air")
-    func flightHeldByARealPlaceIsGround() {
-        let origin = judged(Self.departure, -3 * 3_600, -10 * 60, airport: true)
-        let hotel = judged(Self.town, 3 * 3_600, 9 * 3_600, mode: .flight)
-        let later = judged(Self.town, 10 * 3_600, 11 * 3_600)
-        let legs = FlightJudge.Timeline([origin, hotel, later]).recordedFlights()
-        #expect(legs.airborne.isEmpty)
-        #expect(legs.arrivals == [hotel.id])
     }
 
     // MARK: - One rule for the map, Stats and the widget

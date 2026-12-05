@@ -8,8 +8,6 @@
 import SwiftUI
 import TipKit
 import UIKit
-import SwiftData
-import WidgetKit
 import os.log
 
 private let logger = Logger(subsystem: "com.travellog.app", category: "TripsListView")
@@ -146,7 +144,6 @@ extension TripsListView {
             // without it. Appending it again here, outside the gate, could
             // restore it after a Delete All Data or a Forget in between.
             StoreChangeTracker.shared.bump([.stay, .trip, .homeAreaOverride, .hiddenPhoto, .pinnedPhoto])
-            WidgetCenter.shared.reloadAllTimelines()
             recomputeTripSlices()
             demotedTripName = name
             // Heal other trips claimed by the new include disc.
@@ -227,7 +224,6 @@ extension TripsListView {
                 PhotoService.shared.invalidateCache(for: record.id)
             }
             StoreChangeTracker.shared.bump([.stay, .trip, .homeAreaOverride, .hiddenPhoto, .pinnedPhoto])
-            WidgetCenter.shared.reloadAllTimelines()
             recomputeTripSlices()
             await HomeAreaHealing.healIfNeeded()
             recomputeTripSlices()
@@ -255,8 +251,6 @@ extension TripsListView {
             // debounced); the render-time `filteringDeleted()` drops the
             // absorbed source row in the interim.
             recomputeTripSlices()
-            // Reload widgets so they stop rendering the absorbed trip.
-            WidgetCenter.shared.reloadAllTimelines()
         }
     }
 
@@ -332,7 +326,7 @@ extension TripsListView {
         target.recomputeSummary()
 
         // Hidden choices follow the moved stays; pins are not migrated.
-        // Clean up source annotations unless a populated UUID twin keeps them.
+        // Clean up source annotations.
         do {
             let sourceHidden = try modelContext.fetch(FetchDescriptor<HiddenPhoto>(
                 predicate: #Predicate { $0.tripID == sourceID },
@@ -388,7 +382,6 @@ extension TripsListView {
     ///     intent of that flag).
     ///   - Every Visit whose scalar `stayID` links it to those stays.
     ///   - Every LocationPing referenced by any of those stays.
-    ///   (Evidence a same-UUID Stay twin outside the trip still references is kept.)
     ///   - HexVisit records for hexes whose only remaining pings (after
     ///     the ping deletion above) were in the deleted trip. Hexes
     ///     shared with other trips keep their HexVisit row; `visitCount`
@@ -430,8 +423,6 @@ extension TripsListView {
             // waiting on the 500 ms tracker debounce. `filteringDeleted()`
             // already prevented a trap on the stale slice in the meantime.
             recomputeTripSlices()
-            // Reload widgets so the deleted trip disappears there too.
-            WidgetCenter.shared.reloadAllTimelines()
             // Deleting the stays can de-qualify a learned orbit disc; the
             // healing pass's shrink arm (stale-coverage snapshot) frees
             // whatever that disc had claimed. Run it now, not at the next
@@ -460,7 +451,6 @@ extension TripsListView {
             StatsSnapshotStore.clear()
             Self.unpinUnlessTripRowSurvives(tripID)
             recomputeTripSlices()
-            WidgetCenter.shared.reloadAllTimelines()
             await HomeAreaHealing.healIfNeeded()
             recomputeTripSlices()
         }
@@ -551,16 +541,10 @@ extension TripsListView {
         let visitsToDelete: [Visit]
         let pingIDsToDelete: Set<UUID>
         do {
-            // Visits link to stays by UUID: a same-UUID Stay twin outside this
-            // trip still owns them. Pings belong to every surviving Stay row
-            // that references them, whatever its UUID: two devices can cluster
-            // the same synced ping into stays of their own.
+            // Pings belong to every surviving Stay row that references them,
+            // whatever its UUID: two devices can cluster the same synced ping
+            // into stays of their own.
             let deletedRows = Set(stays.map(\.persistentModelID))
-            let candidateIDs = Array(stayIDsToDelete)
-            let survivingTwins = try modelContext.fetch(FetchDescriptor<Stay>(
-                predicate: #Predicate<Stay> { candidateIDs.contains($0.id) }
-            )).filter { !$0.isDeleted && !deletedRows.contains($0.persistentModelID) }
-            let keptStayIDs = Set(survivingTwins.map(\.id))
             let keptPingIDs = try pingIDsReferencedBySurvivingStays(
                 among: Set(stays.flatMap { $0.pingIDs }), excluding: deletedRows, in: modelContext)
             let descriptor = FetchDescriptor<Visit>(
@@ -568,11 +552,11 @@ extension TripsListView {
             )
             visitsToDelete = try modelContext.fetch(descriptor).filter {
                 guard let stayID = $0.stayID else { return false }
-                return stayIDsToDelete.contains(stayID) && !keptStayIDs.contains(stayID)
+                return stayIDsToDelete.contains(stayID)
             }
             pingIDsToDelete = Set(stays.flatMap { $0.pingIDs }).subtracting(keptPingIDs)
         } catch {
-            logger.error("Trip cascade Visit or twin fetch failed: \(error.localizedDescription)")
+            logger.error("Trip cascade Visit or ping fetch failed: \(error.localizedDescription)")
             return false
         }
 
@@ -685,21 +669,11 @@ extension TripsListView {
     /// orphans pointing at a non-existent trip.
     /// Throws instead of treating a failed read as "no rows": every caller
     /// deletes or tombstones the trip next, and would otherwise orphan them.
-    /// UUID twins are distinct physical rows sharing one UUID; the rows keyed
-    /// to it belong to every twin, so a populated surviving twin keeps them.
-    /// An empty twin does not: it would otherwise hold annotations and a
-    /// favourite that block the ghost sweep from ever removing it.
     private static func deletePhotoAnnotations(for trip: Trip, in modelContext: ModelContext) throws {
         #if DEBUG
         if failCascadeDependencyFetchForTesting { throw CocoaError(.fileReadUnknown) }
         #endif
         let tripID = trip.id
-        let twins = try modelContext.fetch(FetchDescriptor<Trip>(
-            predicate: #Predicate<Trip> { $0.id == tripID }))
-        let removed = trip.persistentModelID
-        guard !twins.contains(where: { $0.persistentModelID != removed && !($0.stays ?? []).isEmpty }) else {
-            return
-        }
         let hiddenDescriptor = FetchDescriptor<HiddenPhoto>(
             predicate: #Predicate { $0.tripID == tripID }
         )

@@ -14,7 +14,6 @@
 
 import CoreLocation
 import Foundation
-import SwiftData
 import Testing
 @testable import TravelLog
 
@@ -356,7 +355,7 @@ struct P03RegressionTests {
             homeRings: homeRings,
             gate: PipelineGate(forTesting: ()),
             stages: ExternalHistoryImporter.Stages(
-                cluster: { true }, classify: { true }, generateTitles: {}, reloadWidgets: {}),
+                cluster: { true }, classify: { true }, generateTitles: {}),
             ledgerDirectory: ledger,
             afterRemoval: { _, _ in })
     }
@@ -437,28 +436,23 @@ struct P03RegressionTests {
 
     // MARK: - SHARE-007
 
-    /// `holder`: 0 the first row holds the shared stay unnamed, 1 it holds
-    /// it under the user's own name, 2 both UUID twins hold shared stays.
-    @Test("the sender's name goes only onto the one physical trip holding the shared stays",
-          arguments: [0, 1, 2])
-    func senderNameTargetsThePhysicalHolder(holder: Int) async throws {
+    /// `holder`: 0 the trip holds the shared stay unnamed, 1 it holds it
+    /// under the user's own name. Another trip of the same dates holding
+    /// none of the shared stays is never written.
+    @Test("the sender's name goes only onto the trip holding the shared stays",
+          arguments: [0, 1])
+    func senderNameTargetsTheHolder(holder: Int) async throws {
         let container = try TestSupport.makeInMemoryContainer()
         let context = ModelContext(container)
         let first = insertTrip(context, from: at(0), to: at(5))
         if holder == 1 { first.customName = "Our own name" }
-        let twin = insertTrip(context, from: at(0), to: at(5))
-        twin.id = first.id
+        let other = insertTrip(context, from: at(0), to: at(5))
         let shared = insertPing(context, at: at(1), source: .sharedImport)
         insertStay(context, from: at(1), to: at(2), pings: [shared], source: .sharedImport, trip: first)
-        var ids: Set<UUID> = [shared.id]
-        if holder == 2 {
-            let other = insertPing(context, at: at(3), source: .sharedImport)
-            insertStay(context, from: at(3), to: at(4), pings: [other], source: .sharedImport, trip: twin)
-            ids.insert(other.id)
-        }
+        let ids: Set<UUID> = [shared.id]
         try context.save()
         let firstRow = first.persistentModelID
-        let twinRow = twin.persistentModelID
+        let otherRow = other.persistentModelID
 
         let result = try await SharedTripStore(modelContainer: container).carrySenderName(
             "Sender's trip", pingIDs: ids, previouslyApplied: nil, previousTripID: nil)
@@ -470,15 +464,11 @@ struct P03RegressionTests {
         case 0:
             #expect(result.tripID == first.id && result.appliedName == "Sender's trip")
             #expect(names[firstRow] == "Sender's trip")
-        case 1:
-            #expect(result.tripID == nil && result.appliedName == nil)
-            #expect(names[firstRow] == "Our own name")
         default:
             #expect(result.tripID == nil && result.appliedName == nil)
-            #expect(names[firstRow] == .some(nil))
+            #expect(names[firstRow] == "Our own name")
         }
-        // The twin holding none of the shared stays is never written.
-        #expect(names[twinRow] == .some(nil))
+        #expect(names[otherRow] == .some(nil))
     }
 
     // MARK: - EXT-001
@@ -694,7 +684,7 @@ struct P03RegressionTests {
 
     var quietStages: ExternalHistoryImporter.Stages {
         ExternalHistoryImporter.Stages(
-            cluster: { true }, classify: { true }, generateTitles: {}, reloadWidgets: {})
+            cluster: { true }, classify: { true }, generateTitles: {})
     }
 
     func fix(_ timestamp: Date) -> TimelinePing {

@@ -1,5 +1,4 @@
 import Foundation
-import SwiftData
 import Testing
 @testable import TravelLog
 
@@ -19,7 +18,6 @@ struct WrappedTravelDaysTests {
         trip.destinationSummary = "Lisbon"
         context.insert(trip)
         let custom = Trip(startDate: date(2025, 5, 1))
-        custom.id = trip.id // CloudKit UUID twins must remain distinct physical rows.
         custom.customName = "Our special holiday"
         custom.aiGeneratedTitle = sentinel + "_CUSTOM"
         context.insert(custom)
@@ -44,8 +42,8 @@ struct WrappedTravelDaysTests {
         row.yearNarrative = "Legacy FM prose mentioning \(sentinel)"
         row.yearNarrativeSourceRaw = "foundationModels"
         context.insert(row)
-        let legacy = YearWrapped(year: 2025)
-        legacy.id = row.id // Scrub every physical recap, even UUID twins.
+        // An older recap written before narrative inputs existed.
+        let legacy = YearWrapped(year: 2024)
         snapshot.narrativeInputs = nil
         snapshot.longestTripName = custom.customName
         snapshot.rainiestTripName = custom.aiGeneratedTitle

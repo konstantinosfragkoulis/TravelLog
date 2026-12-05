@@ -8,8 +8,6 @@
 import SwiftUI
 import TipKit
 import UIKit
-import SwiftData
-import WidgetKit
 import os.log
 
 private let logger = Logger(subsystem: "com.travellog.app", category: "TripsListView")
@@ -272,12 +270,7 @@ extension TripsListView {
             // disappears immediately rather than lingering until the debounce
             // (after a failure this redraws the card the rollback kept).
             recomputePlannedJourneys()
-            guard saved else {
-                saveFailed = true
-                return
-            }
-            // Reload UpcomingTripWidget so dismissed journeys disappear there too.
-            WidgetCenter.shared.reloadAllTimelines()
+            if !saved { saveFailed = true }
         }
     }
 

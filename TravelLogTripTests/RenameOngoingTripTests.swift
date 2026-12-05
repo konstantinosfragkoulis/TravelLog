@@ -1,5 +1,4 @@
 import Foundation
-import SwiftData
 import Testing
 @testable import TravelLog
 
@@ -75,40 +74,5 @@ struct RenameOngoingTripTests {
         #expect(owner.customName == "Kyklades")
         #expect((owner.stays ?? []).count == 3)
         #expect(owner.countryCodes == "GR,IT")
-    }
-
-    @Test("renaming one of two UUID twins names the tapped row only; a vanished row is never replaced by its twin")
-    func renameActsOnTappedTwin() throws {
-        let container = try TestSupport.makeInMemoryContainer()
-        let context = ModelContext(container)
-        let rowA = Trip(startDate: start)
-        let rowB = Trip(startDate: start)
-        rowB.id = rowA.id
-        context.insert(rowA)
-        context.insert(rowB)
-        try context.save()
-        let identifierA = rowA.persistentModelID
-        let identifierB = rowB.persistentModelID
-
-        #expect(TripDetailView.applyRename(tripID: rowA.id, tripIdentifier: identifierB,
-            newName: "Kyklades", in: context))
-        var rows = try ModelContext(container).fetch(FetchDescriptor<Trip>())
-        var a = try #require(rows.first { $0.persistentModelID == identifierA })
-        let b = try #require(rows.first { $0.persistentModelID == identifierB })
-        #expect(b.customName == "Kyklades")
-        #expect(b.userEdited)
-        #expect(a.customName == nil)
-        #expect(!a.userEdited)
-
-        context.delete(rowB)
-        try context.save()
-        #expect(TripDetailView.applyRename(tripID: rowA.id, tripIdentifier: identifierB,
-            newName: "Samos", in: context))
-        rows = try ModelContext(container).fetch(FetchDescriptor<Trip>())
-        #expect(rows.count == 1)
-        a = try #require(rows.first)
-        #expect(a.persistentModelID == identifierA)
-        #expect(a.customName == nil)
-        #expect(!a.userEdited)
     }
 }

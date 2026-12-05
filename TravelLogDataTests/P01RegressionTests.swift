@@ -8,7 +8,6 @@
 
 import Foundation
 import os
-import SwiftData
 import Testing
 @testable import TravelLog
 
@@ -27,7 +26,6 @@ struct P01RegressionTests {
     func fixtureWipeIsIsolated() throws {
         let fixture = try TestSupport.makeInMemoryContainer()
         #expect(DataWipe.SideEffects.resolved(for: fixture).dissolvedQueueFileURL() == nil)
-        #expect(DataWipe.SideEffects.resolved(for: fixture).obsoleteStoreFamily(fixture) == nil)
         #expect(DataWipe.SideEffects.resolved(for: AppDelegate.modelContainer)
             .dissolvedQueueFileURL() == DissolvedTripQueue.fileURL())
 
@@ -424,35 +422,6 @@ struct P01RegressionTests {
 
     private let square: HexMapDataLoader.BoundaryLookup = { _ in
         [(44.3, 12.9), (44.4, 12.9), (44.4, 13.0), (44.3, 13.0)]
-    }
-
-    @Test("a border cell whose rows carry two countries routes from either Stats country to its one drawn cell")
-    func mapKeepsEveryCountryOfACell() throws {
-        // Newest row first, as the loader fetches them.
-        let snapshot = try HexMapDataLoader.buildSnapshot(inputs: .init(
-            transit: [], realHexes: [],
-            rows: [hexRow("border", "SE", lastVisited: 2), hexRow("border", "NO", lastVisited: 1),
-                   hexRow("inland", "NO", lastVisited: 0)]),
-            boundaryForHex: square)
-        #expect(snapshot.overlays.map(\.id) == ["border", "inland"])
-        #expect(snapshot.rows.map(\.isoCountryCode) == ["SE", "NO"], "one display row per cell")
-        #expect(snapshot.countryCodes == ["border": ["SE", "NO"]])
-
-        let rows = HexMapDataLoader.highlightRows(snapshot.rows, countryCodes: snapshot.countryCodes)
-        #expect(HexHighlightRequest.country(code: "NO", name: nil).matchingHexIndices(in: rows) == ["border", "inland"])
-        #expect(HexHighlightRequest.country(code: "SE", name: nil).matchingHexIndices(in: rows) == ["border"])
-        #expect(HexHighlightRequest.newThisYear.matchingHexIndices(
-            in: rows, now: Date(timeIntervalSinceReferenceDate: 0)) == ["border", "inland"])
-
-        // Singletons, same-country twins and a nil-labelled twin add nothing.
-        let plain = try HexMapDataLoader.buildSnapshot(inputs: .init(
-            transit: [], realHexes: [],
-            rows: [hexRow("a", "NO", lastVisited: 2), hexRow("a", "NO", lastVisited: 1),
-                   hexRow("b", nil, lastVisited: 1), hexRow("b", "SE", lastVisited: 0),
-                   hexRow("c", "SE", lastVisited: 0)]),
-            boundaryForHex: square)
-        #expect(plain.countryCodes.isEmpty)
-        #expect(plain.rows.map(\.isoCountryCode) == ["NO", "SE", "SE"])
     }
 
     // MARK: - MAP-003

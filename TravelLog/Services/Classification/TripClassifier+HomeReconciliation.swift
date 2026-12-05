@@ -7,9 +7,7 @@
 
 import Foundation
 import CryptoKit
-import SwiftData
 import CoreLocation
-import WidgetKit
 import os.log
 
 extension TripClassifier {
@@ -95,9 +93,6 @@ extension TripClassifier {
         _ = await generateTitlesStage(
             maxTripsPerCall: nil,
             applyGate: gate)
-        if lastPipelineMadeChanges {
-            await MainActor.run { WidgetCenter.shared.reloadAllTimelines() }
-        }
         return outcome
     }
 
@@ -216,7 +211,8 @@ extension TripClassifier {
             let identity = ObjectIdentifier(trip)
             if let judged = leftWhole[identity] { return judged }
             let leaves = !TripTitleStore.mayDeriveSummary(
-                holdsNamedStays: TripTitleStore.holdsItsNamedStays(trip), hydrating: &hydrating)
+                holdsNamedStays: TripTitleStore.holdsItsNamedStays(trip), hydrating: &hydrating,
+                in: modelContext.container)
             leftWhole[identity] = leaves
             return leaves
         }
@@ -637,9 +633,6 @@ extension TripClassifier {
         guard outcome.resetCount > 0 else { return outcome }
         _ = await runPipelineStagesWithGates(maxStaysPerCall: nil, gate: gate)
         _ = await generateTitlesStage(maxTripsPerCall: nil, applyGate: gate)
-        if lastPipelineMadeChanges {
-            await MainActor.run { WidgetCenter.shared.reloadAllTimelines() }
-        }
         return outcome
     }
 
@@ -678,9 +671,6 @@ extension TripClassifier {
         _ = await generateTitlesStage(
             maxTripsPerCall: nil,
             applyGate: gate)
-        if lastPipelineMadeChanges {
-            await MainActor.run { WidgetCenter.shared.reloadAllTimelines() }
-        }
         return outcome
     }
 
@@ -761,7 +751,8 @@ extension TripClassifier {
             let identity = ObjectIdentifier(trip)
             if let judged = leftWhole[identity] { return judged }
             let leaves = !TripTitleStore.mayDeriveSummary(
-                holdsNamedStays: TripTitleStore.holdsItsNamedStays(trip), hydrating: &hydrating)
+                holdsNamedStays: TripTitleStore.holdsItsNamedStays(trip), hydrating: &hydrating,
+                in: modelContext.container)
             leftWhole[identity] = leaves
             return leaves
         }

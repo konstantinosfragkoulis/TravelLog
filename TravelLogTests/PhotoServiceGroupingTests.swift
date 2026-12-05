@@ -26,7 +26,6 @@
 import Testing
 import Foundation
 import CoreLocation
-import SwiftData
 @testable import TravelLog
 
 @MainActor

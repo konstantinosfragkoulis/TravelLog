@@ -14,7 +14,6 @@
 
 import Foundation
 import CoreLocation
-import SwiftData
 import Testing
 @testable import TravelLog
 
@@ -704,43 +703,6 @@ struct WeatherEnricherSeamTests {
         await enricher.enrichStaysForTripGated(tripID, gate: gate)
 
         #expect(try condition(of: stayID, in: container) == StayWeather.Condition.snow.rawValue)
-    }
-
-    @Test("UUID twins each get their own request and keep the aggregate fetched for their own interval",
-          .timeLimit(.minutes(1)), arguments: Lane.allCases)
-    func twinsKeepTheirOwnAggregates(lane: Lane) async throws {
-        let container = try TestSupport.makeInMemoryContainer()
-        let ctx = ModelContext(container)
-        let first = makeTripStay(in: ctx, hex: "WG-twin-a-\(lane.rawValue)")
-        let twin = makeStay(in: ctx, spanDays: 5, hex: "WG-twin-b-\(lane.rawValue)")
-        twin.id = first.id
-        twin.trip = first.trip
-        disableSprint(in: ctx)
-        let stayID = first.id
-        let tripID = try #require(first.trip?.id)
-        let firstStart = first.startTime
-        try ctx.save()
-
-        let enricher = WeatherEnricher(modelContainer: container)
-        let log = RequestLog()
-        let rainDay = sample(.rain)
-        let snowDay = sample(.snow)
-        await enricher.setWeatherProviderForTesting { location, start, end in
-            _ = await log.record(latitude: location.coordinate.latitude, start: start, end: end)
-            return [start == firstStart ? rainDay : snowDay]
-        }
-        await withBudget(used: 0) {
-            await runPass(lane, enricher, tripID: tripID, gate: PipelineGate(forTesting: ()))
-        }
-
-        let requestCount = await log.requests.count
-        #expect(requestCount == 2)
-        let saved = try rows(stayID, in: container)
-        #expect(saved.count == 2)
-        for row in saved {
-            let expected: StayWeather.Condition = row.startTime == firstStart ? .rain : .snow
-            #expect(row.weatherConditionRaw == expected.rawValue)
-        }
     }
 
     @Test("a same-UUID replacement inserted while the request was in flight is left untouched",

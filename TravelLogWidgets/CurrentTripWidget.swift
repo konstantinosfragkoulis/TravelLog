@@ -1,5 +1,4 @@
 import SwiftUI
-import SwiftData
 import WidgetKit
 
 struct CurrentTripEntry: TimelineEntry {
@@ -37,7 +36,7 @@ struct CurrentTripEntry: TimelineEntry {
     }
 
     static var sample: CurrentTripEntry {
-        let locale = SharedModelContainer.appLocale
+        let locale = WidgetSupport.appLocale
         let start = Calendar.current.date(from: DateComponents(year: 2026, month: 5, day: 1))!
         let startText = start.formatted(
             Date.FormatStyle(locale: locale).month(.wide).day()
@@ -48,7 +47,7 @@ struct CurrentTripEntry: TimelineEntry {
             countryCodes: ["GB"],
             dayCount: 5,
             isOngoing: true,
-            dateRange: SharedModelContainer.localizedFormat(
+            dateRange: WidgetSupport.localizedFormat(
                 "widget.current-trip.since",
                 defaultValue: "Since %@",
                 arguments: [startText]
@@ -59,10 +58,6 @@ struct CurrentTripEntry: TimelineEntry {
 }
 
 struct CurrentTripProvider: TimelineProvider {
-
-    // Computed, not stored: a stored nil would never retry (see
-    // `SharedModelContainer.container`).
-    var modelContainer: ModelContainer? { SharedModelContainer.container }
 
     func placeholder(in context: Context) -> CurrentTripEntry {
         .sample
@@ -79,7 +74,7 @@ struct CurrentTripProvider: TimelineProvider {
     func getTimeline(in context: Context, completion: @escaping (Timeline<CurrentTripEntry>) -> Void) {
         let fetched = fetchEntry()
         guard !fetched.retrySoon else {
-            completion(Timeline(entries: [fetched.entry], policy: .after(SharedModelContainer.retryDate)))
+            completion(Timeline(entries: [fetched.entry], policy: .after(WidgetSupport.retryDate)))
             return
         }
         let entry = fetched.entry
@@ -88,36 +83,28 @@ struct CurrentTripProvider: TimelineProvider {
         // A temporary home counts its days in its stored zone and an ongoing
         // trip in its last stay's, so that zone's midnight reloads it too.
         let nextUpdate = fetched.dayBoundary
-            ?? SharedModelContainer.nextDayBoundaryRefresh(after: entry.date)
+            ?? WidgetSupport.nextDayBoundaryRefresh(after: entry.date)
         completion(Timeline(entries: [entry], policy: .after(nextUpdate)))
     }
 
-    /// One container capture per attempt, shared by snapshots and timelines.
-    /// No store, the empty fallback (see `SharedModelContainer.containerIsFallback`)
-    /// or a failed required read: the redacted sample and a short retry. It
-    /// is never the empty state or the last completed trip.
+    /// One snapshot read per attempt, shared by snapshots and timelines. No
+    /// snapshot, or a current-trip section the app could not read: the
+    /// redacted sample and a short retry. It is never the empty state or the
+    /// last completed trip.
     private func fetchEntry() -> (entry: CurrentTripEntry, retrySoon: Bool, dayBoundary: Date?) {
-        guard let modelContainer, !SharedModelContainer.containerIsFallback else {
+        guard let section = WidgetSupport.snapshot(for: "CurrentTripWidget")?.currentTrip else {
             return (.unavailable, true, nil)
         }
-        let context = ModelContext(modelContainer)
-        let languageTag = SharedModelContainer.appLanguageTag
-        let locale = SharedModelContainer.appLocale
+        let languageTag = WidgetSupport.appLanguageTag
+        let locale = WidgetSupport.appLocale
         let now = Date.now
 
-        let found: Trip.WidgetSnapshot?
-        do {
-            found = try Trip.widgetSnapshot(in: context, now: now, languageTag: languageTag)
-        } catch {
-            SharedModelContainer.logReadFailure("CurrentTripWidget", error)
-            return (.unavailable, true, nil)
-        }
-        guard let trip = found else { return (.empty, false, nil) }
+        guard let trip = section.card(at: now) else { return (.empty, false, nil) }
 
         if trip.isOngoing {
             return (CurrentTripEntry(
                 date: now,
-                destinationSummary: trip.title ?? SharedModelContainer.localizedString(
+                destinationSummary: trip.title ?? WidgetSupport.localizedString(
                     "widget.current-trip.destination.fallback",
                     defaultValue: "Traveling",
                     languageTag: languageTag
@@ -125,7 +112,7 @@ struct CurrentTripProvider: TimelineProvider {
                 countryCodes: FlagView.isoCodes(fromFlagEmoji: trip.countryFlags),
                 dayCount: trip.dayCount,
                 isOngoing: true,
-                dateRange: SharedModelContainer.localizedFormat(
+                dateRange: WidgetSupport.localizedFormat(
                     "widget.current-trip.since",
                     defaultValue: "Since %@",
                     // A temporary home's start day is read in its stored zone.
@@ -170,7 +157,7 @@ struct CurrentTripWidgetView: View {
 
     /// Every country by name in the app's language, in visit order.
     private static func countriesLabel(_ codes: [String]) -> String {
-        let locale = SharedModelContainer.appLocale
+        let locale = WidgetSupport.appLocale
         return codes.map { locale.localizedString(forRegionCode: $0) ?? $0 }
             .formatted(.list(type: .and).locale(locale))
     }
@@ -183,7 +170,7 @@ struct CurrentTripWidgetView: View {
                     HStack(spacing: 6) {
                         FlagRow(codes: Array(entry.countryCodes.prefix(Self.maxFlags)), size: .regular)
                         if entry.countryCodes.count > Self.maxFlags {
-                            Text(verbatim: "+" + SharedModelContainer.formatInteger(
+                            Text(verbatim: "+" + WidgetSupport.formatInteger(
                                 entry.countryCodes.count - Self.maxFlags))
                                 .font(.caption.weight(.semibold))
                                 .foregroundStyle(.secondary)
@@ -211,25 +198,25 @@ struct CurrentTripWidgetView: View {
             VStack(alignment: .trailing, spacing: 0) {
                 if entry.isOngoing {
                     // Saffron marks only what is happening now.
-                    WidgetActivePill(text: SharedModelContainer.localizedString(
+                    WidgetActivePill(text: WidgetSupport.localizedString(
                         "widget.current-trip.status.active", defaultValue: "Active"))
                 }
                 Spacer(minLength: 8)
-                Text(verbatim: SharedModelContainer.formatInteger(entry.dayCount))
+                Text(verbatim: WidgetSupport.formatInteger(entry.dayCount))
                     .font(.system(size: 40, weight: .bold, design: .rounded))
                     .monospacedDigit()
                     .lineLimit(1)
                     .minimumScaleFactor(0.6)
                     .widgetAccentable()
                 Text(entry.dayCount == 1
-                     ? SharedModelContainer.localizedString(
+                     ? WidgetSupport.localizedString(
                         "widget.current-trip.day.one", defaultValue: "day")
-                     : SharedModelContainer.localizedString(
+                     : WidgetSupport.localizedString(
                         "widget.current-trip.day.other", defaultValue: "days"))
                     .font(.caption)
                     .foregroundStyle(.secondary)
                 if entry.isTemporaryHome {
-                    Text(SharedModelContainer.localizedString(
+                    Text(WidgetSupport.localizedString(
                         "widget.current-trip.temporary-home", defaultValue: "temporary home"))
                         .font(.caption2.weight(.semibold))
                         .foregroundStyle(.tint)
@@ -248,11 +235,11 @@ struct CurrentTripWidgetView: View {
                 .font(.largeTitle)
                 .foregroundStyle(.tint)
                 .widgetAccentable()
-            Text(SharedModelContainer.localizedString(
+            Text(WidgetSupport.localizedString(
                 "No trips yet", defaultValue: "No trips yet"))
                 .font(.headline)
                 .foregroundStyle(.secondary)
-            Text(SharedModelContainer.localizedString(
+            Text(WidgetSupport.localizedString(
                 "Start exploring to see your trips here",
                 defaultValue: "Start exploring to see your trips here"))
                 .font(.caption2)
@@ -271,7 +258,7 @@ struct CurrentTripWidget: Widget {
             CurrentTripWidgetView(entry: entry)
                 .widgetURL(URL(string: "travellog://trips"))
                 .containerBackground(WidgetTheme.card, for: .widget)
-                .environment(\.locale, SharedModelContainer.appLocale)
+                .environment(\.locale, WidgetSupport.appLocale)
         }
         .configurationDisplayName("Current Trip")
         .description("Your ongoing or most recent trip at a glance.")

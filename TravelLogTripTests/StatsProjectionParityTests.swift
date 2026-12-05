@@ -23,12 +23,12 @@
 //  the enumeration contract documented on `aggregateStayProperties` /
 //  `predecessorStayProperties` themselves.
 //
-//  An env-gated twin runs the same comparison over an externally supplied captured fixture.
+//  An env-gated twin runs the same comparison over an externally supplied
+//  v15 backup (`RealFixtureBackup`).
 //
 
 import Testing
 import Foundation
-import SwiftData
 @testable import TravelLog
 
 @MainActor
@@ -289,50 +289,17 @@ struct StatsProjectionParityTests {
         #expect(StatsAggregator.aggregateStayProperties.contains(\Stay.trip as PartialKeyPath<Stay>))
     }
 
-    // MARK: - Captured-fixture twin (same env contract as the migration replay)
+    // MARK: - Captured-fixture twin (same env contract as the replay suites)
 
-    nonisolated private static var fixtureURL: URL? {
-        guard let raw = ProcessInfo.processInfo.environment["TRAVELLOG_REAL_FIXTURE"],
-              !raw.isEmpty else { return nil }
-        let url = URL(fileURLWithPath: raw)
-        return FileManager.default.fileExists(atPath: url.path) ? url : nil
-    }
+    nonisolated private static var fixtureURL: URL? { RealFixtureBackup.url }
 
     @Test("projected compute equals full-fetch compute over a captured historical store", .enabled(
         if: StatsProjectionParityTests.fixtureURL != nil,
-        "Point TRAVELLOG_REAL_FIXTURE at a captured historical store to run the projection parity replay"
+        "Point TRAVELLOG_REAL_FIXTURE at a v15 backup to run the projection parity replay"
     ))
-    func realFixtureParity() throws {
-        let fixture = try #require(Self.fixtureURL)
-        let schema = Schema(versionedSchema: CurrentTravelLogSchema.self)
-        let configuration = ModelConfiguration(
-            "StatsProjectionParity-\(UUID().uuidString)", schema: schema,
-            isStoredInMemoryOnly: false, cloudKitDatabase: .none)
-
-        let fm = FileManager.default
-        try? fm.createDirectory(at: configuration.url.deletingLastPathComponent(),
-                                withIntermediateDirectories: true)
-        // Cleanup registered BEFORE the fallible copy loop, so a mid-family
-        // copy failure can't leave earlier files behind.
-        defer {
-            for suffix in ["", "-wal", "-shm"] {
-                try? fm.removeItem(at: URL(fileURLWithPath: configuration.url.path + suffix))
-            }
-        }
-        for suffix in ["", "-wal", "-shm"] {
-            try? fm.removeItem(at: URL(fileURLWithPath: configuration.url.path + suffix))
-            let sidecar = URL(fileURLWithPath: fixture.path + suffix)
-            guard fm.fileExists(atPath: sidecar.path) else { continue }
-            try fm.copyItem(at: sidecar,
-                            to: URL(fileURLWithPath: configuration.url.path + suffix))
-            try? fm.setAttributes([.posixPermissions: 0o644],
-                                  ofItemAtPath: configuration.url.path + suffix)
-        }
-        // The fixture is a V14 store - the copy opens through the migration
-        // plan exactly like the production opener.
-        let container = try ModelContainer(
-            for: schema, migrationPlan: TravelLogMigrationPlan.self,
-            configurations: [configuration])
+    func realFixtureParity() async throws {
+        // The fixture is a v15 backup, restored into a fresh in-memory store.
+        let container = try await RealFixtureBackup.restore()
 
         // Fixed `now` so both lanes see identical ongoing-trip elapsed time.
         let now = Date(timeIntervalSinceReferenceDate: 1_048 * 86_400)

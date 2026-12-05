@@ -18,7 +18,6 @@
 import Testing
 import Foundation
 import Photos
-import SwiftData
 @testable import TravelLog
 
 private actor ComputeCounter {
@@ -388,8 +387,10 @@ struct PhotoSingleFlightTests {
         let trip = try makeTripWithStay(ctx)
         let stay = try #require(trip.stays?.first)
         ctx.delete(stay)
-        #expect(trip.stays?.contains { $0 === stay } == true,
-                "the unsaved deletion must still be reachable through trip.stays")
+        // The store drops a pending delete from trip.stays at once (SwiftData
+        // kept it there until save); the gallery must not admit it either way.
+        #expect(trip.stays?.contains { $0 === stay } == false,
+                "an unsaved deletion leaves trip.stays at once")
 
         await withSeams(container: container) { service, counter in
             defer { service.invalidateCache(for: trip.id) }

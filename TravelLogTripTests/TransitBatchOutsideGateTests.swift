@@ -11,7 +11,6 @@
 
 import EventKit
 import Foundation
-import SwiftData
 import Testing
 import os
 @testable import TravelLog

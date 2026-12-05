@@ -12,7 +12,6 @@
 
 import Foundation
 import os
-import SwiftData
 import Testing
 @testable import TravelLog
 
@@ -102,12 +101,12 @@ struct TemporaryHomeAwayParityTests {
         let container = try TestSupport.makeInMemoryContainer()
         let context = ModelContext(container)
         let base = TemporaryHome(
-            label: "", latitude: Fixture.brussels.lat, longitude: Fixture.brussels.lon,
+            label: "", latitude: Fixture.elara.lat, longitude: Fixture.elara.lon,
             startedAt: Fixture.at(2025, 4, 7, 0), endedAt: Fixture.at(2025, 5, 6, 23))
         context.insert(base)
-        Fixture.stay(context, .home, at: Fixture.brussels, iso: "BE",
+        Fixture.stay(context, .home, at: Fixture.elara, iso: "FR",
                      from: Fixture.at(2025, 4, 8, 10), to: Fixture.at(2025, 4, 11, 18), by: base.id)
-        let unknown = Fixture.stay(context, .unclassified, at: Fixture.ieper, iso: "BE",
+        let unknown = Fixture.stay(context, .unclassified, at: Fixture.lanternBay, iso: "FR",
                                    from: Fixture.at(2025, 4, 16, 9), to: Fixture.at(2025, 4, 26, 17))
         unknown.categoryRaw = categoryRaw
         try context.save()
@@ -132,10 +131,10 @@ struct TemporaryHomeAwayParityTests {
         let container = try TestSupport.makeInMemoryContainer()
         let context = ModelContext(container)
         let base = TemporaryHome(
-            label: "", latitude: Fixture.brussels.lat, longitude: Fixture.brussels.lon,
+            label: "", latitude: Fixture.elara.lat, longitude: Fixture.elara.lon,
             startedAt: Fixture.at(2025, 4, 7, 0))
         context.insert(base)
-        Fixture.stay(context, .home, at: Fixture.brussels, iso: "BE",
+        Fixture.stay(context, .home, at: Fixture.elara, iso: "FR",
                      from: Fixture.at(2025, 4, 8, 10), to: Fixture.at(2025, 4, 11, 18), by: base.id)
         try context.save()
 
@@ -157,10 +156,10 @@ struct TemporaryHomeAwayParityTests {
         let stats = try StatsAggregator.compute(
             container: container, now: Fixture.now, calendar: utcCalendar)
 
-        let belgium = try #require(stats.countryStats.first { $0.code == "BE" })
-        #expect(belgium.isHome == false)
-        #expect(belgium.isTemporaryHome == true)
-        #expect(belgium.tripCount == 1)
+        let france = try #require(stats.countryStats.first { $0.code == "FR" })
+        #expect(france.isHome == false)
+        #expect(france.isTemporaryHome == true)
+        #expect(france.tripCount == 1)
         let greece = try #require(stats.countryStats.first { $0.code == "GR" })
         #expect(greece.isHome == true)
         #expect(greece.isTemporaryHome == nil)
@@ -205,28 +204,28 @@ struct TemporaryHomeAwayParityTests {
 
     @Test("home stays at a temporary home do not make its country home, even when no active home supplies a home country")
     func homeStaysAtTheBaseDoNotFlagHome() {
-        let home = anchor(.home, at: Fixture.athens, iso: nil, from: Fixture.at(2020, 1, 1))
+        let home = anchor(.home, at: Fixture.placeville, iso: nil, from: Fixture.at(2020, 1, 1))
         // No stamped country: it comes from the home stays the base owns.
-        let base = anchor(.temporary, at: Fixture.brussels, iso: nil, from: Fixture.at(2025, 4, 11))
+        let base = anchor(.temporary, at: Fixture.elara, iso: nil, from: Fixture.at(2025, 4, 11))
         let stays = [
-            homeStay(at: Fixture.athens, iso: "GR", day: 2),
-            homeStay(at: Fixture.brussels, iso: "BE", day: 10, by: base),
+            homeStay(at: Fixture.placeville, iso: "GR", day: 2),
+            homeStay(at: Fixture.elara, iso: "FR", day: 10, by: base),
         ]
 
         let rows = countryStats(stays, anchors: [home, base])
-        #expect(rows["BE"]?.isHome == false)
-        #expect(rows["BE"]?.isTemporaryHome == true)
+        #expect(rows["FR"]?.isHome == false)
+        #expect(rows["FR"]?.isTemporaryHome == true)
         #expect(rows["GR"]?.isHome == true)
         #expect(rows["GR"]?.isTemporaryHome == nil)
 
         // The same rows with no temporary home, so nothing recorded:
-        // Belgium reads as home, as before.
+        // France reads as home, as before.
         let before = countryStats([
-            homeStay(at: Fixture.athens, iso: "GR", day: 2),
-            homeStay(at: Fixture.brussels, iso: "BE", day: 10),
+            homeStay(at: Fixture.placeville, iso: "GR", day: 2),
+            homeStay(at: Fixture.elara, iso: "FR", day: 10),
         ], anchors: [])
-        #expect(before["BE"]?.isHome == true)
-        #expect(before["BE"]?.isTemporaryHome == nil)
+        #expect(before["FR"]?.isHome == true)
+        #expect(before["FR"]?.isTemporaryHome == nil)
     }
 
     /// A stay at the base is the real Home's when nothing recorded it
@@ -234,28 +233,28 @@ struct TemporaryHomeAwayParityTests {
     @Test("country rows read a home stay's record, never the nearest centre: unrecorded is the real Home's, an unsynced owner's is nobody's",
           arguments: [false, true])
     func countryRowsReadTheRecordedOwner(unsynced: Bool) {
-        let home = anchor(.home, at: Fixture.athens, iso: nil, from: Fixture.at(2020, 1, 1))
-        let base = anchor(.temporary, at: Fixture.brussels, iso: nil, from: Fixture.at(2025, 4, 11))
-        let atBase = homeStay(at: Fixture.brussels, iso: "BE", day: 10)
+        let home = anchor(.home, at: Fixture.placeville, iso: nil, from: Fixture.at(2020, 1, 1))
+        let base = anchor(.temporary, at: Fixture.elara, iso: nil, from: Fixture.at(2025, 4, 11))
+        let atBase = homeStay(at: Fixture.elara, iso: "FR", day: 10)
         if unsynced { atBase.temporaryHomeID = UUID() }
 
-        let rows = countryStats([homeStay(at: Fixture.athens, iso: "GR", day: 2), atBase],
+        let rows = countryStats([homeStay(at: Fixture.placeville, iso: "GR", day: 2), atBase],
                                 anchors: [home, base])
-        #expect(rows["BE"]?.isHome == !unsynced)
-        #expect(rows["BE"]?.isTemporaryHome == nil)
+        #expect(rows["FR"]?.isHome == !unsynced)
+        #expect(rows["FR"]?.isTemporaryHome == nil)
         #expect(rows["GR"]?.isHome == true)
     }
 
     @Test("a temporary home in the real home's country leaves that country a home country")
     func temporaryHomeInTheHomeCountryStaysHome() {
-        let ioannina = (lat: 39.6628, lon: 20.8612)
-        let base = anchor(.temporary, at: ioannina, iso: "GR", from: Fixture.at(2025, 4, 11))
+        let westmere = (lat: 37.482, lon: 21.119)
+        let base = anchor(.temporary, at: westmere, iso: "GR", from: Fixture.at(2025, 4, 11))
         let stays = [
-            homeStay(at: Fixture.athens, iso: "GR", day: 2),
-            homeStay(at: ioannina, iso: "GR", day: 10, by: base),
+            homeStay(at: Fixture.placeville, iso: "GR", day: 2),
+            homeStay(at: westmere, iso: "GR", day: 10, by: base),
         ]
         let rows = countryStats(stays, anchors: [
-            anchor(.home, at: Fixture.athens, iso: "GR", from: Fixture.at(2020, 1, 1)),
+            anchor(.home, at: Fixture.placeville, iso: "GR", from: Fixture.at(2020, 1, 1)),
             base,
         ])
         #expect(rows["GR"]?.isHome == true)
@@ -263,25 +262,25 @@ struct TemporaryHomeAwayParityTests {
     }
 
     /// `record`: "none" declares no temporary home. "classifier" declares
-    /// one in Bedburg and leaves the German stays as the classifier records
+    /// one in Brackwater and leaves the German stays as the classifier records
     /// them: inside the real Home's ring, so the real Home's (nil).
     /// "correction" stamps them for the temporary home, as a "This Was Home"
     /// correction does for the nearest covering centre.
     @Test("home stays a temporary home recorded never decide the country of a real Home that has none stamped; stays the real Home recorded, or with no temporary home, decide it as before",
           arguments: ["none", "classifier", "correction"])
     func temporaryHomeStaysDoNotResolveTheRealHomeCountry(record: String) throws {
-        // Roermond and Bedburg are about 47 km apart, so Bedburg lies inside
-        // the Roermond Home's 50 km fallback ring.
-        let roermond = (lat: 51.1972, lon: 5.9896)
-        let bedburg = (lat: 50.9912, lon: 6.5718)
+        // Hollin and Brackwater are about 47 km apart, so Brackwater lies inside
+        // the Hollin Home's 50 km fallback ring.
+        let hollin = (lat: 46.849, lon: 4.002)
+        let brackwater = (lat: 46.644, lon: 4.537)
         let container = try TestSupport.makeInMemoryContainer()
         let context = ModelContext(container)
-        context.insert(Home(label: "Home", latitude: roermond.lat, longitude: roermond.lon,
+        context.insert(Home(label: "Home", latitude: hollin.lat, longitude: hollin.lon,
                             radiusKm: 50, startedAt: Fixture.at(2020, 1, 1)))
         var base: TemporaryHome?
         if record != "none" {
             let row = TemporaryHome(
-                label: "", latitude: bedburg.lat, longitude: bedburg.lon,
+                label: "", latitude: brackwater.lat, longitude: brackwater.lon,
                 startedAt: Fixture.at(2025, 4, 7, 0))
             row.isoCountryCode = "DE"
             context.insert(row)
@@ -290,12 +289,12 @@ struct TemporaryHomeAwayParityTests {
         // Only stays a temporary home recorded are its own.
         let withTemporaryHome = record == "correction"
         for day in [3, 6, 9] {
-            Fixture.stay(context, .home, at: bedburg, iso: "DE",
+            Fixture.stay(context, .home, at: brackwater, iso: "DE",
                          from: Fixture.at(2025, 4, 7, 10).addingTimeInterval(Double(day - 1) * 86_400), to: Fixture.at(2025, 4, 7, 20).addingTimeInterval(Double(day - 1) * 86_400),
                          by: withTemporaryHome ? base?.id : nil)
         }
         for day in [12, 15] {
-            Fixture.stay(context, .home, at: roermond, iso: "NL",
+            Fixture.stay(context, .home, at: hollin, iso: "NL",
                          from: Fixture.at(2025, 4, 7, 10).addingTimeInterval(Double(day - 1) * 86_400), to: Fixture.at(2025, 4, 7, 20).addingTimeInterval(Double(day - 1) * 86_400))
         }
         try context.save()
@@ -349,7 +348,7 @@ struct TemporaryHomeAwayParityTests {
         let container = try TestSupport.makeInMemoryContainer()
         let context = ModelContext(container)
         context.insert(TemporaryHome(
-            label: "", latitude: Fixture.brussels.lat, longitude: Fixture.brussels.lon,
+            label: "", latitude: Fixture.elara.lat, longitude: Fixture.elara.lon,
             startedAt: Fixture.at(2025, 4, 7, 0)))
         try context.save()
 
@@ -375,33 +374,33 @@ struct TemporaryHomeAwayParityTests {
         #expect(stats.daysStaying == 99)
         #expect(stats.daysAtHome == 259)
         #expect(stats.daysAbroad + stats.daysAtHome == TravelDays.daysInYear(2025))
-        // Belgium holds home stays, all of them at the temporary home.
-        #expect(stats.newCountryCodes == ["BE", "IT"])
+        // France holds home stays, all of them at the temporary home.
+        #expect(stats.newCountryCodes == ["FR", "IT"])
     }
 
     @Test("a new recap counts the country and city of a temporary home lived at with no trip there, but not a real-Home stay or one whose temporary home the store does not hold")
     func recapCountsTheTemporaryHomeGeography() async throws {
         let container = try TestSupport.makeInMemoryContainer()
         let context = ModelContext(container)
-        let home = Home(label: "Home", latitude: Fixture.athens.lat, longitude: Fixture.athens.lon,
+        let home = Home(label: "Home", latitude: Fixture.placeville.lat, longitude: Fixture.placeville.lon,
                         radiusKm: 25, startedAt: Fixture.at(2020, 1, 1))
         home.isoCountryCode = "GR"
         context.insert(home)
         let base = TemporaryHome(
-            label: "", latitude: Fixture.brussels.lat, longitude: Fixture.brussels.lon,
+            label: "", latitude: Fixture.elara.lat, longitude: Fixture.elara.lon,
             startedAt: Fixture.at(2025, 4, 7, 0), endedAt: Fixture.at(2025, 5, 6, 23))
-        base.isoCountryCode = "BE"
+        base.isoCountryCode = "FR"
         context.insert(base)
-        let romeTrip = Fixture.trip(context, from: Fixture.at(2025, 1, 5, 9),
+        let marenzaTrip = Fixture.trip(context, from: Fixture.at(2025, 1, 5, 9),
                                     to: Fixture.at(2025, 1, 7, 17), codes: "IT")
-        Fixture.stay(context, .destination, at: Fixture.rome, iso: "IT",
-                     from: Fixture.at(2025, 1, 5, 9), to: Fixture.at(2025, 1, 7, 17), trip: romeTrip)
-        Fixture.stay(context, .home, at: Fixture.athens, iso: "GR",
+        Fixture.stay(context, .destination, at: Fixture.marenza, iso: "IT",
+                     from: Fixture.at(2025, 1, 5, 9), to: Fixture.at(2025, 1, 7, 17), trip: marenzaTrip)
+        Fixture.stay(context, .home, at: Fixture.placeville, iso: "GR",
                      from: Fixture.at(2025, 1, 1, 9), to: Fixture.at(2025, 1, 2, 9))
-        Fixture.stay(context, .home, at: Fixture.brussels, iso: "BE",
+        Fixture.stay(context, .home, at: Fixture.elara, iso: "FR",
                      from: Fixture.at(2025, 4, 8, 10), to: Fixture.at(2025, 4, 11, 18), by: base.id)
         // An owner this store does not hold (not synced yet) is nobody's.
-        Fixture.stay(context, .home, at: (lat: 35.34, lon: 25.13), iso: "NL",
+        Fixture.stay(context, .home, at: (lat: 33.16, lon: 25.27), iso: "NL",
                      from: Fixture.at(2025, 4, 16, 9), to: Fixture.at(2025, 4, 26, 17), by: UUID())
         try context.save()
 
@@ -409,7 +408,7 @@ struct TemporaryHomeAwayParityTests {
         #expect(await generator.forceRegenerate(forYear: 2025))
         let stats = try wrappedStats(container, year: 2025)
 
-        #expect(stats.newCountryCodes == ["BE", "IT"])
+        #expect(stats.newCountryCodes == ["FR", "IT"])
         #expect(stats.countriesVisited == 2)
         #expect(stats.citiesVisited == 2)
         #expect(stats.tripsCompleted == 1)
@@ -419,7 +418,7 @@ struct TemporaryHomeAwayParityTests {
     func recapReadsTheRecordedOwner() async throws {
         let container = try seededContainer()
         let context = ModelContext(container)
-        Fixture.stay(context, .home, at: Fixture.brussels, iso: "BE",
+        Fixture.stay(context, .home, at: Fixture.elara, iso: "FR",
                      from: Fixture.at(2025, 7, 21, 10), to: Fixture.at(2025, 7, 21, 20))
         try context.save()
 
@@ -434,9 +433,9 @@ struct TemporaryHomeAwayParityTests {
         let context = ModelContext(container)
         let trip = Fixture.trip(context, from: Fixture.at(2025, 1, 5, 9),
                                 to: Fixture.at(2025, 1, 7, 17), codes: "GR")
-        Fixture.stay(context, .destination, at: (lat: 35.34, lon: 25.13), iso: "GR",
+        Fixture.stay(context, .destination, at: (lat: 33.16, lon: 25.27), iso: "GR",
                      from: Fixture.at(2025, 1, 5, 9), to: Fixture.at(2025, 1, 7, 17), trip: trip)
-        Fixture.stay(context, .home, at: Fixture.athens, iso: "GR",
+        Fixture.stay(context, .home, at: Fixture.placeville, iso: "GR",
                      from: Fixture.at(2025, 1, 1, 9), to: Fixture.at(2025, 1, 2, 9))
         try context.save()
 
@@ -470,7 +469,7 @@ struct TemporaryHomeAwayParityTests {
     func noTemporaryHomeAddsOneRead() throws {
         let container = try TestSupport.makeInMemoryContainer()
         let context = ModelContext(container)
-        Fixture.stay(context, .home, at: Fixture.athens, iso: "GR",
+        Fixture.stay(context, .home, at: Fixture.placeville, iso: "GR",
                      from: Fixture.at(2025, 4, 8, 10), to: Fixture.at(2025, 4, 15, 18))
         try context.save()
 

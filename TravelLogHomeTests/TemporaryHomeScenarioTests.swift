@@ -32,26 +32,25 @@
 import CoreLocation
 import EventKit
 import Foundation
-import SwiftData
 import Testing
 @testable import TravelLog
 
 // MARK: - Scenario instants
 
 private enum THDates {
-    static let zoneID = "Europe/Brussels"
-    /// "Since" = the arrival day: 00:00 on day 0 in Brussels.
-    static let arrivalDayStart = SAClock.at(0, 0, SAClock.brussels)
-    /// "Until" = the departure day: 23:59:59 on day 150 in Brussels.
-    static let departureDayEnd = SAClock.at(151, 0, SAClock.brussels).addingTimeInterval(-1)
-    /// On landing, just before the first Belgian fix.
+    static let zoneID = "Europe/Paris"
+    /// "Since" = the arrival day: 00:00 on day 0 in Toulouse.
+    static let arrivalDayStart = SAClock.at(0, 0, SAClock.toulouse)
+    /// "Until" = the departure day: 23:59:59 on day 150 in Toulouse.
+    static let departureDayEnd = SAClock.at(151, 0, SAClock.toulouse).addingTimeInterval(-1)
+    /// On landing, just before the first French fix.
     static let landing = SAVariant.arrival
-    /// The evening of day 45, at the flat, after Ieper and Bedburg.
+    /// The evening of day 45, at the flat, after Cahors and Encamp.
     static let day45 = SAVariant.lateDeclaration
-    /// The evening of day 70, at the flat, a week after the Athens weekend.
-    static let day70 = SAClock.at(70, 20.5, SAClock.brussels)
+    /// The evening of day 70, at the flat, a week after the Bucharest weekend.
+    static let day70 = SAClock.at(70, 20.5, SAClock.toulouse)
     /// The evening of day 44, when the open trip is renamed.
-    static let renameTime = SAClock.at(44, 21, SAClock.brussels)
+    static let renameTime = SAClock.at(44, 21, SAClock.toulouse)
     /// An hour after the last pass of the trace.
     static let afterTheRun = SAClock.at(SATrace.lastDay + 1, 13, SAClock.utc)
 }
@@ -73,7 +72,7 @@ private struct THTripRow: Sendable {
     let source: String
     /// The name an earlier table gave the trip whose id this one carries.
     let mark: String?
-    /// The first stay that starts at or after the trip's end: "home in Brussels centre".
+    /// The first stay that starts at or after the trip's end: "home in Toulouse centre".
     let followedBy: String
     /// The largest stored distance from home among the trip's stays.
     let farthestKm: Double
@@ -89,17 +88,17 @@ private struct THTable: Sendable {
     let title: String
     let text: String
     let trips: [THTripRow]
-    /// Stays inside the Brussels urban centre that start inside the temporary home's dates.
+    /// Stays inside the Toulouse urban centre that start inside the temporary home's dates.
     let baseStays: Int
     /// Those of them that are home-class and in no trip.
     let baseStaysHomeAndTripless: Int
-    /// Stays inside the Brussels urban centre that start outside the temporary home's dates.
+    /// Stays inside the Toulouse urban centre that start outside the temporary home's dates.
     let baseStaysOutsideDates: Int
-    /// Scenario days with a trace fix inside the Brussels urban centre and the
+    /// Scenario days with a trace fix inside the Toulouse urban centre and the
     /// temporary home's dates: each holds at least one base stay.
     let baseFixDays: Int
-    /// Home-class stays inside the Brussels urban centre, whatever their date.
-    let brusselsHomeStays: Int
+    /// Home-class stays inside the Toulouse urban centre, whatever their date.
+    let toulouseHomeStays: Int
     let homeStaysByOwner: [String: Int]
     let homeStaysInTrips: Int
     let triplessDestinations: Int
@@ -150,16 +149,16 @@ private final class THRun {
     init(_ harness: SAHarness) { self.harness = harness }
 
     private enum Region: String, CaseIterable {
-        case athens = "Athens centre"
-        case brussels = "Brussels centre"
+        case bucharest = "Bucharest centre"
+        case toulouse = "Toulouse centre"
         case elsewhere = "elsewhere"
     }
 
     private func region(_ stay: Stay) -> Region {
-        if harness.athensShape.contains(
-            latitude: stay.centroidLatitude, longitude: stay.centroidLongitude) { return .athens }
-        if harness.brusselsShape.contains(
-            latitude: stay.centroidLatitude, longitude: stay.centroidLongitude) { return .brussels }
+        if harness.bucharestShape.contains(
+            latitude: stay.centroidLatitude, longitude: stay.centroidLongitude) { return .bucharest }
+        if harness.toulouseShape.contains(
+            latitude: stay.centroidLatitude, longitude: stay.centroidLongitude) { return .toulouse }
         return .elsewhere
     }
 
@@ -193,16 +192,16 @@ private final class THRun {
         await harness.heal()
     }
 
-    /// The sheet's Save for a new temporary home at the Brussels flat.
+    /// The sheet's Save for a new temporary home at the Toulouse flat.
     @discardableResult
     func declare(since: Date, until: Date?, at time: Date) async throws -> UUID {
         // The app is open: its activation pass runs first.
         await harness.pass(at: time)
-        let place = SAPlaces.bruFlat
+        let place = SAPlaces.tlsFlat
         let resolved = await GeocodeResolver.shared.resolve(
             latitude: place.lat, longitude: place.lon)
         let context = ModelContext(harness.container)
-        let row = TemporaryHome(label: "Brussels", latitude: place.lat, longitude: place.lon,
+        let row = TemporaryHome(label: "Toulouse", latitude: place.lat, longitude: place.lon,
                                 startedAt: since, endedAt: until)
         row.locality = resolved?.localityForStorage
         row.administrativeArea = resolved?.administrativeArea
@@ -214,7 +213,7 @@ private final class THRun {
         context.insert(row)
         try context.save()
         let id = row.id
-        await reconcile(id, "declared temporary home \"Brussels\" since \(SAClock.stamp(since)) "
+        await reconcile(id, "declared temporary home \"Toulouse\" since \(SAClock.stamp(since)) "
                         + "until \(SAClock.stamp(until))")
         return id
     }
@@ -372,23 +371,23 @@ private final class THRun {
                      + (owners.isEmpty ? "none" : owners.sorted { $0.key < $1.key }
                         .map { "\($0.key) \($0.value)" }.joined(separator: ", ")))
 
-        // The base: stays in the Brussels urban centre, inside and outside the dates.
-        let brussels = stays.filter { region($0) == .brussels }
-        let inDates = brussels.filter { stay in
+        // The base: stays in the Toulouse urban centre, inside and outside the dates.
+        let toulouse = stays.filter { region($0) == .toulouse }
+        let inDates = toulouse.filter { stay in
             temporaryHomes.contains { HomeAnchor($0).covers(stay.startTime) }
         }
         let inDatesHome = inDates.filter { $0.category == .home && $0.trip == nil }
-        let outside = brussels.count - inDates.count
+        let outside = toulouse.count - inDates.count
         let baseFixDays = Set(harness.fixes.filter { fix in
             fix.time <= now
-                && harness.brusselsShape.contains(latitude: fix.lat, longitude: fix.lon)
+                && harness.toulouseShape.contains(latitude: fix.lat, longitude: fix.lon)
                 && temporaryHomes.contains { HomeAnchor($0).covers(fix.time) }
         }.map { Int(SAClock.dayNumber($0.time).rounded(.down)) }).count
-        let outsideHome = brussels.filter { stay in
+        let outsideHome = toulouse.filter { stay in
             stay.category == .home
                 && !temporaryHomes.contains { HomeAnchor($0).covers(stay.startTime) }
         }.count
-        lines.append("base    Brussels-centre stays that start inside the temporary home's dates: "
+        lines.append("base    Toulouse-centre stays that start inside the temporary home's dates: "
                      + "\(inDates.count), of them home and tripless \(inDatesHome.count); "
                      + "outside its dates: \(outside), of them home \(outsideHome)")
 
@@ -444,8 +443,8 @@ private final class THRun {
         }
 
         if closing {
-            lines.append("seeds   Athens: \(Self.describe(harness.athensShape)); "
-                         + "Brussels: \(Self.describe(harness.brusselsShape))")
+            lines.append("seeds   Bucharest: \(Self.describe(harness.bucharestShape)); "
+                         + "Toulouse: \(Self.describe(harness.toulouseShape))")
             lines.append("trace   \(harness.fixes.count) live fixes")
         }
         lines.append("run     \(harness.passCount) pipeline passes, \(harness.healChecks) healing checks "
@@ -471,7 +470,7 @@ private final class THRun {
             title: title, text: lines.joined(separator: "\n"), trips: rows,
             baseStays: inDates.count, baseStaysHomeAndTripless: inDatesHome.count,
             baseStaysOutsideDates: outside, baseFixDays: baseFixDays,
-            brusselsHomeStays: brussels.filter { $0.category == .home }.count,
+            toulouseHomeStays: toulouse.filter { $0.category == .home }.count,
             homeStaysByOwner: owners, homeStaysInTrips: homeStaysInTrips,
             triplessDestinations: triplessDestinations, unclassified: unclassified,
             learnedDiscs: learned.count, parkedTrips: parked.count,
@@ -524,14 +523,14 @@ private enum THVariant: String, CaseIterable, Sendable {
         switch self {
         case .t1: "T1 temporary home declared on landing, since the arrival day, until the departure day"
         case .t2: "T2 temporary home declared late on day 45, since the arrival day"
-        case .t3: "T3 temporary home declared on day 70, after the Athens weekend, since the arrival day"
-        case .t4: "T4 prehistory: a photo-imported 2026 Brussels holiday, then T1"
+        case .t3: "T3 temporary home declared on day 70, after the Bucharest weekend, since the arrival day"
+        case .t4: "T4 prehistory: a photo-imported 2026 Toulouse holiday, then T1"
         case .t5: "T5 no end set, then the end set retroactively to the departure day"
-        case .t6: "T6 as T1, then Ieper is favorited and the temporary home is removed at the end of the run"
+        case .t6: "T6 as T1, then Cahors is favorited and the temporary home is removed at the end of the run"
         case .t7: "T7 the open big trip is renamed on day 44, then the late declaration of T2"
-        case .t8b: "T8 as T1 with four same-day returns from Wevelgem, 5 h each (the harness V7b trace)"
-        case .t8c: "T8 as T1 with four Wevelgem day trips that leave a sparse fix on the way both legs (the harness V7c trace)"
-        case .t9: "T9 as T1 with a sparse Athens weekend (one live fix, no visit)"
+        case .t8b: "T8 as T1 with four same-day returns from Fontanes, 5 h each (the harness V7b trace)"
+        case .t8c: "T8 as T1 with four Fontanes day trips that leave a sparse fix on the way both legs (the harness V7c trace)"
+        case .t9: "T9 as T1 with a sparse Bucharest weekend (one live fix, no visit)"
         }
     }
 
@@ -594,18 +593,18 @@ private enum THVariant: String, CaseIterable, Sendable {
             await harness.advance(to: THDates.landing)
             let id = try await run.declare(since: since, until: until, at: THDates.landing)
             await harness.finish()
-            try run.mark(["d18→d18": "Ieper", "d39→d41": "Bedburg", "d100→d105": "Amsterdam",
+            try run.mark(["d18→d18": "Cahors", "d39→d41": "Encamp", "d100→d105": "Montpellier",
                           "d232→d236": "the holiday"])
             try await run.table("T6 checkpoint: end of the run, before the removal")
-            // The Ieper day trip is a favorite by the time the user removes it.
-            try await run.remove(id, at: THDates.afterTheRun, favorites: [run.marked("Ieper")])
+            // The Cahors day trip is a favorite by the time the user removes it.
+            try await run.remove(id, at: THDates.afterTheRun, favorites: [run.marked("Cahors")])
             try await run.table(title, closing: true)
             return
 
         case .t7:
             await harness.advance(to: THDates.renameTime)
-            try await harness.renameOpenTrip("Erasmus", at: THDates.renameTime)
-            try run.mark(["d0→open": "Erasmus"])
+            try await harness.renameOpenTrip("Semester", at: THDates.renameTime)
+            try run.mark(["d0→open": "Semester"])
             await harness.advance(to: THDates.day45)
             try await run.declare(since: since, until: until, at: THDates.day45)
             try await run.table("T7 checkpoint: day 45, right after the declaration")
@@ -673,9 +672,9 @@ struct TemporaryHomeScenarioTests {
 
     // Spans are whole scenario days in UTC ("d18→d18"); day 0 is the flight out.
 
-    /// Ieper (day 18), Bedburg (days 39 to 41), Amsterdam (days 100 to 105).
+    /// Cahors (day 18), Encamp (days 39 to 41), Montpellier (days 100 to 105).
     private static let excursions = ["d18→d18", "d39→d41", "d100→d105"]
-    /// The Brussels holiday 82 days after the semester.
+    /// The Toulouse holiday 82 days after the semester.
     private static let holiday = "d232→d236"
 
     /// What T1 promises and T2, T3, T5 and T9 must also end with.
@@ -684,10 +683,10 @@ struct TemporaryHomeScenarioTests {
         #expect(table.spans == Self.excursions + [Self.holiday], sourceLocation: sourceLocation)
         #expect(table.trips.map(\.days) == [1, 3, 6, 5], sourceLocation: sourceLocation)
         #expect(table.trips.allSatisfy { $0.isComplete }, sourceLocation: sourceLocation)
-        // Each excursion closes on the return to Brussels; the holiday on the return to Athens.
+        // Each excursion closes on the return to Toulouse; the holiday on the return to Bucharest.
         #expect(table.trips.map(\.followedBy) == [
-            "home in Brussels centre", "home in Brussels centre", "home in Brussels centre",
-            "home in Athens centre",
+            "home in Toulouse centre", "home in Toulouse centre", "home in Toulouse centre",
+            "home in Bucharest centre",
         ], sourceLocation: sourceLocation)
         // Every stay at the base inside the dates is home-class and tripless,
         // and there is at least one for every day the trace spends there.
@@ -699,33 +698,33 @@ struct TemporaryHomeScenarioTests {
         #expect(table.unclassified == 0, sourceLocation: sourceLocation)
         // Trip days: 1 + 3 + 6 in 2027, the holiday's 5 in 2028.
         #expect(table.travelDays == [2026: 0, 2027: 10, 2028: 5], sourceLocation: sourceLocation)
-        // The excursions are measured from Brussels, the holiday from Athens.
+        // The excursions are measured from Toulouse, the holiday from Bucharest.
         #expect(table.trips.map { $0.farthestKm < 250 } == [true, true, true, false],
                 sourceLocation: sourceLocation)
-        #expect((table.trips.last?.farthestKm ?? 0) > 2_000, sourceLocation: sourceLocation)
+        #expect((table.trips.last?.farthestKm ?? 0) > 1_900, sourceLocation: sourceLocation)
     }
 
-    @Test("T1 declared on landing with the end on the departure day: Ieper, Bedburg and Amsterdam are the only trips of the semester, each closing on the return to Brussels; no flight day, Athens weekend or last morning is a trip; the later Brussels holiday is one",
+    @Test("T1 declared on landing with the end on the departure day: Cahors, Encamp and Montpellier are the only trips of the semester, each closing on the return to Toulouse; no flight day, Bucharest weekend or last morning is a trip; the later Toulouse holiday is one",
           .enabled(if: StudyAbroadScenarioTests.requested, StudyAbroadScenarioTests.optIn))
     func t1DeclaredOnLanding() async throws {
         let run = try await report(.t1)
         expectSemester(run.closing)
         // Nothing to rebuild on landing: the base has no stay yet.
         #expect(run.result.outcomes == [.committed(stamped: 0, freed: 0, rebuiltTrips: 0, protectedTrips: 0)])
-        // No trip for the flight out (day 0), the Athens weekend (days 60 to
+        // No trip for the flight out (day 0), the Bucharest weekend (days 60 to
         // 63) or the flight home and the last morning (day 150).
         for day in [0, 60, 61, 62, 63, 150] {
             #expect(!run.closing.trips.contains { Int($0.startDay.rounded(.down)) == day },
                     "no trip may start on day \(day)")
         }
-        #expect(run.closing.trips.map(\.summary).first == "Ieper")
-        #expect(run.closing.trips.last?.countries == "BE")
+        #expect(run.closing.trips.map(\.summary).first == "Cahors")
+        #expect(run.closing.trips.last?.countries == "FR")
         #expect(run.closing.learnedDiscs == 0)
         #expect(run.closing.parkedTrips == 0)
         #expect(run.closing.healMoved == 0)
     }
 
-    @Test("T2 declared late on day 45 since the arrival day: the big open trip is gone, Ieper and Bedburg are separate completed trips, one of them keeps the big trip's id, and the rest of the semester is as T1",
+    @Test("T2 declared late on day 45 since the arrival day: the big open trip is gone, Cahors and Encamp are separate completed trips, one of them keeps the big trip's id, and the rest of the semester is as T1",
           .enabled(if: StudyAbroadScenarioTests.requested, StudyAbroadScenarioTests.optIn))
     func t2LateDeclaration() async throws {
         let run = try await report(.t2)
@@ -758,7 +757,7 @@ struct TemporaryHomeScenarioTests {
 
     @Test("T3 declared on day 70 since the arrival day: the completed first blob and the open second one are both rebuilt, and the semester ends as T1",
           .enabled(if: StudyAbroadScenarioTests.requested, StudyAbroadScenarioTests.optIn))
-    func t3DeclaredAfterTheAthensWeekend() async throws {
+    func t3DeclaredAfterTheHomeWeekend() async throws {
         let run = try await report(.t3)
         let before = try #require(run.result.table("T3 checkpoint: day 70, before the declaration"))
         let after = try #require(run.result.table("T3 checkpoint: day 70, right after the declaration"))
@@ -783,7 +782,7 @@ struct TemporaryHomeScenarioTests {
         #expect(run.closing.healMoved == 0)
     }
 
-    @Test("T4 prehistory: an imported 2026 Brussels holiday is still a trip with its four travel days after the declaration and after every healing check of the run",
+    @Test("T4 prehistory: an imported 2026 Toulouse holiday is still a trip with its four travel days after the declaration and after every healing check of the run",
           .enabled(if: StudyAbroadScenarioTests.requested, StudyAbroadScenarioTests.optIn))
     func t4ImportedPrehistory() async throws {
         let run = try await report(.t4)
@@ -805,14 +804,14 @@ struct TemporaryHomeScenarioTests {
         #expect(run.closing.spans.dropFirst() == (Self.excursions + [Self.holiday])[...])
     }
 
-    @Test("T5 forgotten end: with no end the later Brussels holiday is not a trip; setting the end retroactively to the departure day makes it one",
+    @Test("T5 forgotten end: with no end the later Toulouse holiday is not a trip; setting the end retroactively to the departure day makes it one",
           .enabled(if: StudyAbroadScenarioTests.requested, StudyAbroadScenarioTests.optIn))
     func t5ForgottenEndThenFixed() async throws {
         let run = try await report(.t5)
         let forgotten = try #require(run.result.table("T5 checkpoint: end of the run, no end set"))
         #expect(forgotten.spans == Self.excursions)
         #expect(forgotten.travelDays == [2026: 0, 2027: 10, 2028: 0])
-        // Without an end the holiday's stays in Brussels are home stays.
+        // Without an end the holiday's stays in Toulouse are home stays.
         #expect(forgotten.baseStays == forgotten.baseStaysHomeAndTripless)
         // The edit frees exactly those, the base stays the dates no longer
         // cover, and rebuilds nothing.
@@ -833,7 +832,7 @@ struct TemporaryHomeScenarioTests {
         #expect(run.closing.differences(from: landing) == [])
     }
 
-    @Test("T6 removal at the end of the run with the Ieper day trip favorited: no stay at the base is home-class any more, the semester is rebuilt as the trips an undeclared semester has, and the favorite stays its own trip with its id, stays and categories",
+    @Test("T6 removal at the end of the run with the Cahors day trip favorited: no stay at the base is home-class any more, the semester is rebuilt as the trips an undeclared semester has, and the favorite stays its own trip with its id, stays and categories",
           .enabled(if: StudyAbroadScenarioTests.requested, StudyAbroadScenarioTests.optIn))
     func t6Removal() async throws {
         let run = try await report(.t6)
@@ -843,7 +842,7 @@ struct TemporaryHomeScenarioTests {
         // The removal frees every stay the temporary home owned and keeps the favorite.
         #expect(run.result.outcomes.last == .committed(
             stamped: 0, freed: before.baseStays, rebuiltTrips: 0, protectedTrips: 1))
-        #expect(after.brusselsHomeStays == 0)
+        #expect(after.toulouseHomeStays == 0)
         #expect(after.unclassified == 0)
         #expect(after.homeStaysInTrips == 0)
         #expect(after.triplessDestinations == 0)
@@ -876,10 +875,10 @@ struct TemporaryHomeScenarioTests {
         let lateDeclared = try #require(late.table("T2 checkpoint: day 45, right after the declaration"))
         #expect(declared.spans == ["d18→d18", "d39→d41"])
         #expect(declared.differences(from: lateDeclared) == [])
-        #expect(!declared.trips.contains { $0.customName == "Erasmus" })
+        #expect(!declared.trips.contains { $0.customName == "Semester" })
         // The renamed trip is the one record parked, and the counts are T2's.
         #expect(declared.parkedTrips == 1)
-        #expect(declared.text.contains("\"Erasmus\""))
+        #expect(declared.text.contains("\"Semester\""))
         #expect(run.result.outcomes.last == late.outcomes.last)
 
         expectSemester(run.closing)
@@ -888,19 +887,19 @@ struct TemporaryHomeScenarioTests {
         #expect(run.closing.healMoved == 0)
     }
 
-    @Test("T8 Wevelgem four times (the harness V7b trace): the four day trips stay four trips, the temporary home learns no disc, and healing dissolves nothing",
+    @Test("T8 Fontanes four times (the harness V7b trace): the four day trips stay four trips, the temporary home learns no disc, and healing dissolves nothing",
           .enabled(if: StudyAbroadScenarioTests.requested, StudyAbroadScenarioTests.optIn))
-    func t8WevelgemFourTimes() async throws {
-        try await expectFourWevelgemTrips(.t8b)
+    func t8FontanesFourTimes() async throws {
+        try await expectFourFontanesTrips(.t8b)
     }
 
-    @Test("T8 Wevelgem four times with a sparse fix on the way both legs (the harness V7c trace): the four day trips stay four trips, no waypoint or town earns a disc, and healing dissolves nothing",
+    @Test("T8 Fontanes four times with a sparse fix on the way both legs (the harness V7c trace): the four day trips stay four trips, no waypoint or town earns a disc, and healing dissolves nothing",
           .enabled(if: StudyAbroadScenarioTests.requested, StudyAbroadScenarioTests.optIn))
-    func t8WevelgemFourTimesSparseWaypoints() async throws {
-        try await expectFourWevelgemTrips(.t8c)
+    func t8FontanesFourTimesSparseWaypoints() async throws {
+        try await expectFourFontanesTrips(.t8c)
     }
 
-    private func expectFourWevelgemTrips(_ variant: THVariant) async throws {
+    private func expectFourFontanesTrips(_ variant: THVariant) async throws {
         let run = try await report(variant)
         #expect(run.closing.spans == [
             "d18→d18", "d25→d25", "d39→d41", "d53→d53", "d81→d81", "d100→d105", "d123→d123",
@@ -910,9 +909,9 @@ struct TemporaryHomeScenarioTests {
         for day in SATrace.dayTripDays {
             let trip = try #require(run.closing.trip("d\(day)→d\(day)"))
             #expect(trip.days == 1)
-            // Wevelgem lies in the Kortrijk metro area, and trips are named by metro.
-            #expect(trip.summary == "Kortrijk")
-            #expect(trip.followedBy == "home in Brussels centre")
+            // Fontanes lies in no metro area, so the trips take the village's name.
+            #expect(trip.summary == "Fontanes")
+            #expect(trip.followedBy == "home in Toulouse centre")
         }
         for table in run.result.tables {
             #expect(table.learnedDiscs == 0, "\(table.title)")
@@ -922,9 +921,9 @@ struct TemporaryHomeScenarioTests {
         #expect(run.closing.baseStaysHomeAndTripless == run.closing.baseStays)
     }
 
-    @Test("T9 sparse Athens weekend (a single fix): the same three trips and the holiday",
+    @Test("T9 sparse Bucharest weekend (a single fix): the same three trips and the holiday",
           .enabled(if: StudyAbroadScenarioTests.requested, StudyAbroadScenarioTests.optIn))
-    func t9SparseAthensWeekend() async throws {
+    func t9SparseHomeWeekend() async throws {
         let run = try await report(.t9)
         expectSemester(run.closing)
         // DESIGN section 5: one padded fix at the real home is not a boundary,
@@ -934,7 +933,7 @@ struct TemporaryHomeScenarioTests {
         #expect(run.closing.count(run.closing.away, 2028) == 11)
     }
 
-    @Test("T10 the away ledger on T1's end state: days away cover the semester and the holiday, travelling is the trips' own days, the Athens weekend's home days are neither, and Passport and Siri report the ledger's number",
+    @Test("T10 the away ledger on T1's end state: days away cover the semester and the holiday, travelling is the trips' own days, the Bucharest weekend's home days are neither, and Passport and Siri report the ledger's number",
           .enabled(if: StudyAbroadScenarioTests.requested, StudyAbroadScenarioTests.optIn))
     func t10AwayLedger() async throws {
         let result = try await THRuns.result(for: .t1)
@@ -944,16 +943,16 @@ struct TemporaryHomeScenarioTests {
         // to 150 (88 labels: 82 up to 31 December, day 144, and 6 in 2028),
         // and the holiday of days 232 to 236 (5).
         // With the temporary home the same two stretches are staying spans:
-        // the first runs from the first stay after the last Athens home stay
-        // on day 0 to the last stay before the first Athens home stay on day
-        // 60, the second from day 63 to the last stay before the Athens home
+        // the first runs from the first stay after the last Bucharest home stay
+        // on day 0 to the last stay before the first Bucharest home stay on day
+        // 60, the second from day 63 to the last stay before the Bucharest home
         // stay on day 150 (the temporary home ends on that day's last
         // second). Their boundary stays are the same airport and on-the-way
         // stays that bound V0's two blobs, so the labels are the same 61 and
         // 88. The holiday lies after the end, so it is a trip again: 5 trip
         // days. Away is the union: 61 + 82 = 143 in 2027, 6 + 5 = 11 in 2028.
-        #expect(SAClock.calendar(SAClock.brussels).component(.year, from: SAClock.at(63, 12, SAClock.brussels))
-                != SAClock.calendar(SAClock.brussels).component(.year, from: SAClock.at(150, 12, SAClock.brussels)))
+        #expect(SAClock.calendar(SAClock.toulouse).component(.year, from: SAClock.at(63, 12, SAClock.toulouse))
+                != SAClock.calendar(SAClock.toulouse).component(.year, from: SAClock.at(150, 12, SAClock.toulouse)))
         #expect(table.count(table.away, 2027) == 143)
         #expect(table.count(table.away, 2028) == 11)
         #expect(table.count(table.away, 2026) == 0)
@@ -966,16 +965,16 @@ struct TemporaryHomeScenarioTests {
         #expect(table.count(table.staying, 2028) == 6)
         #expect(table.staying.isDisjoint(with: table.travelling))
         #expect(table.away == table.staying.union(table.travelling))
-        // Saturday and Sunday of the Athens weekend (days 61 and 62) are at
+        // Saturday and Sunday of the Bucharest weekend (days 61 and 62) are at
         // home: neither away, staying nor travelling. The two flight days are away.
         for day in [61, 62] {
             let label = try #require(TravelDays.label(
-                for: SAClock.at(day, 12, SAClock.athens), zone: SAClock.athens))
+                for: SAClock.at(day, 12, SAClock.bucharest), zone: SAClock.bucharest))
             #expect(!table.away.contains(label), "day \(day) is a day at home")
         }
         for day in [0, 60, 63, 150] {
             let label = try #require(TravelDays.label(
-                for: SAClock.at(day, 12, SAClock.athens), zone: SAClock.athens))
+                for: SAClock.at(day, 12, SAClock.bucharest), zone: SAClock.bucharest))
             #expect(table.away.contains(label), "day \(day) is a flight day")
         }
         // Passport (the Stats reduction) and Siri (the projected adapter) agree with the ledger.
@@ -988,11 +987,11 @@ struct TemporaryHomeScenarioTests {
 
     // MARK: Late declaration against declaration on landing
 
-    @Test("a late declaration leaves every stay in the state a declaration on landing gives it, the two station fixes of the Ieper day trip included, so that trip reads \"Ieper\" either way",
+    @Test("a late declaration leaves every stay in the state a declaration on landing gives it, the two station fixes of the Cahors day trip included, so that trip reads \"Cahors\" either way",
           .enabled(if: StudyAbroadScenarioTests.requested, StudyAbroadScenarioTests.optIn))
     func lateDeclarationEndsAsDeclarationOnLanding() async throws {
         let landing = try #require(try await THRuns.result(for: .t1).tables.last)
-        #expect(landing.trips.first?.summary == "Ieper")
+        #expect(landing.trips.first?.summary == "Cahors")
         for variant in [THVariant.t2, .t3] {
             let late = try #require(try await THRuns.result(for: variant).tables.last)
             #expect(late.differences(from: landing) == [], "\(variant)")

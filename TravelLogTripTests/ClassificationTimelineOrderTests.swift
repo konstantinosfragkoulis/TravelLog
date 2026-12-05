@@ -8,7 +8,6 @@
 //
 
 import Foundation
-import SwiftData
 import Testing
 @testable import TravelLog
 
@@ -37,16 +36,14 @@ struct ClassificationTimelineOrderTests {
         return stay
     }
 
-    @Test("The keyed timeline sort gives exactly the classification order, ties and twins included")
+    @Test("The keyed timeline sort gives exactly the classification order, ties included")
     func keyedSortMatchesClassificationOrder() throws {
         let context = ModelContext(try TestSupport.makeInMemoryContainer())
         var random = Random(state: 4_242)
-        let twins = (0..<8).map { _ in UUID() }
         for index in 0..<600 {
-            // Few distinct starts, so most rows tie; some rows share a UUID too.
+            // Few distinct starts, so most rows tie.
             let start = Self.base.addingTimeInterval(Double(Int.random(in: 0..<40, using: &random)) * 3600)
-            let stay = insertStay(at: start, index: index, in: context)
-            if index % 5 == 0 { stay.id = twins[index % twins.count] }
+            _ = insertStay(at: start, index: index, in: context)
         }
         try context.save()
         for _ in 0..<5 {

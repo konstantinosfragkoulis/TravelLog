@@ -10,7 +10,6 @@
 
 import CoreLocation
 import Foundation
-import SwiftData
 import Testing
 @testable import TravelLog
 
@@ -170,46 +169,6 @@ struct StayClustererContainingVisitTests {
         #expect(resumed.startTime == at(12))
         #expect(resumed.category == .unclassified)
         #expect(resumed.temporaryHomeID == nil && resumed.temporaryHomeRevision == nil)
-    }
-
-    /// `legacyMembership`: the host lists the twinned fix twice, as clustering
-    /// recorded kept twins before it took each UUID once.
-    @Test("equal ping twins around an away Visit are one fix: the outing keeps its interval and both rows stay",
-          arguments: [false, true])
-    func pingTwinsAroundAwayVisit(legacyMembership: Bool) async throws {
-        let container = try TestSupport.makeInMemoryContainer()
-        let context = ModelContext(container)
-        let pings = [at(8), at(12)].map { insertPing(context, at: $0, source: .photoImport) }
-        let copy = insertPing(context, at: at(8), source: .photoImport)
-        copy.id = pings[0].id
-        try context.save()
-        let clusterer = StayClusterer(modelContainer: container)
-        _ = await clusterer.clusterUnprocessedPings()
-        let edit = ModelContext(container)
-        let row = try #require(try edit.fetch(FetchDescriptor<Stay>()).first)
-        #expect(row.pingIDs == pings.map(\.id))
-        if legacyMembership {
-            row.pingIDs = [pings[0].id, pings[0].id, pings[1].id]
-            row.pingCount = 3
-        }
-        try edit.save()
-        let hostRow = row.persistentModelID
-
-        let visit = insertVisit(context, arrival: at(8, 30), departure: at(11, 30))
-        try context.save()
-        _ = await clusterer.clusterUnprocessedPings()
-
-        let saved = try stays(container)
-        #expect(saved.count == 3)
-        try expectPartition(saved, pings: pings, container)
-        #expect(saved[0].persistentModelID == hostRow)
-        #expect(saved[0].pingIDs == [pings[0].id])
-        #expect(saved[0].endTime == at(8, 29))
-        #expect(try linkedStayID(of: visit.id, container) == saved[1].id)
-        #expect(saved[1].startTime == at(8, 30) && saved[1].endTime == at(11, 30))
-        #expect(saved[2].pingIDs == [pings[1].id])
-        let rows = try ModelContext(container).fetch(FetchDescriptor<LocationPing>())
-        #expect(rows.filter { $0.id == pings[0].id }.count == 2)
     }
 
     @Test("fixes on both sides of the outing keep their home dwell before and after it")

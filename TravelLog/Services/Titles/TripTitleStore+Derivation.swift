@@ -4,7 +4,6 @@
 //
 
 import Foundation
-import SwiftData
 
 /// The app's half of the title store: deriving a trip's generated title
 /// from its inputs (`TripTitlePolicy`) wherever they change. The widget
@@ -36,7 +35,7 @@ nonisolated extension TripTitleStore {
                 continue
             }
             if !heldItsNamedStays(snapshot) {
-                let mayBeHydrating = hydrating ?? storeMayBeHydrating()
+                let mayBeHydrating = hydrating ?? storeMayBeHydrating(context.container)
                 hydrating = mayBeHydrating
                 guard mayDeriveSummary(holdsNamedStays: false, storeMayBeHydrating: mayBeHydrating) else {
                     deferred = true
@@ -185,7 +184,8 @@ nonisolated extension TripTitleStore {
         let refreshed = HomePlaceIndex.$pinned.withValue(pinned) {
             trips.reduce(0) { changed, trip in
                 guard !trip.isDeleted else { return changed }
-                guard mayDeriveSummary(holdsNamedStays: holdsItsNamedStays(trip), hydrating: &hydrating) else {
+                guard mayDeriveSummary(
+                    holdsNamedStays: holdsItsNamedStays(trip), hydrating: &hydrating, in: context.container) else {
                     deferred = true
                     return changed
                 }
@@ -235,23 +235,26 @@ nonisolated extension TripTitleStore {
         holdsNamedStays || !storeMayBeHydrating
     }
 
-    /// `mayDeriveSummary` for a writer judging many trips: the store is read
-    /// (`storeMayBeHydrating`) once, at the first trip that does not hold its
-    /// named stays, and kept in `hydrating`. Judge a trip on its stays before
+    /// `mayDeriveSummary` for a writer judging many trips in `container`: the
+    /// store is read (`storeMayBeHydrating`) once, at the first trip that does
+    /// not hold its named stays, and kept in `hydrating`. Judge a trip on its stays before
     /// the writer changes them (`holdsItsNamedStays` then, or
     /// `heldItsNamedStays` of a snapshot): once stays left it, no trip gives
     /// every name it stored.
-    static func mayDeriveSummary(holdsNamedStays: Bool, hydrating: inout Bool?) -> Bool {
+    static func mayDeriveSummary(
+        holdsNamedStays: Bool, hydrating: inout Bool?, in container: ModelContainer
+    ) -> Bool {
         guard !holdsNamedStays else { return true }
-        let mayBeHydrating = hydrating ?? storeMayBeHydrating()
+        let mayBeHydrating = hydrating ?? storeMayBeHydrating(container)
         hydrating = mayBeHydrating
         return mayDeriveSummary(holdsNamedStays: false, storeMayBeHydrating: mayBeHydrating)
     }
 
-    /// Whether rows may still be arriving from CloudKit
+    /// Whether rows may still be arriving from CloudKit into `container`
     /// (`AppDelegate.storeMayStillBeHydrating`), or the test override.
-    static func storeMayBeHydrating() -> Bool {
-        storeMayBeHydratingOverride ?? AppDelegate.storeMayStillBeHydrating(passStartedAt: .now)
+    static func storeMayBeHydrating(_ container: ModelContainer) -> Bool {
+        storeMayBeHydratingOverride
+            ?? AppDelegate.storeMayStillBeHydrating(container, passStartedAt: .now)
     }
 
     /// Overrides `storeMayBeHydrating` in tests; nil reads the live state.

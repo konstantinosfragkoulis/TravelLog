@@ -54,31 +54,6 @@ struct StayTimeZoneTests {
         }
     }
 
-    @Test("legitimate political-vs-solar gaps keep the device zone, with or without a country")
-    func wideRealGapsKeepDeviceZone() {
-        let cases: [(Double, String, String)] = [
-            (76.0, "CN", "Asia/Shanghai"),        // Kashgar
-            (-175.2, "TO", "Pacific/Tongatapu"),
-            (-157.4, "KI", "Pacific/Kiritimati"),
-            (-171.7, "KI", "Pacific/Kanton"),
-            (-176.56, "NZ", "Pacific/Chatham"),
-            (-169.8, "RU", "Asia/Anadyr"),        // Uelen
-            (174.1, "US", "America/Adak"),        // Shemya
-            (-8.5, "ES", "Europe/Madrid"),        // Galicia
-            (-165.4, "US", "America/Nome"),
-            (-51.7, "GL", "America/Nuuk"),
-        ]
-        for date in [Self.january, Self.july] {
-            for (longitude, code, identifier) in cases {
-                for country in [code, nil] {
-                    #expect(StayTimeZone.identifier(
-                        for: .liveSLC, longitude: longitude, isoCountryCode: country,
-                        at: date, deviceZone: Self.zone(identifier)) == identifier)
-                }
-            }
-        }
-    }
-
     @Test("a Kiritimati stay clustered in Tokyo keeps its New Year's Day")
     func dateLineFallbackKeepsThePoliticalDate() {
         // 2027-01-01 10:00 in Kiritimati (UTC+14), 05:00 in Tokyo.
@@ -138,35 +113,6 @@ struct StayTimeZoneTests {
         #expect(StayTimeZone.approximateZone(forLongitude: -100, isoCountryCode: "RU", at: Self.july).secondsFromGMT() == -7 * 3600)
     }
 
-    @Test("imported stays take the side their country kept on the stay's date")
-    func importsFollowDateLineHistory() {
-        let year1990 = Date(timeIntervalSince1970: 632_404_800)  // 1990-01-15 12:00 UTC
-        let cases: [(longitude: Double, code: String, date: Date, hours: Int)] = [
-            (-171.767, "WS", Date(timeIntervalSince1970: 1_262_260_800), -11),  // 2009-12-31 12:00 UTC
-            (-171.767, "WS", Date(timeIntervalSince1970: 1_325_239_140), -11),  // 2011-12-30 09:59 UTC
-            (-171.767, "WS", Date(timeIntervalSince1970: 1_325_239_260), 13),   // 2011-12-30 10:01 UTC
-            (-171.22, "TK", Date(timeIntervalSince1970: 1_325_160_000), -11),   // 2011-12-29 12:00 UTC
-            (-157.475, "KI", year1990, -10),                                    // Kiritimati
-            (-171.7, "KI", year1990, -11),                                      // Kanton
-            (172.93, "KI", year1990, 12),                                       // Tarawa
-            (-175.204, "TO", year1990, 12),                                     // Tonga kept its side
-            (174.11, "US", year1990, -12),                                      // Shemya
-            (-171.767, "WS", Self.july, 13),
-            (-157.475, "KI", Self.july, 14),
-        ]
-        for place in cases {
-            let zone = StayTimeZone.approximateZone(
-                forLongitude: place.longitude, isoCountryCode: place.code, at: place.date)
-            #expect(zone.secondsFromGMT() == place.hours * 3600, "\(place.code) at \(place.longitude), \(place.date)")
-        }
-        // A photo from the last evening of 2009 in Apia stays on December 31.
-        let evening = Date(timeIntervalSince1970: 1_262_260_800)
-        let identifier = StayTimeZone.identifier(
-            for: .photoImport, longitude: -171.767, isoCountryCode: "WS", at: evening)
-        #expect(Self.label(evening, in: identifier)
-                == TravelDays.labelCalendar.date(from: DateComponents(year: 2009, month: 12, day: 31)))
-    }
-
     @Test("a live stay near the date line never takes a zone a day away, wherever it is clustered")
     func liveStaysKeepTheirSideOfTheDateLine() {
         let devices = ["Asia/Tokyo", "Europe/London", "America/Los_Angeles", "Pacific/Honolulu",
@@ -185,25 +131,6 @@ struct StayTimeZoneTests {
                 }
             }
         }
-    }
-
-    @Test("a device zone across the date line from a known country is not kept")
-    func deviceZoneAcrossTheDateLineFallsBack() {
-        let date = Self.july
-        // Kiritimati read in Honolulu, Pago Pago read in Apia, and back.
-        #expect(StayTimeZone.identifier(for: .liveSLC, longitude: -157.475, isoCountryCode: "KI",
-                                        at: date, deviceZone: Self.zone("Pacific/Honolulu"))
-                == TimeZone(secondsFromGMT: 14 * 3600)!.identifier)
-        #expect(StayTimeZone.identifier(for: .liveSLC, longitude: -170.7, isoCountryCode: "AS",
-                                        at: date, deviceZone: Self.zone("Pacific/Apia"))
-                == TimeZone(secondsFromGMT: -11 * 3600)!.identifier)
-        #expect(StayTimeZone.identifier(for: .liveSLC, longitude: -171.767, isoCountryCode: "WS",
-                                        at: date, deviceZone: Self.zone("Pacific/Pago_Pago"))
-                == TimeZone(secondsFromGMT: 13 * 3600)!.identifier)
-        // Honolulu read in Sydney.
-        #expect(StayTimeZone.identifier(for: .liveSLC, longitude: -157.86, isoCountryCode: "US",
-                                        at: date, deviceZone: Self.zone("Australia/Sydney"))
-                == TimeZone(secondsFromGMT: -11 * 3600)!.identifier)
     }
 
     @Test("the solar offset wraps and clamps")

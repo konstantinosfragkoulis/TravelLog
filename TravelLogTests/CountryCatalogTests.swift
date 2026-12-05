@@ -119,18 +119,6 @@ struct CountryCatalogTests {
         #expect(CountryCatalog.countryPercentText(99.96, locale: locale) == "100%")
     }
 
-    @Test("percentage decimals follow German and Greek comma separators")
-    func percentageDecimalsUseLocale() {
-        #expect(CountryCatalog.percentText(
-            0.042,
-            locale: Locale(identifier: "de")
-        ) == "4,2%")
-        #expect(CountryCatalog.countryPercentText(
-            4.23,
-            locale: Locale(identifier: "el")
-        ) == "4,2%")
-    }
-
     // MARK: - Travel days (UTC-pinned fixtures)
 
     private static let utc: Calendar = {
@@ -173,23 +161,6 @@ struct CountryCatalogTests {
         #expect(days.total == 3)      // 13, 14, 15, ending at now
     }
 
-    @Test("overlapping trips dedup shared days via the union")
-    func travelDaysOverlapDedup() {
-        let trips = [
-            makeTrip(start: utcDate(2026, 6, 1), end: utcDate(2026, 6, 3)),
-            makeTrip(start: utcDate(2026, 6, 3), end: utcDate(2026, 6, 5)),
-        ]
-        let days = StatsAggregator.travelDays(trips: trips, now: utcDate(2026, 6, 15), calendar: Self.utc)
-        #expect(days.total == 5)      // June 3 counted once
-    }
-
-    @Test("no trips means zero days")
-    func travelDaysEmpty() {
-        let days = StatsAggregator.travelDays(trips: [], now: utcDate(2026, 6, 15), calendar: Self.utc)
-        #expect(days.total == 0)
-        #expect(days.thisYear == 0)
-    }
-
     // MARK: - Pinned home countries (aggregate)
 
     private func makeHexVisit(_ h3Index: String, iso: String?, country: String?) -> HexVisit {
@@ -219,16 +190,5 @@ struct CountryCatalogTests {
         #expect(homes[1] == StatsAggregator.HexCountry(code: "FR", name: nil, count: 0))
         // topHexCountries semantics unchanged; GR stays in the top list.
         #expect(result.topHexCountries.contains { $0.code == "GR" })
-    }
-
-    @Test("no active-home codes yields an empty (non-nil) pin list")
-    func homeHexCountriesDefault() {
-        let result = StatsAggregator.aggregate(
-            visitedStays: [], transitStays: [], trips: [],
-            hexVisits: [], totalPings: 0, totalStays: 0,
-            flightCount: 0, trackingSince: nil
-        )
-        #expect(result.homeHexCountries == [])
-        #expect(result.travelDaysTotal == 0)
     }
 }

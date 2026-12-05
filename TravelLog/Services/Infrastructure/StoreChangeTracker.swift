@@ -4,7 +4,7 @@
 //
 
 import Foundation
-import SwiftData
+import Observation
 import UIKit
 
 /// Per-entity-type "what changed in the store" signal, emitted from the
@@ -201,6 +201,14 @@ final class StoreChangeTracker {
         flushScheduled = false
         apply(flushed)
 
+        // The widgets read only the App Group snapshot, never the store:
+        // rewrite it when a type they show was written. It reloads the
+        // widgets whose part changed. The shared tracker only, so a test's
+        // tracker never writes the App Group file.
+        if self === Self.shared, !flushed.isDisjoint(with: WidgetSnapshotWriter.relevantChanges) {
+            WidgetSnapshotWriter.shared.requestRefresh()
+        }
+
         // Spotlight piggyback: the donated trip index's content (title,
         // destinationSummary, endDate, summary) is all `Trip`-stored, so it
         // needs refreshing exactly when the `.trip` generation advanced — not
@@ -233,6 +241,12 @@ final class StoreChangeTracker {
     func applicationDidBecomeActive() {
         if consumeSpotlightRefresh(flushed: [], applicationState: .active) {
             Task { await SpotlightIndexer.shared.requestRefresh() }
+        }
+        // The first snapshot after install or upgrade, and titles in a new
+        // per-app language (the change relaunches the app). An unchanged
+        // snapshot is neither written nor reloaded.
+        if self === Self.shared {
+            WidgetSnapshotWriter.shared.requestRefresh()
         }
     }
 

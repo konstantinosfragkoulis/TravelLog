@@ -13,7 +13,6 @@
 import CoreLocation
 import Foundation
 import os
-import SwiftData
 import Testing
 @testable import TravelLog
 
@@ -23,10 +22,10 @@ struct TemporaryHomeCardsTests {
 
     private typealias Place = (lat: Double, lon: Double)
 
-    private let athens: Place = (37.9838, 23.7275)
-    private let brussels: Place = (50.8369, 4.3016)
-    private let ieper: Place = (50.8515, 2.8861)
-    private let rome: Place = (41.9109, 12.4103)
+    private let placeville: Place = (35.8, 23.9)
+    private let elara: Place = (46.487, 2.456)
+    private let lanternBay: Place = (46.503, 1.157)
+    private let marenza: Place = (37.601, 10.068)
 
     private let utc = TimeZone(secondsFromGMT: 0)!
 
@@ -39,13 +38,13 @@ struct TemporaryHomeCardsTests {
 
     // MARK: - Seeding
 
-    /// A store whose only Home is Athens, since 2020.
+    /// A store whose only Home is Placeville, since 2020.
     private func store() throws -> (container: ModelContainer, context: ModelContext) {
         let container = try TestSupport.makeInMemoryContainer()
         let context = ModelContext(container)
-        let home = Home(label: "Home", latitude: athens.lat, longitude: athens.lon,
+        let home = Home(label: "Home", latitude: placeville.lat, longitude: placeville.lon,
                         radiusKm: 25, startedAt: at(2020, 1, 1))
-        home.locality = "Athens"
+        home.locality = "Placeville"
         home.isoCountryCode = "GR"
         context.insert(home)
         return (container, context)
@@ -53,15 +52,15 @@ struct TemporaryHomeCardsTests {
 
     @discardableResult
     private func temporaryHome(
-        _ context: ModelContext, label: String = "Erasmus", locality: String? = "Brussels",
+        _ context: ModelContext, label: String = "Semester", locality: String? = "Port Elara",
         from start: Date, to end: Date? = nil
     ) -> TemporaryHome {
         let row = TemporaryHome(
-            label: label, latitude: brussels.lat, longitude: brussels.lon,
+            label: label, latitude: elara.lat, longitude: elara.lon,
             startedAt: start, endedAt: end)
         row.locality = locality
-        row.country = "Belgium"
-        row.isoCountryCode = "BE"
+        row.country = "France"
+        row.isoCountryCode = "FR"
         row.timeZoneIdentifier = "UTC"
         context.insert(row)
         return row
@@ -101,14 +100,14 @@ struct TemporaryHomeCardsTests {
         try TemporaryHomeCards.load(container: container, now: now, fallbackZone: utc)
     }
 
-    /// A stay at the base, then the newest stay at home in Athens: the user
+    /// A stay at the base, then the newest stay at home in Placeville: the user
     /// has left an open-ended temporary home. Three civil days back home
     /// end at midnight three dates after the return.
     private func leftForHome(end: Date? = nil) throws -> (container: ModelContainer, context: ModelContext, id: UUID) {
         let (container, context) = try store()
         let base = temporaryHome(context, from: at(2025, 5, 26, 0), to: end)
-        stay(context, .home, at: brussels, from: at(2025, 5, 27, 10), to: at(2025, 6, 14, 8), by: base)
-        stay(context, .home, at: athens, from: at(2025, 6, 15, 10), to: at(2025, 6, 19, 10))
+        stay(context, .home, at: elara, from: at(2025, 5, 27, 10), to: at(2025, 6, 14, 8), by: base)
+        stay(context, .home, at: placeville, from: at(2025, 6, 15, 10), to: at(2025, 6, 19, 10))
         try context.save()
         return (container, context, base.id)
     }
@@ -120,22 +119,22 @@ struct TemporaryHomeCardsTests {
         let (container, context) = try store()
         let base = temporaryHome(context, from: at(2025, 5, 26, 0))
         // A holiday before the temporary home: not a trip from it.
-        trip(context, to: rome, from: at(2024, 11, 23, 9), to: at(2024, 11, 26, 17))
-        stay(context, .home, at: athens, from: at(2025, 5, 14, 10), to: at(2025, 5, 25, 20))
-        stay(context, .home, at: brussels, from: at(2025, 5, 27, 10), to: at(2025, 6, 3, 18), by: base)
-        let sideTrip = trip(context, to: ieper, from: at(2025, 6, 4, 9), to: at(2025, 6, 6, 17))
-        stay(context, .home, at: brussels, from: at(2025, 6, 6, 21), to: at(2025, 6, 27, 8), by: base)
-        stay(context, .home, at: athens, from: at(2025, 6, 28, 12), to: at(2025, 6, 30, 12))
-        stay(context, .home, at: brussels, from: at(2025, 7, 1, 20), to: at(2025, 7, 14, 8), by: base)
+        trip(context, to: marenza, from: at(2024, 11, 23, 9), to: at(2024, 11, 26, 17))
+        stay(context, .home, at: placeville, from: at(2025, 5, 14, 10), to: at(2025, 5, 25, 20))
+        stay(context, .home, at: elara, from: at(2025, 5, 27, 10), to: at(2025, 6, 3, 18), by: base)
+        let sideTrip = trip(context, to: lanternBay, from: at(2025, 6, 4, 9), to: at(2025, 6, 6, 17))
+        stay(context, .home, at: elara, from: at(2025, 6, 6, 21), to: at(2025, 6, 27, 8), by: base)
+        stay(context, .home, at: placeville, from: at(2025, 6, 28, 12), to: at(2025, 6, 30, 12))
+        stay(context, .home, at: elara, from: at(2025, 7, 1, 20), to: at(2025, 7, 14, 8), by: base)
         try context.save()
 
         let cards = try load(container, now: at(2025, 7, 19))
         let card = try #require(cards.first)
         #expect(cards.count == 1)
         #expect(card.id == base.id)
-        #expect(card.title == "Erasmus")
-        #expect(card.placeLine == "Brussels, Belgium")
-        #expect(card.countryCode == "BE")
+        #expect(card.title == "Semester")
+        #expect(card.placeLine == "Port Elara, France")
+        #expect(card.countryCode == "FR")
         #expect(card.startedAt == at(2025, 5, 26, 0))
         #expect(card.endedAt == nil)
         #expect(card.state == .active)
@@ -143,7 +142,7 @@ struct TemporaryHomeCardsTests {
         #expect(card.dayNumber == 55)
         // 27 May to 27 June (32 dates) and 1 to 19 July (19).
         #expect(card.awayDays == 51)
-        // The same dates without 4, 5 and 6 June in Ieper.
+        // The same dates without 4, 5 and 6 June in Lantern Bay.
         #expect(card.stayingDays == 48)
         #expect(card.tripIDs == [sideTrip.id])
         // The days recorded at the real home, not the gap from leaving
@@ -159,7 +158,7 @@ struct TemporaryHomeCardsTests {
         let (container, context) = try store()
         temporaryHome(context, label: "", from: at(2025, 5, 26, 0))
         try context.save()
-        #expect(try load(container, now: at(2025, 5, 30)).map(\.title) == ["Brussels"])
+        #expect(try load(container, now: at(2025, 5, 30)).map(\.title) == ["Port Elara"])
     }
 
     @Test("an open-ended temporary home left for home three civil days ago suggests the end of the last stay there, and still does later")
@@ -208,7 +207,7 @@ struct TemporaryHomeCardsTests {
         let (container, context, _) = try leftForHome()
         let open = Trip(startDate: at(2025, 7, 4, 9))
         context.insert(open)
-        stay(context, .destination, at: rome, from: at(2025, 7, 4, 9), to: at(2025, 7, 6, 17), trip: open)
+        stay(context, .destination, at: marenza, from: at(2025, 7, 4, 9), to: at(2025, 7, 6, 17), trip: open)
         try context.save()
         let card = try #require(try load(container, now: at(2025, 7, 14)).first)
         #expect(card.suggestedEnd == at(2025, 6, 14, 8))
@@ -219,10 +218,10 @@ struct TemporaryHomeCardsTests {
     func shortStretchHomeThenLongerOne() throws {
         let (container, context) = try store()
         let base = temporaryHome(context, from: at(2025, 5, 26, 0))
-        stay(context, .home, at: brussels, from: at(2025, 5, 27, 10), to: at(2025, 6, 14, 8), by: base)
-        // Home on 15 June, off to Rome on 17 June: two civil days.
-        stay(context, .home, at: athens, from: at(2025, 6, 15, 10), to: at(2025, 6, 17, 8))
-        trip(context, to: rome, from: at(2025, 6, 17, 12), to: at(2025, 6, 22, 17))
+        stay(context, .home, at: elara, from: at(2025, 5, 27, 10), to: at(2025, 6, 14, 8), by: base)
+        // Home on 15 June, off to Marenza on 17 June: two civil days.
+        stay(context, .home, at: placeville, from: at(2025, 6, 15, 10), to: at(2025, 6, 17, 8))
+        trip(context, to: marenza, from: at(2025, 6, 17, 12), to: at(2025, 6, 22, 17))
         try context.save()
         let short = try #require(try load(container, now: at(2025, 7, 4)).first)
         #expect(short.backHomeSince == nil)
@@ -230,7 +229,7 @@ struct TemporaryHomeCardsTests {
         #expect(short.suggestedEnd == at(2025, 6, 14, 8))
 
         // Back home on 23 June, the newest stay: the third civil day begins on 26 June.
-        stay(context, .home, at: athens, from: at(2025, 6, 23, 10), to: at(2025, 6, 25, 10))
+        stay(context, .home, at: placeville, from: at(2025, 6, 23, 10), to: at(2025, 6, 25, 10))
         try context.save()
         #expect(try load(container, now: at(2025, 6, 26, 0).addingTimeInterval(-1)).first?.backHomeSince == nil)
         let later = try #require(try load(container, now: at(2025, 6, 26, 0)).first)
@@ -242,12 +241,12 @@ struct TemporaryHomeCardsTests {
     func routineAndLoneFixAtHome() throws {
         let (container, context) = try store()
         let base = temporaryHome(context, from: at(2025, 5, 26, 0))
-        stay(context, .home, at: brussels, from: at(2025, 5, 27, 10), to: at(2025, 6, 14, 8), by: base)
-        let loneFix = stay(context, .home, at: athens, from: at(2025, 6, 14, 20), to: at(2025, 6, 14, 20))
+        stay(context, .home, at: elara, from: at(2025, 5, 27, 10), to: at(2025, 6, 14, 8), by: base)
+        let loneFix = stay(context, .home, at: placeville, from: at(2025, 6, 14, 20), to: at(2025, 6, 14, 20))
         loneFix.pingCount = 1
-        stay(context, .home, at: athens, from: at(2025, 6, 15, 10), to: at(2025, 6, 16, 8))
-        stay(context, .routine, at: athens, from: at(2025, 6, 16, 9), to: at(2025, 6, 16, 17))
-        stay(context, .home, at: athens, from: at(2025, 6, 16, 18), to: at(2025, 6, 19, 8))
+        stay(context, .home, at: placeville, from: at(2025, 6, 15, 10), to: at(2025, 6, 16, 8))
+        stay(context, .routine, at: placeville, from: at(2025, 6, 16, 9), to: at(2025, 6, 16, 17))
+        stay(context, .home, at: placeville, from: at(2025, 6, 16, 18), to: at(2025, 6, 19, 8))
         try context.save()
         // The stretch runs from the first home stay, through the routine stay.
         let card = try #require(try load(container, now: at(2025, 6, 18, 12)).first)
@@ -259,12 +258,12 @@ struct TemporaryHomeCardsTests {
     func longRoutineSeparatesTwoVisitsHome() throws {
         let (container, context) = try store()
         let base = temporaryHome(context, from: at(2025, 5, 26, 0))
-        stay(context, .home, at: brussels, from: at(2025, 5, 27, 10), to: at(2025, 6, 14, 8), by: base)
-        stay(context, .home, at: athens, from: at(2025, 6, 15, 10), to: at(2025, 6, 15, 20))
+        stay(context, .home, at: elara, from: at(2025, 5, 27, 10), to: at(2025, 6, 14, 8), by: base)
+        stay(context, .home, at: placeville, from: at(2025, 6, 15, 10), to: at(2025, 6, 15, 20))
         // Three days at a routine place 60 km from home.
         stay(context, .routine, at: (38.2, 23.2), from: at(2025, 6, 15, 22), to: at(2025, 6, 18, 18))
-        stay(context, .home, at: athens, from: at(2025, 6, 18, 20), to: at(2025, 6, 19, 9))
-        trip(context, to: rome, from: at(2025, 6, 19, 12), to: at(2025, 6, 22, 17))
+        stay(context, .home, at: placeville, from: at(2025, 6, 18, 20), to: at(2025, 6, 19, 9))
+        trip(context, to: marenza, from: at(2025, 6, 19, 12), to: at(2025, 6, 22, 17))
         try context.save()
 
         let card = try #require(try load(container, now: at(2025, 6, 29)).first)
@@ -281,14 +280,14 @@ struct TemporaryHomeCardsTests {
     func routineStayLengthAtHome(hours: Double) throws {
         let (container, context) = try store()
         let base = temporaryHome(context, from: at(2025, 5, 26, 0))
-        stay(context, .home, at: brussels, from: at(2025, 5, 27, 10), to: at(2025, 6, 14, 8), by: base)
-        stay(context, .home, at: athens, from: at(2025, 6, 15, 10), to: at(2025, 6, 16, 8))
+        stay(context, .home, at: elara, from: at(2025, 5, 27, 10), to: at(2025, 6, 14, 8), by: base)
+        stay(context, .home, at: placeville, from: at(2025, 6, 15, 10), to: at(2025, 6, 16, 8))
         let routineStart = at(2025, 6, 16, 8).addingTimeInterval(30 * 60)
         let routineEnd = routineStart.addingTimeInterval(hours * 3600)
-        stay(context, .routine, at: athens, from: routineStart, to: routineEnd)
+        stay(context, .routine, at: placeville, from: routineStart, to: routineEnd)
         let backFrom = routineEnd.addingTimeInterval(30 * 60)
-        stay(context, .home, at: athens, from: backFrom, to: at(2025, 6, 18, 12))
-        trip(context, to: rome, from: at(2025, 6, 18, 15), to: at(2025, 6, 22, 17))
+        stay(context, .home, at: placeville, from: backFrom, to: at(2025, 6, 18, 12))
+        trip(context, to: marenza, from: at(2025, 6, 18, 15), to: at(2025, 6, 22, 17))
         try context.save()
 
         // Together the stretch reaches its third civil day; the
@@ -327,10 +326,10 @@ struct TemporaryHomeCardsTests {
 
     // MARK: - Trips from here
 
-    /// A semester in Brussels with three trips, each given
-    /// by its id and its start: the journey out from Athens through Rome, a
-    /// weekend in Ieper from the base, and the way back to the base from a
-    /// weekend home in Athens.
+    /// A semester in Port Elara with three trips, each given
+    /// by its id and its start: the journey out from Placeville through Marenza, a
+    /// weekend in Lantern Bay from the base, and the way back to the base from a
+    /// weekend home in Placeville.
     private func semesterWithThreeTrips() throws -> (
         container: ModelContainer,
         arrival: (id: UUID, start: Date),
@@ -339,14 +338,14 @@ struct TemporaryHomeCardsTests {
     ) {
         let (container, context) = try store()
         let base = temporaryHome(context, from: at(2025, 5, 26, 0))
-        stay(context, .home, at: athens, from: at(2025, 5, 14, 10), to: at(2025, 5, 25, 20))
-        let arrival = trip(context, to: rome, from: at(2025, 5, 26, 9), to: at(2025, 5, 27, 8))
-        stay(context, .home, at: brussels, from: at(2025, 5, 27, 10), to: at(2025, 6, 3, 18), by: base)
-        let fromBase = trip(context, to: ieper, from: at(2025, 6, 4, 9), to: at(2025, 6, 6, 17))
-        stay(context, .home, at: brussels, from: at(2025, 6, 6, 21), to: at(2025, 6, 27, 8), by: base)
-        stay(context, .home, at: athens, from: at(2025, 6, 28, 12), to: at(2025, 6, 30, 12))
-        let fromVisitHome = trip(context, to: rome, from: at(2025, 6, 30, 15), to: at(2025, 7, 1, 18))
-        stay(context, .home, at: brussels, from: at(2025, 7, 1, 20), to: at(2025, 7, 14, 8), by: base)
+        stay(context, .home, at: placeville, from: at(2025, 5, 14, 10), to: at(2025, 5, 25, 20))
+        let arrival = trip(context, to: marenza, from: at(2025, 5, 26, 9), to: at(2025, 5, 27, 8))
+        stay(context, .home, at: elara, from: at(2025, 5, 27, 10), to: at(2025, 6, 3, 18), by: base)
+        let fromBase = trip(context, to: lanternBay, from: at(2025, 6, 4, 9), to: at(2025, 6, 6, 17))
+        stay(context, .home, at: elara, from: at(2025, 6, 6, 21), to: at(2025, 6, 27, 8), by: base)
+        stay(context, .home, at: placeville, from: at(2025, 6, 28, 12), to: at(2025, 6, 30, 12))
+        let fromVisitHome = trip(context, to: marenza, from: at(2025, 6, 30, 15), to: at(2025, 7, 1, 18))
+        stay(context, .home, at: elara, from: at(2025, 7, 1, 20), to: at(2025, 7, 14, 8), by: base)
         try context.save()
         return (
             container: container,
@@ -372,7 +371,7 @@ struct TemporaryHomeCardsTests {
         #expect(card.tripIDs == [semester.fromBase.id])
         #expect(TemporaryHomeCardRow.detailParts(awayDays: 0, tripCount: card.tripIDs.count) == ["1 trip"])
         #expect(try TemporaryHomeCards.departurePlaceName(
-            tripStart: semester.fromBase.start, container: semester.container) == "Brussels")
+            tripStart: semester.fromBase.start, container: semester.container) == "Port Elara")
     }
 
     @Test("a trip that started during a visit home and ended at the temporary home is not one of its trips")
@@ -388,39 +387,39 @@ struct TemporaryHomeCardsTests {
     func headerFlagsFollowTheTripsFromHere() throws {
         let (container, context) = try store()
         let base = temporaryHome(context, from: at(2025, 5, 26, 0))
-        stay(context, .home, at: athens, from: at(2025, 5, 14, 10), to: at(2025, 5, 25, 20))
+        stay(context, .home, at: placeville, from: at(2025, 5, 14, 10), to: at(2025, 5, 25, 20))
         // The journey out passed through Italy: not a trip from here, so no Italian flag.
-        let arrival = trip(context, to: rome, from: at(2025, 5, 26, 9), to: at(2025, 5, 27, 8))
+        let arrival = trip(context, to: marenza, from: at(2025, 5, 26, 9), to: at(2025, 5, 27, 8))
         arrival.countryCodes = "IT"
-        stay(context, .home, at: brussels, from: at(2025, 5, 27, 10), to: at(2025, 6, 3, 18), by: base)
-        let first = trip(context, to: ieper, from: at(2025, 6, 4, 9), to: at(2025, 6, 6, 17))
-        first.countryCodes = "NL,BE"
-        stay(context, .home, at: brussels, from: at(2025, 6, 6, 21), to: at(2025, 6, 13, 8), by: base)
-        let second = trip(context, to: ieper, from: at(2025, 6, 14, 9), to: at(2025, 6, 16, 17))
+        stay(context, .home, at: elara, from: at(2025, 5, 27, 10), to: at(2025, 6, 3, 18), by: base)
+        let first = trip(context, to: lanternBay, from: at(2025, 6, 4, 9), to: at(2025, 6, 6, 17))
+        first.countryCodes = "NL,FR"
+        stay(context, .home, at: elara, from: at(2025, 6, 6, 21), to: at(2025, 6, 13, 8), by: base)
+        let second = trip(context, to: lanternBay, from: at(2025, 6, 14, 9), to: at(2025, 6, 16, 17))
         second.countryCodes = "DE,NL"
-        stay(context, .home, at: brussels, from: at(2025, 6, 16, 21), to: at(2025, 6, 24, 8), by: base)
+        stay(context, .home, at: elara, from: at(2025, 6, 16, 21), to: at(2025, 6, 24, 8), by: base)
         try context.save()
 
         let card = try #require(try load(container, now: at(2025, 6, 25)).first)
         #expect(card.tripIDs == [first.id, second.id])
-        #expect(card.tripCountryCodes == ["NL", "BE", "DE"])
-        // Belgium is the base's own country: first, and not repeated for the trip there.
-        let belgium = "\u{1F1E7}\u{1F1EA}"
+        #expect(card.tripCountryCodes == ["NL", "FR", "DE"])
+        // France is the base's own country: first, and not repeated for the trip there.
+        let france = "\u{1F1EB}\u{1F1F7}"
         let netherlands = "\u{1F1F3}\u{1F1F1}"
         let germany = "\u{1F1E9}\u{1F1EA}"
-        #expect(card.countryFlags == [belgium, netherlands, germany].joined(separator: " "))
+        #expect(card.countryFlags == [france, netherlands, germany].joined(separator: " "))
     }
 
     @Test("a temporary home with no trip from it shows its own flag alone")
     func headerFlagWithoutTrips() throws {
         let (container, context) = try store()
         let base = temporaryHome(context, from: at(2025, 5, 26, 0))
-        stay(context, .home, at: brussels, from: at(2025, 5, 27, 10), to: at(2025, 6, 3, 18), by: base)
+        stay(context, .home, at: elara, from: at(2025, 5, 27, 10), to: at(2025, 6, 3, 18), by: base)
         try context.save()
 
         let card = try #require(try load(container, now: at(2025, 6, 9)).first)
         #expect(card.tripCountryCodes.isEmpty)
-        #expect(card.countryFlags == "\u{1F1E7}\u{1F1EA}")
+        #expect(card.countryFlags == "\u{1F1EB}\u{1F1F7}")
     }
 
     // MARK: - Trips list sections
@@ -477,8 +476,8 @@ struct TemporaryHomeCardsTests {
     @Test("with no temporary home there are no cards, after one read of the temporary-home rows")
     func noTemporaryHomeReadsOnce() throws {
         let (container, context) = try store()
-        trip(context, to: rome, from: at(2024, 11, 23, 9), to: at(2024, 11, 26, 17))
-        stay(context, .home, at: athens, from: at(2024, 11, 27, 10), to: at(2024, 12, 12, 10))
+        trip(context, to: marenza, from: at(2024, 11, 23, 9), to: at(2024, 11, 26, 17))
+        stay(context, .home, at: placeville, from: at(2024, 11, 27, 10), to: at(2024, 12, 12, 10))
         try context.save()
 
         let (log, hook) = recordingReads()
@@ -626,26 +625,26 @@ struct TemporaryHomeCardsTests {
     func departureFromATemporaryHome() throws {
         let (container, context) = try store()
         let base = temporaryHome(context, from: at(2025, 5, 26, 0))
-        stay(context, .home, at: athens, from: at(2025, 5, 14, 10), to: at(2025, 5, 25, 20))
-        stay(context, .home, at: brussels, from: at(2025, 5, 27, 10), to: at(2025, 6, 3, 18), by: base)
+        stay(context, .home, at: placeville, from: at(2025, 5, 14, 10), to: at(2025, 5, 25, 20))
+        stay(context, .home, at: elara, from: at(2025, 5, 27, 10), to: at(2025, 6, 3, 18), by: base)
         try context.save()
 
         #expect(try TemporaryHomeCards.departurePlaceName(
-            tripStart: at(2025, 6, 4, 9), container: container) == "Brussels")
+            tripStart: at(2025, 6, 4, 9), container: container) == "Port Elara")
 
         base.locality = nil
         try context.save()
         #expect(try TemporaryHomeCards.departurePlaceName(
-            tripStart: at(2025, 6, 4, 9), container: container) == "Erasmus")
+            tripStart: at(2025, 6, 4, 9), container: container) == "Semester")
     }
 
     @Test("a trip that left from the real home during the temporary home keeps reading from home")
     func departureFromTheRealHome() throws {
         let (container, context) = try store()
         let base = temporaryHome(context, from: at(2025, 5, 26, 0))
-        stay(context, .home, at: brussels, from: at(2025, 5, 27, 10), to: at(2025, 6, 27, 8), by: base)
+        stay(context, .home, at: elara, from: at(2025, 5, 27, 10), to: at(2025, 6, 27, 8), by: base)
         // A weekend home, and a trip taken from there.
-        stay(context, .home, at: athens, from: at(2025, 6, 28, 12), to: at(2025, 6, 30, 12))
+        stay(context, .home, at: placeville, from: at(2025, 6, 28, 12), to: at(2025, 6, 30, 12))
         try context.save()
 
         #expect(try TemporaryHomeCards.departurePlaceName(
@@ -657,7 +656,7 @@ struct TemporaryHomeCardsTests {
         let (container, context) = try store()
         let base = temporaryHome(context, from: at(2025, 5, 26, 0))
         // The only home stay starts after the trip does.
-        stay(context, .home, at: brussels, from: at(2025, 6, 6, 21), to: at(2025, 6, 27, 8), by: base)
+        stay(context, .home, at: elara, from: at(2025, 6, 6, 21), to: at(2025, 6, 27, 8), by: base)
         try context.save()
 
         #expect(try TemporaryHomeCards.departurePlaceName(
@@ -668,7 +667,7 @@ struct TemporaryHomeCardsTests {
     @Test("with no temporary home the trip header reads the temporary-home rows and nothing else")
     func departureWithNoTemporaryHomeReadsOnce() throws {
         let (container, context) = try store()
-        stay(context, .home, at: athens, from: at(2025, 5, 14, 10), to: at(2025, 5, 25, 20))
+        stay(context, .home, at: placeville, from: at(2025, 5, 14, 10), to: at(2025, 5, 25, 20))
         try context.save()
 
         let (log, hook) = recordingReads()
@@ -684,7 +683,7 @@ struct TemporaryHomeCardsTests {
     func departureFailedReadThrows(read failing: TemporaryHomeCards.Read) throws {
         let (container, context) = try store()
         let base = temporaryHome(context, from: at(2025, 5, 26, 0))
-        stay(context, .home, at: brussels, from: at(2025, 5, 27, 10), to: at(2025, 6, 3, 18), by: base)
+        stay(context, .home, at: elara, from: at(2025, 5, 27, 10), to: at(2025, 6, 3, 18), by: base)
         try context.save()
 
         let (_, hook) = recordingReads(failing: failing)
@@ -711,47 +710,47 @@ struct TemporaryHomeCardsTests {
 
     @Test("the prefilled place is the centre of the cluster with the most time, not the longest single stay")
     func prefillPicksTheDominantCluster() throws {
-        // Two stays about 350 m apart in Brussels: 18 hours together.
-        let flat: Place = (50.8396, 4.3039)
-        let dendermonde: Place = (51.0289, 4.1006)
+        // Two stays about 350 m apart in Port Elara: 18 hours together.
+        let flat: Place = (46.49, 2.458)
+        let mirrow: Place = (46.679, 2.271)
         let prefill = Prefill.forTrip(
             customName: nil, startDate: at(2025, 5, 27), endDate: nil, isComplete: false,
             stays: [
-                tripStay(at: dendermonde, hours: 15, from: at(2025, 5, 27)),
-                tripStay(at: brussels, hours: 10, from: at(2025, 5, 29)),
+                tripStay(at: mirrow, hours: 15, from: at(2025, 5, 27)),
+                tripStay(at: elara, hours: 10, from: at(2025, 5, 29)),
                 tripStay(at: flat, hours: 8, from: at(2025, 5, 31)),
             ])
         let coordinate = try #require(prefill.coordinate)
-        #expect(abs(coordinate.latitude - (brussels.lat + flat.lat) / 2) < 1e-6)
-        #expect(abs(coordinate.longitude - (brussels.lon + flat.lon) / 2) < 1e-6)
+        #expect(abs(coordinate.latitude - (elara.lat + flat.lat) / 2) < 1e-6)
+        #expect(abs(coordinate.longitude - (elara.lon + flat.lon) / 2) < 1e-6)
     }
 
     @Test("airport stays and stays that are not destinations never set the prefilled place")
     func prefillIgnoresAirportsAndTransit() throws {
-        let zaventem: Place = (50.9010, 4.4844)
+        let elaraAirport: Place = (46.551, 2.623)
         let prefill = Prefill.forTrip(
             customName: nil, startDate: at(2025, 5, 27), endDate: nil, isComplete: false,
             stays: [
-                tripStay(at: zaventem, hours: 40, from: at(2025, 5, 27), airport: true),
-                tripStay(at: ieper, hours: 50, from: at(2025, 5, 29), destination: false),
-                tripStay(at: brussels, hours: 5, from: at(2025, 6, 1)),
+                tripStay(at: elaraAirport, hours: 40, from: at(2025, 5, 27), airport: true),
+                tripStay(at: lanternBay, hours: 50, from: at(2025, 5, 29), destination: false),
+                tripStay(at: elara, hours: 5, from: at(2025, 6, 1)),
             ])
         let coordinate = try #require(prefill.coordinate)
-        #expect(abs(coordinate.latitude - brussels.lat) < 1e-6)
-        #expect(abs(coordinate.longitude - brussels.lon) < 1e-6)
+        #expect(abs(coordinate.latitude - elara.lat) < 1e-6)
+        #expect(abs(coordinate.longitude - elara.lon) < 1e-6)
 
         let none = Prefill.forTrip(
             customName: nil, startDate: at(2025, 5, 27), endDate: nil, isComplete: false,
-            stays: [tripStay(at: zaventem, hours: 40, from: at(2025, 5, 27), airport: true)])
+            stays: [tripStay(at: elaraAirport, hours: 40, from: at(2025, 5, 27), airport: true)])
         #expect(none.coordinate == nil)
     }
 
     @Test("a completed trip prefills both dates and its custom name; an open trip leaves the end open")
     func prefillDatesAndName() {
         let completed = Prefill.forTrip(
-            customName: "Erasmus", startDate: at(2025, 5, 27), endDate: at(2025, 10, 24),
+            customName: "Semester", startDate: at(2025, 5, 27), endDate: at(2025, 10, 24),
             isComplete: true, stays: [])
-        #expect(completed.name == "Erasmus")
+        #expect(completed.name == "Semester")
         #expect(completed.since == at(2025, 5, 27))
         #expect(completed.until == at(2025, 10, 24))
 
@@ -770,12 +769,12 @@ struct TemporaryHomeCardsTests {
         semester.isComplete = true
         semester.customName = "Semester"
         context.insert(semester)
-        stay(context, .destination, at: brussels, from: at(2025, 5, 27, 10), to: at(2025, 6, 3, 18), trip: semester)
-        let zaventem: Place = (50.9010, 4.4844)
-        let airport = stay(context, .destination, at: zaventem,
+        stay(context, .destination, at: elara, from: at(2025, 5, 27, 10), to: at(2025, 6, 3, 18), trip: semester)
+        let elaraAirport: Place = (46.551, 2.623)
+        let airport = stay(context, .destination, at: elaraAirport,
                            from: at(2025, 6, 3, 19), to: at(2025, 6, 14, 8), trip: semester)
         airport.isAirport = true
-        stay(context, .transit, at: ieper, from: at(2025, 6, 15, 9), to: at(2025, 7, 24, 17), trip: semester)
+        stay(context, .transit, at: lanternBay, from: at(2025, 6, 15, 9), to: at(2025, 7, 24, 17), trip: semester)
         try context.save()
 
         let prefill = Prefill.forTrip(semester)
@@ -785,19 +784,19 @@ struct TemporaryHomeCardsTests {
         #expect(prefill.since == at(2025, 5, 27, 10))
         #expect(prefill.until == at(2025, 6, 3, 18))
         let coordinate = try #require(prefill.coordinate)
-        #expect(abs(coordinate.latitude - brussels.lat) < 1e-6)
-        #expect(abs(coordinate.longitude - brussels.lon) < 1e-6)
+        #expect(abs(coordinate.latitude - elara.lat) < 1e-6)
+        #expect(abs(coordinate.longitude - elara.lon) < 1e-6)
     }
 
-    @Test("a journey out through Rome and a holiday at the end are not the semester: the dates are the first and last stays in the place with the most time")
+    @Test("a journey out through Marenza and a holiday at the end are not the semester: the dates are the first and last stays in the place with the most time")
     func prefillDatesAreTheArrivalAndDepartureThere() throws {
-        let flat: Place = (50.8396, 4.3039)
+        let flat: Place = (46.49, 2.458)
         let stays = [
-            tripStay(at: rome, hours: 30, from: at(2025, 5, 26, 8)),
-            tripStay(at: brussels, hours: 400, from: at(2025, 5, 28, 9)),
-            tripStay(at: ieper, hours: 40, from: at(2025, 6, 14, 9)),
+            tripStay(at: marenza, hours: 30, from: at(2025, 5, 26, 8)),
+            tripStay(at: elara, hours: 400, from: at(2025, 5, 28, 9)),
+            tripStay(at: lanternBay, hours: 40, from: at(2025, 6, 14, 9)),
             tripStay(at: flat, hours: 600, from: at(2025, 6, 17, 9)),
-            tripStay(at: rome, hours: 100, from: at(2025, 7, 14, 9)),
+            tripStay(at: marenza, hours: 100, from: at(2025, 7, 14, 9)),
         ]
         let completed = Prefill.forTrip(
             customName: nil, startDate: at(2025, 5, 26, 8), endDate: at(2025, 7, 18, 13),
@@ -805,7 +804,7 @@ struct TemporaryHomeCardsTests {
         #expect(completed.since == at(2025, 5, 28, 9))
         #expect(completed.until == at(2025, 6, 17, 9).addingTimeInterval(600 * 3_600))
         let coordinate = try #require(completed.coordinate)
-        #expect(abs(coordinate.latitude - (brussels.lat + flat.lat) / 2) < 1e-6)
+        #expect(abs(coordinate.latitude - (elara.lat + flat.lat) / 2) < 1e-6)
 
         let open = Prefill.forTrip(
             customName: nil, startDate: at(2025, 5, 26, 8), endDate: nil, isComplete: false, stays: stays)
@@ -828,13 +827,13 @@ extension TemporaryHomeCardsTests {
     @Test("two temporary homes whose dates overlap: the later one's days at its own place are days at it, not days on trips")
     func overlappingHomesCountTheirOwnStayingDays() throws {
         let (container, context) = try store()
-        let first = temporaryHome(context, label: "Brussels", from: at(2025, 5, 26, 0), to: at(2025, 6, 24, 23))
+        let first = temporaryHome(context, label: "Port Elara", from: at(2025, 5, 26, 0), to: at(2025, 6, 24, 23))
         let second = temporaryHome(
-            context, label: "Rome", locality: "Rome", from: at(2025, 6, 9, 0), to: at(2025, 6, 24, 23))
-        second.latitude = rome.lat
-        second.longitude = rome.lon
-        stay(context, .home, at: brussels, from: at(2025, 5, 27, 10), to: at(2025, 6, 6, 18), by: first)
-        stay(context, .home, at: rome, from: at(2025, 6, 10, 9), to: at(2025, 6, 14, 18), by: second)
+            context, label: "Marenza", locality: "Marenza", from: at(2025, 6, 9, 0), to: at(2025, 6, 24, 23))
+        second.latitude = marenza.lat
+        second.longitude = marenza.lon
+        stay(context, .home, at: elara, from: at(2025, 5, 27, 10), to: at(2025, 6, 6, 18), by: first)
+        stay(context, .home, at: marenza, from: at(2025, 6, 10, 9), to: at(2025, 6, 14, 18), by: second)
         try context.save()
 
         let card = try #require(try load(container, now: at(2025, 6, 25)).first { $0.id == second.id })
@@ -848,9 +847,9 @@ extension TemporaryHomeCardsTests {
 
 extension TemporaryHomeCardsTests {
 
-    private var vienna: Place { (48.1813, 16.3444) }
-    /// A separate Belgian centre outside the Brussels cluster.
-    private var dendermonde: Place { (51.0289, 4.1006) }
+    private var eastmark: Place { (43.919, 13.591) }
+    /// A separate French centre outside the Port Elara cluster.
+    private var mirrow: Place { (46.679, 2.271) }
 
     private func labels(_ year: Int, _ month: Int, _ range: ClosedRange<Int>) -> Set<Date> {
         Set(range.map {
@@ -858,18 +857,18 @@ extension TemporaryHomeCardsTests {
         })
     }
 
-    @Test("Brussels left open, then Vienna declared with no real-home visit between: Vienna's residence days are not days at Brussels, and the lifetime union is unchanged")
+    @Test("Port Elara left open, then Eastmark declared with no real-home visit between: Eastmark's residence days are not days at Port Elara, and the lifetime union is unchanged")
     func secondTemporaryHomeEndsTheFirstOnesResidence() throws {
         let (container, context) = try store()
-        let first = temporaryHome(context, label: "Brussels semester", from: at(2025, 5, 26, 0))
+        let first = temporaryHome(context, label: "Port Elara semester", from: at(2025, 5, 26, 0))
         let second = temporaryHome(
-            context, label: "Vienna internship", locality: "Vienna", from: at(2025, 7, 25, 0))
-        second.latitude = vienna.lat
-        second.longitude = vienna.lon
-        stay(context, .home, at: brussels, from: at(2025, 5, 27, 10), to: at(2025, 6, 24, 20), by: first)
-        stay(context, .home, at: brussels, from: at(2025, 6, 25, 8), to: at(2025, 7, 25, 8), by: first)
-        stay(context, .home, at: vienna, from: at(2025, 7, 25, 20), to: at(2025, 8, 14, 8), by: second)
-        stay(context, .home, at: vienna, from: at(2025, 8, 14, 20), to: at(2025, 9, 3, 8), by: second)
+            context, label: "Eastmark internship", locality: "Eastmark", from: at(2025, 7, 25, 0))
+        second.latitude = eastmark.lat
+        second.longitude = eastmark.lon
+        stay(context, .home, at: elara, from: at(2025, 5, 27, 10), to: at(2025, 6, 24, 20), by: first)
+        stay(context, .home, at: elara, from: at(2025, 6, 25, 8), to: at(2025, 7, 25, 8), by: first)
+        stay(context, .home, at: eastmark, from: at(2025, 7, 25, 20), to: at(2025, 8, 14, 8), by: second)
+        stay(context, .home, at: eastmark, from: at(2025, 8, 14, 20), to: at(2025, 9, 3, 8), by: second)
         try context.save()
         let now = at(2025, 9, 3, 18)
 
@@ -878,7 +877,7 @@ extension TemporaryHomeCardsTests {
         let laterResidence = labels(2025, 7, 26...31).union(labels(2025, 8, 1...24)).union(labels(2025, 8, 25...31).union(labels(2025, 9, 1...3)))
         // The union does not depend on attribution: 27 May to 3 September.
         #expect(ledger.away == labels(2025, 5, 27...31).union(labels(2025, 6, 1...24)).union(labels(2025, 6, 25...30).union(labels(2025, 7, 1...25))).union(laterResidence))
-        // Brussels' residence ends at its last stay there, the move to Vienna.
+        // Port Elara's residence ends at its last stay there, the move to Eastmark.
         #expect(ledger.spansByHome[first.id]?.last?.end == at(2025, 7, 25, 8))
         #expect((ledger.stayingByHome[first.id] ?? []).isDisjoint(with: laterResidence))
         #expect((ledger.stayingByHome[second.id] ?? []).isSuperset(of: laterResidence))
@@ -893,9 +892,9 @@ extension TemporaryHomeCardsTests {
     func visitsHomeAreTheRecordedHomeDates() throws {
         let (container, context) = try store()
         let base = temporaryHome(context, from: at(2025, 5, 26, 0))
-        stay(context, .home, at: brussels, from: at(2025, 5, 27, 10), to: at(2025, 6, 27, 8), by: base)
-        let athensStay = stay(context, .home, at: athens, from: at(2025, 6, 28, 12), to: at(2025, 6, 30, 12))
-        stay(context, .home, at: brussels, from: at(2025, 7, 1, 20), to: at(2025, 7, 14, 8), by: base)
+        stay(context, .home, at: elara, from: at(2025, 5, 27, 10), to: at(2025, 6, 27, 8), by: base)
+        let placevilleStay = stay(context, .home, at: placeville, from: at(2025, 6, 28, 12), to: at(2025, 6, 30, 12))
+        stay(context, .home, at: elara, from: at(2025, 7, 1, 20), to: at(2025, 7, 14, 8), by: base)
         try context.save()
 
         let card = try #require(try load(container, now: at(2025, 7, 19)).first)
@@ -904,20 +903,20 @@ extension TemporaryHomeCardsTests {
             TemporaryHomeDetailView.dateRange($0, timeZoneIdentifier: "UTC", locale: english)
         }
         let recorded = TemporaryHomeDetailView.dateRange(
-            DateInterval(start: athensStay.startTime, end: athensStay.endTime),
+            DateInterval(start: placevilleStay.startTime, end: placevilleStay.endTime),
             timeZoneIdentifier: "UTC", locale: english)
         #expect(shown == [recorded])
     }
 
-    @Test("a Rome trip taken from the real home during a visit home splits the visit in two around it")
+    @Test("a Marenza trip taken from the real home during a visit home splits the visit in two around it")
     func aTripFromTheRealHomeIsNotPartOfAVisit() throws {
         let (container, context) = try store()
         let base = temporaryHome(context, from: at(2025, 9, 1, 0))
-        stay(context, .home, at: brussels, from: at(2025, 9, 2, 10), to: at(2025, 12, 19, 8), by: base)
-        stay(context, .home, at: athens, from: at(2025, 12, 20, 12), to: at(2025, 12, 26, 12))
-        trip(context, to: rome, from: at(2025, 12, 27, 9), to: at(2025, 12, 30, 17))
-        stay(context, .home, at: athens, from: at(2025, 12, 31, 12), to: at(2026, 1, 5, 12))
-        stay(context, .home, at: brussels, from: at(2026, 1, 6, 20), to: at(2026, 1, 20, 8), by: base)
+        stay(context, .home, at: elara, from: at(2025, 9, 2, 10), to: at(2025, 12, 19, 8), by: base)
+        stay(context, .home, at: placeville, from: at(2025, 12, 20, 12), to: at(2025, 12, 26, 12))
+        trip(context, to: marenza, from: at(2025, 12, 27, 9), to: at(2025, 12, 30, 17))
+        stay(context, .home, at: placeville, from: at(2025, 12, 31, 12), to: at(2026, 1, 5, 12))
+        stay(context, .home, at: elara, from: at(2026, 1, 6, 20), to: at(2026, 1, 20, 8), by: base)
         try context.save()
 
         let card = try #require(try load(container, now: at(2026, 1, 25)).first)
@@ -932,10 +931,10 @@ extension TemporaryHomeCardsTests {
         let (container, context) = try store()
         let base = temporaryHome(context, from: at(2025, 5, 26, 0), to: at(2025, 9, 13, 23))
         // Still at home on the first days of the dates: not a visit home.
-        stay(context, .home, at: athens, from: at(2025, 5, 26, 10), to: at(2025, 5, 28, 8))
-        stay(context, .home, at: brussels, from: at(2025, 5, 29, 10), to: at(2025, 9, 7, 8), by: base)
+        stay(context, .home, at: placeville, from: at(2025, 5, 26, 10), to: at(2025, 5, 28, 8))
+        stay(context, .home, at: elara, from: at(2025, 5, 29, 10), to: at(2025, 9, 7, 8), by: base)
         // The final return, past the end.
-        stay(context, .home, at: athens, from: at(2025, 9, 8, 12), to: at(2025, 9, 24, 12))
+        stay(context, .home, at: placeville, from: at(2025, 9, 8, 12), to: at(2025, 9, 24, 12))
         try context.save()
 
         let card = try #require(try load(container, now: at(2025, 10, 4)).first)
@@ -947,8 +946,8 @@ extension TemporaryHomeCardsTests {
         let (container, context) = try store()
         let base = temporaryHome(context, from: at(2025, 5, 26, 0))
         // A home stay the real Home's area claimed, or one the user marked home.
-        stay(context, .home, at: brussels, from: at(2025, 5, 27, 10), to: at(2025, 6, 3, 18))
-        let weekend = trip(context, to: ieper, from: at(2025, 6, 4, 9), to: at(2025, 6, 6, 17))
+        stay(context, .home, at: elara, from: at(2025, 5, 27, 10), to: at(2025, 6, 3, 18))
+        let weekend = trip(context, to: lanternBay, from: at(2025, 6, 4, 9), to: at(2025, 6, 6, 17))
         try context.save()
 
         #expect(try TemporaryHomeCards.departurePlaceName(
@@ -962,20 +961,20 @@ extension TemporaryHomeCardsTests {
     @Test("of two overlapping temporary homes, a stay counts for the one it records, not the nearer centre")
     func recordedOwnerWinsOverTheNearerCentre() throws {
         let (container, context) = try store()
-        let brusselsHome = temporaryHome(context, label: "Brussels", from: at(2025, 5, 26, 0))
-        let dendermondeHome = temporaryHome(context, label: "Dendermonde", locality: "Dendermonde", from: at(2025, 5, 26, 0))
-        dendermondeHome.latitude = dendermonde.lat
-        dendermondeHome.longitude = dendermonde.lon
-        // Recorded for Brussels, closer to Dendermonde's centre than to Brussels.
-        let nearDendermonde: Place = (51.024, 4.045)
-        stay(context, .home, at: nearDendermonde, from: at(2025, 5, 27, 10), to: at(2025, 6, 3, 18), by: brusselsHome)
-        let weekend = trip(context, to: ieper, from: at(2025, 6, 4, 9), to: at(2025, 6, 6, 17))
+        let elaraHome = temporaryHome(context, label: "Port Elara", from: at(2025, 5, 26, 0))
+        let dendermondeHome = temporaryHome(context, label: "Mirrow", locality: "Mirrow", from: at(2025, 5, 26, 0))
+        dendermondeHome.latitude = mirrow.lat
+        dendermondeHome.longitude = mirrow.lon
+        // Recorded for Port Elara, closer to Mirrow's centre than to Port Elara.
+        let nearMirrow: Place = (46.674, 2.22)
+        stay(context, .home, at: nearMirrow, from: at(2025, 5, 27, 10), to: at(2025, 6, 3, 18), by: elaraHome)
+        let weekend = trip(context, to: lanternBay, from: at(2025, 6, 4, 9), to: at(2025, 6, 6, 17))
         try context.save()
 
         #expect(try TemporaryHomeCards.departurePlaceName(
-            tripStart: at(2025, 6, 4, 9), container: container) == "Brussels")
+            tripStart: at(2025, 6, 4, 9), container: container) == "Port Elara")
         let cards = try load(container, now: at(2025, 6, 14))
-        #expect(cards.first { $0.id == brusselsHome.id }?.tripIDs == [weekend.id])
+        #expect(cards.first { $0.id == elaraHome.id }?.tripIDs == [weekend.id])
         #expect(cards.first { $0.id == dendermondeHome.id }?.tripIDs == [])
         #expect(cards.first { $0.id == dendermondeHome.id }?.awayDays == 0)
     }
@@ -986,11 +985,11 @@ extension TemporaryHomeCardsTests {
         let base = temporaryHome(context, from: at(2025, 5, 26, 0))
         let removed = temporaryHome(context, label: "Old", from: at(2025, 5, 26, 0))
         removed.removedAt = at(2025, 6, 9)
-        let unsynced = stay(context, .home, at: brussels, from: at(2025, 5, 27, 10), to: at(2025, 6, 3, 18))
+        let unsynced = stay(context, .home, at: elara, from: at(2025, 5, 27, 10), to: at(2025, 6, 3, 18))
         unsynced.temporaryHomeID = UUID()
-        trip(context, to: ieper, from: at(2025, 6, 4, 9), to: at(2025, 6, 6, 17))
-        stay(context, .home, at: brussels, from: at(2025, 6, 6, 21), to: at(2025, 6, 13, 8), by: removed)
-        trip(context, to: rome, from: at(2025, 6, 14, 9), to: at(2025, 6, 16, 17))
+        trip(context, to: lanternBay, from: at(2025, 6, 4, 9), to: at(2025, 6, 6, 17))
+        stay(context, .home, at: elara, from: at(2025, 6, 6, 21), to: at(2025, 6, 13, 8), by: removed)
+        trip(context, to: marenza, from: at(2025, 6, 14, 9), to: at(2025, 6, 16, 17))
         try context.save()
 
         for tripStart in [at(2025, 6, 4, 9), at(2025, 6, 14, 9)] {
@@ -1002,36 +1001,36 @@ extension TemporaryHomeCardsTests {
         #expect(cards.first?.awayDays == 0)
     }
 
-    /// Brussels has a fixed end, saved at its civil day's last second;
-    /// a weekend in Ieper leaves from the base; the last night there crosses
-    /// its end. The holiday starts after that end and goes on to Rome,
-    /// with no real-home stay before it; then the user returns to Athens.
+    /// Port Elara has a fixed end, saved at its civil day's last second;
+    /// a weekend in Lantern Bay leaves from the base; the last night there crosses
+    /// its end. The holiday starts after that end and goes on to Marenza,
+    /// with no real-home stay before it; then the user returns to Placeville.
     /// The holiday left
     /// from the base, and the classifier measures it from there too.
     @Test("a trip that leaves the base just after the temporary home ended, with no real-home stay between, still left from it: it is one of its trips and reads from it, like the trip inside its dates")
     func tripJustAfterTheEndStillLeftFromTheBase() throws {
         let (container, context) = try store()
         let base = temporaryHome(context, from: at(2025, 5, 26, 0), to: at(2025, 6, 24, 23).addingTimeInterval(59 * 60 + 59))
-        stay(context, .home, at: athens, from: at(2025, 5, 14, 10), to: at(2025, 5, 25, 20))
-        stay(context, .home, at: brussels, from: at(2025, 5, 27, 10), to: at(2025, 6, 3, 18), by: base)
-        let fromBase = trip(context, to: ieper, from: at(2025, 6, 4, 9), to: at(2025, 6, 6, 17))
-        stay(context, .home, at: brussels, from: at(2025, 6, 6, 21), to: at(2025, 6, 23, 20), by: base)
-        stay(context, .home, at: brussels, from: at(2025, 6, 24, 21), to: at(2025, 6, 25, 8), by: base)
+        stay(context, .home, at: placeville, from: at(2025, 5, 14, 10), to: at(2025, 5, 25, 20))
+        stay(context, .home, at: elara, from: at(2025, 5, 27, 10), to: at(2025, 6, 3, 18), by: base)
+        let fromBase = trip(context, to: lanternBay, from: at(2025, 6, 4, 9), to: at(2025, 6, 6, 17))
+        stay(context, .home, at: elara, from: at(2025, 6, 6, 21), to: at(2025, 6, 23, 20), by: base)
+        stay(context, .home, at: elara, from: at(2025, 6, 24, 21), to: at(2025, 6, 25, 8), by: base)
         let holiday = Trip(startDate: at(2025, 6, 25, 10))
         holiday.endDate = at(2025, 7, 11, 18)
         holiday.isComplete = true
         context.insert(holiday)
-        stay(context, .destination, at: brussels, from: at(2025, 6, 25, 10), to: at(2025, 7, 3, 8), trip: holiday)
-        stay(context, .destination, at: rome, from: at(2025, 7, 4, 9), to: at(2025, 7, 11, 18), trip: holiday)
-        stay(context, .home, at: athens, from: at(2025, 7, 12, 10), to: at(2025, 7, 19, 10))
+        stay(context, .destination, at: elara, from: at(2025, 6, 25, 10), to: at(2025, 7, 3, 8), trip: holiday)
+        stay(context, .destination, at: marenza, from: at(2025, 7, 4, 9), to: at(2025, 7, 11, 18), trip: holiday)
+        stay(context, .home, at: placeville, from: at(2025, 7, 12, 10), to: at(2025, 7, 19, 10))
         try context.save()
 
         let card = try #require(try load(container, now: at(2025, 7, 19)).first)
         try #require(card.state == .ended)
         #expect(card.tripIDs == [fromBase.id, holiday.id])
         #expect(try TemporaryHomeCards.departurePlaceName(
-            tripStart: at(2025, 6, 25, 10), container: container) == "Brussels")
+            tripStart: at(2025, 6, 25, 10), container: container) == "Port Elara")
         #expect(try TemporaryHomeCards.departurePlaceName(
-            tripStart: at(2025, 6, 4, 9), container: container) == "Brussels")
+            tripStart: at(2025, 6, 4, 9), container: container) == "Port Elara")
     }
 }

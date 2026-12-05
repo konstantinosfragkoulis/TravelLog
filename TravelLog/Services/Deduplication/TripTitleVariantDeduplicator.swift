@@ -4,7 +4,6 @@
 //
 
 import Foundation
-import SwiftData
 import os.log
 
 /// Converges duplicate localized-title rows produced by two devices before
@@ -44,8 +43,7 @@ nonisolated enum TripTitleVariantDeduplicator {
     }
 
     /// Snapshots lightweight Trip ids, then gives each bounded Trip batch its
-    /// own gate unit. Trips sharing an application UUID stay in the same batch;
-    /// grouping still uses physical SwiftData identity inside that unit.
+    /// own gate unit.
     /// False when the pass did not reach its end (single-flight, snapshot,
     /// failed batch, or cancellation with batches left).
     @discardableResult
@@ -164,24 +162,20 @@ nonisolated enum TripTitleVariantDeduplicator {
                             ? candidate : current
                     }) else { continue }
 
-                // Preserve all physical twins that share the survivor UUID:
-                // another device cannot distinguish which CloudKit record is
-                // which. Absorb identical best content onto every twin instead.
-                for row in rows where row.id == survivor.id {
-                    if row.title != contentWinner.title {
-                        row.title = contentWinner.title
-                        absorbedContentCount += 1
-                    }
-                    if row.generationVersion != contentWinner.generationVersion {
-                        row.generationVersion = contentWinner.generationVersion
-                        absorbedContentCount += 1
-                    }
-                    if row.updatedAt != contentWinner.updatedAt {
-                        row.updatedAt = contentWinner.updatedAt
-                        absorbedContentCount += 1
-                    }
+                // The survivor takes the best content.
+                if survivor.title != contentWinner.title {
+                    survivor.title = contentWinner.title
+                    absorbedContentCount += 1
                 }
-                losers.append(contentsOf: rows.filter { $0.id != survivor.id })
+                if survivor.generationVersion != contentWinner.generationVersion {
+                    survivor.generationVersion = contentWinner.generationVersion
+                    absorbedContentCount += 1
+                }
+                if survivor.updatedAt != contentWinner.updatedAt {
+                    survivor.updatedAt = contentWinner.updatedAt
+                    absorbedContentCount += 1
+                }
+                losers.append(contentsOf: rows.filter { $0 !== survivor })
             }
 
             guard !losers.isEmpty || normalizedTagCount > 0

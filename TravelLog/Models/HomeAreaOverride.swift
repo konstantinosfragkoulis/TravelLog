@@ -4,7 +4,6 @@
 //
 
 import Foundation
-import SwiftData
 
 /// A user decision about home-area membership; the only persistence the
 /// expansion needs for corrections and convergence. Derived orbit
@@ -32,30 +31,29 @@ import SwiftData
 /// rounded to ~11 m)`.
 ///
 /// Added in V15.
-@Model
-final class HomeAreaOverride {
+final class HomeAreaOverride: PersistentModel {
 
-    var id: UUID = UUID()
+    @Field var id: UUID = UUID()
 
     /// `"include"` or `"exclude"` — String-stored like `DataSource` /
     /// `StayCategory` (forward-compatible, CloudKit-safe).
-    var kindRaw: String = HomeAreaOverride.Kind.include.rawValue
+    @Field var kindRaw: String = HomeAreaOverride.Kind.include.rawValue
 
-    var centerLatitude: Double = 0
-    var centerLongitude: Double = 0
-    var radiusKm: Double = 1
+    @Field var centerLatitude: Double = 0
+    @Field var centerLongitude: Double = 0
+    @Field var radiusKm: Double = 1
 
     /// The home era this override belongs to. Optional per CloudKit; a nil
     /// value applies to every home ring and era (`withShapes`). Writers stamp
     /// it whenever a successful read finds a home, and never write nil for a
     /// failed read.
-    var homeID: UUID?
+    @Field var homeID: UUID? = nil
 
     /// Trip-demotion provenance, display only: the name of the trip the user demoted
     /// ("added when you removed 'Aarau Sunday'"). Never consulted by logic.
-    var sourceTripName: String?
+    @Field var sourceTripName: String? = nil
 
-    var createdAt: Date = Date.now
+    @Field var createdAt: Date = Date.now
 
     init(kind: Kind, centerLatitude: Double, centerLongitude: Double,
          radiusKm: Double, homeID: UUID?, sourceTripName: String? = nil) {
@@ -77,4 +75,23 @@ final class HomeAreaOverride {
     /// Type-safe accessor; an unknown raw (from a future version) reads as
     /// nil so this build ignores rather than misapplies it.
     var kind: Kind? { Kind(rawValue: kindRaw) }
+
+    // MARK: - Store
+
+    private(set) var persistentBackingData = ModelBacking()
+
+    init(backing: ModelBacking) { persistentBackingData = backing }
+
+    static let table = ModelTable<HomeAreaOverride>(
+        entity: "HomeAreaOverride", table: "home_area_override",
+        columns: [
+            .field("id", \.id, get: { $0._id.stored }, set: { $0._id.stored = $1 }),
+            .field("kind_raw", \.kindRaw, get: { $0._kindRaw.stored }, set: { $0._kindRaw.stored = $1 }),
+            .field("center_latitude", \.centerLatitude, get: { $0._centerLatitude.stored }, set: { $0._centerLatitude.stored = $1 }),
+            .field("center_longitude", \.centerLongitude, get: { $0._centerLongitude.stored }, set: { $0._centerLongitude.stored = $1 }),
+            .field("radius_km", \.radiusKm, get: { $0._radiusKm.stored }, set: { $0._radiusKm.stored = $1 }),
+            .field("home_id", \.homeID, get: { $0._homeID.stored }, set: { $0._homeID.stored = $1 }),
+            .field("source_trip_name", \.sourceTripName, get: { $0._sourceTripName.stored }, set: { $0._sourceTripName.stored = $1 }),
+            .field("created_at", \.createdAt, get: { $0._createdAt.stored }, set: { $0._createdAt.stored = $1 }),
+        ])
 }

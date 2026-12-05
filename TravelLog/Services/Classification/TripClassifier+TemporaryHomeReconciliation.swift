@@ -7,9 +7,7 @@
 
 import Foundation
 import CryptoKit
-import SwiftData
 import CoreLocation
-import WidgetKit
 import os.log
 
 extension TripClassifier {
@@ -194,9 +192,6 @@ extension TripClassifier {
         if staysMoved || rebuilt > 0 {
             _ = await generateTitlesStage(maxTripsPerCall: nil, applyGate: gate)
         }
-        guard followUp || rebuilt > 0 else { return outcome }
-        // The unit itself changed the store, whatever the follow-up pass found.
-        await MainActor.run { WidgetCenter.shared.reloadAllTimelines() }
         return outcome
     }
 
@@ -304,13 +299,9 @@ extension TripClassifier {
         // Before anything changes: every trip the user engaged with that the
         // covering splits is archived whole, its stays with the categories and
         // settings they have now. Its id is retired: no piece takes it.
-        // Copies of one stay set differently cannot be one archived stay: the
-        // unit fails before anything is deleted.
-        guard var splitRecords = makeSplitRecords(
+        var splitRecords = makeSplitRecords(
             plan.splitTrips.map(\.trip.id), rows: plan.affectedTrips,
-            temporaryHomeID: temporaryHomeID, pinnedTripIDs: pinnedTripIDs) else {
-            return rollBack("two copies of a stay on a trip it splits are set differently")
-        }
+            temporaryHomeID: temporaryHomeID, pinnedTripIDs: pinnedTripIDs)
         let retiredIDs = Set(splitRecords.map(\.id))
 
         // Before any stay moves: every trip the user engaged with that the
@@ -482,9 +473,8 @@ extension TripClassifier {
 
         // Detach the affected trips. Each id follows the largest surviving
         // overlap after assembly; one that nothing claims stays with its
-        // recovery record. Same-id twins are one identity: the union of their
-        // stays, the earliest start. A split trip's id competes for nothing,
-        // and its hidden and pinned photo rows move into its archive.
+        // recovery record. A split trip's id competes for nothing, and its
+        // hidden and pinned photo rows move into its archive.
         var identities: [UUID: (stayIDs: Set<UUID>, startDate: Date)] = [:]
         var retiredStayIDs = Set<UUID>()
         for trip in plan.affectedTrips {
@@ -493,10 +483,7 @@ extension TripClassifier {
             if retiredIDs.contains(trip.id) {
                 retiredStayIDs.formUnion(stayIDs)
             } else if !stayIDs.isEmpty {
-                let twin = identities[trip.id]
-                identities[trip.id] = (
-                    stayIDs.union(twin?.stayIDs ?? []),
-                    min(trip.startDate, twin?.startDate ?? trip.startDate))
+                identities[trip.id] = (stayIDs, trip.startDate)
             }
             for stay in members {
                 stay.trip = nil
@@ -631,11 +618,13 @@ extension TripClassifier {
         retiredIDs: Set<UUID>, retiredStayIDs: Set<UUID>
     ) -> Set<UUID> {
         var merged: [UUID: (stayIDs: Set<UUID>, startDate: Date)] = [:]
+        // The unit's and its assembly's lists may name one id twice: one
+        // identity, the union of its stays and the earliest start.
         for constituent in constituents {
-            let twin = merged[constituent.id]
+            let earlier = merged[constituent.id]
             merged[constituent.id] = (
-                constituent.stayIDs.union(twin?.stayIDs ?? []),
-                min(constituent.startDate, twin?.startDate ?? constituent.startDate))
+                constituent.stayIDs.union(earlier?.stayIDs ?? []),
+                min(constituent.startDate, earlier?.startDate ?? constituent.startDate))
         }
         let members = outputs.map { Set(($0.stays ?? []).map(\.id)) }
         let claimable = outputs.indices.filter { members[$0].isDisjoint(with: retiredStayIDs) }

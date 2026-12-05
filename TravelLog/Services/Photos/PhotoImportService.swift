@@ -8,9 +8,7 @@ import CloudKit
 import CoreLocation
 import Foundation
 import Photos
-import SwiftData
 import UIKit
-import WidgetKit
 import os.log
 
 nonisolated private enum PhotoImportBatchResult: Sendable {
@@ -21,8 +19,14 @@ nonisolated private enum PhotoImportBatchResult: Sendable {
 }
 
 /// Enumerates photos and coordinates bounded, gated PingRecorder commits.
-@ModelActor
-actor PhotoImportService {
+actor PhotoImportService: ModelActor {
+    nonisolated let modelContainer: ModelContainer
+    let modelContext: ModelContext
+
+    init(modelContainer: ModelContainer) {
+        self.modelContainer = modelContainer
+        modelContext = ModelContext(modelContainer)
+    }
     let logger = Logger(subsystem: "com.travellog.app", category: "PhotoImportService")
 
     /// Prevent concurrent imports on this device, including starts triggered by synced state.
@@ -141,12 +145,13 @@ actor PhotoImportService {
     /// photos another device already turned into trips: ping dedup then keeps
     /// both graphs as duplicate trips. Hold it until this device's first
     /// CloudKit import completes, unless the account holds none of the app's
-    /// data (a first device). iCloud switched on in onboarding counts: it
-    /// syncs from the next launch, after this scan has built its graph.
+    /// data (a first device). iCloud switched on in onboarding counts: the
+    /// engine starts then, but its first fetch may land after this scan.
     private nonisolated static func throwIfCloudHistoryMayBeArriving() async throws {
         let defaults = UserDefaults.standard
         let iCloudSyncEnabled = defaults.bool(forKey: AppDelegate.iCloudSyncEnabledKey)
-        let importedBefore = defaults.object(forKey: AppDelegate.lastSuccessfulCloudImportAtKey) != nil
+        // Only an import of the current account's sync zone counts.
+        let importedBefore = CloudImportStamps.read(defaults).lastImportAt != nil
         guard CloudScanGate.mayNeedRemoteCheck(
             iCloudSyncEnabled: iCloudSyncEnabled, importedBefore: importedBefore) else { return }
         if CloudScanGate.holds(
@@ -256,11 +261,6 @@ actor PhotoImportService {
         // Whole-store fetches hold the gate, so live SLC writes wait for this transaction.
         let outcome = await PipelineGate.shared.runReturning(touching: [.trip, .stay, .locationPing, .photoImportState, .hiddenPhoto, .pinnedPhoto, .hexVisit, .visit]) { [self] in
             await performDiscardTeardown()
-        }
-        // Reload widgets after committed deletion even if sidecar cleanup failed.
-        // Hop to the main actor after releasing the gate.
-        if outcome.committed {
-            await MainActor.run { WidgetCenter.shared.reloadAllTimelines() }
         }
         if let error = outcome.error { throw error }
     }
@@ -647,11 +647,10 @@ actor PhotoImportService {
     private func finishFinalizedImport(_ expected: PhotoImportStateSnapshot) async -> Bool {
         guard await canContinueSession(expected) else { return false }
         // No cancellation was observed through finalization. Cancellation
-        // while notifying widgets or queued behind the gate is now late.
+        // while queued behind the gate is now late.
         #if DEBUG
         if let beforeCompletionForTesting { await beforeCompletionForTesting() }
         #endif
-        await MainActor.run { WidgetCenter.shared.reloadAllTimelines() }
         await updateRunStatus(expected, to: .completed, finalizationCompleted: true)
         guard let saved = currentState() else { return false }
         return saved.status == .completed && saved.hasSameCheckpoint(as: expected)
@@ -760,7 +759,7 @@ actor PhotoImportService {
 
     // MARK: - State row helpers
 
-    /// Match snapshot selection, including the store-local UUID-twin tiebreak.
+    /// Match snapshot selection.
     private func freshState(in context: ModelContext) throws -> PhotoImportState? {
         try PhotoImportStateSnapshot.fetchState(in: context)
     }
@@ -1071,9 +1070,8 @@ nonisolated enum CloudScanGate {
         case unknown
     }
 
-    /// The zone `NSPersistentCloudKitContainer` mirrors the store into.
-    static let mirrorZone = CKRecordZone.ID(
-        zoneName: "com.apple.coredata.cloudkit.zone", ownerName: CKCurrentUserDefaultName)
+    /// The zone the sync engine keeps the store's records in.
+    static let syncZone = CloudSyncEngine.zoneID
 
     static func mayNeedRemoteCheck(iCloudSyncEnabled: Bool, importedBefore: Bool) -> Bool {
         iCloudSyncEnabled && !importedBefore
@@ -1084,7 +1082,7 @@ nonisolated enum CloudScanGate {
             && remote != .none
     }
 
-    /// One record from the mirror zone is enough; no fields are fetched.
+    /// One record from the sync zone is enough; no fields are fetched.
     static func remoteHistory(timeout: Duration = .seconds(10)) async -> RemoteHistory {
         await withTaskGroup(of: RemoteHistory.self) { group in
             group.addTask { await probe() }
@@ -1112,7 +1110,7 @@ nonisolated enum CloudScanGate {
                 return .unknown
             }
             let changes = try await container.privateCloudDatabase.recordZoneChanges(
-                inZoneWith: mirrorZone, since: nil, desiredKeys: [], resultsLimit: 1)
+                inZoneWith: syncZone, since: nil, desiredKeys: [], resultsLimit: 1)
             return changes.modificationResultsByID.isEmpty && !changes.moreComing ? .none : .present
         } catch let error as CKError where error.code == .zoneNotFound || error.code == .userDeletedZone {
             return .none

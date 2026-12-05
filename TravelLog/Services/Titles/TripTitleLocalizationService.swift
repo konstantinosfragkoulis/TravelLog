@@ -4,8 +4,6 @@
 //
 
 import Foundation
-import SwiftData
-import WidgetKit
 import os.log
 
 /// Writes each generated trip title in the app's language as a
@@ -15,8 +13,14 @@ import os.log
 /// (`PlaceNameTable`) or in its canonical spelling, joined with the
 /// language's list connectors. Deterministic: every device writes the same
 /// text for the same trip and language, and nothing is generated or retried.
-@ModelActor
-actor TripTitleLocalizationService {
+actor TripTitleLocalizationService: ModelActor {
+    nonisolated let modelContainer: ModelContainer
+    let modelContext: ModelContext
+
+    init(modelContainer: ModelContainer) {
+        self.modelContainer = modelContainer
+        modelContext = ModelContext(modelContainer)
+    }
 
     private let logger = Logger(
         subsystem: "com.travellog.app",
@@ -121,9 +125,6 @@ actor TripTitleLocalizationService {
             written += outcome.written
             complete = complete && outcome.complete
         }
-        if written > 0 {
-            await MainActor.run { WidgetCenter.shared.reloadAllTimelines() }
-        }
         return (written, complete && rows.isEmpty)
     }
 
@@ -146,11 +147,8 @@ actor TripTitleLocalizationService {
                 homePlaceNames: try? TripTitleStore.homePlaceNames(for: trip, in: context)) else { return nil }
         let identifier = trip.persistentModelID
         if !settled.contains(key) {
-            let written = await gate.runReturning(touching: [.trip]) {
+            _ = await gate.runReturning(touching: [.trip]) {
                 await self.localize([(tripID, identifier)], languageTag: languageTag, limit: nil).written
-            }
-            if written > 0 {
-                await MainActor.run { WidgetCenter.shared.reloadAllTimelines() }
             }
         }
         guard let current = fetchTrip(

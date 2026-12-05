@@ -1,5 +1,4 @@
 import SwiftUI
-import SwiftData
 import Photos
 
 /// The tapped hex, as one flat sheet surface: a header with the cell's mark

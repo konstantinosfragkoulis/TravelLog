@@ -14,7 +14,6 @@
 import CoreLocation
 import Foundation
 import MapKit
-import SwiftData
 import Testing
 @testable import TravelLog
 
@@ -237,15 +236,11 @@ extension TemporaryHomeListUITests {
         let failed = TemporaryHome(label: "", latitude: 41.4021, longitude: 2.2394, startedAt: fixtureDate(3, 1))
         failed.locality = "Barcelona"
         failed.removedAt = fixtureDate(9, 20)
-        // A live twin of a removed id: the id reads as removed.
-        let twin = TemporaryHome(label: "", latitude: 41.4021, longitude: 2.2394, startedAt: fixtureDate(3, 1))
-        twin.id = failed.id
-        twin.locality = "Barcelona"
         let waiting = TemporaryHome(label: "Lisbon flat", latitude: 38.6835, longitude: -9.1346, startedAt: fixtureDate(6, 1))
         waiting.removedAt = fixtureDate(9, 21)
         let settled = TemporaryHome(label: "Beringen", latitude: 51.0495, longitude: 5.2294, startedAt: fixtureDate(1, 1))
         settled.removedAt = fixtureDate(9, 22)
-        for row in [live, failed, twin, waiting, settled] { context.insert(row) }
+        for row in [live, failed, waiting, settled] { context.insert(row) }
         try context.save()
         let rows = try context.fetch(FetchDescriptor<TemporaryHome>())
 
@@ -253,7 +248,7 @@ extension TemporaryHomeListUITests {
             live.id: .updating, failed.id: .failed, waiting.id: .waiting,
         ]
         let listed = TemporaryHomesSettingsSection.pendingRemovals(rows) { statuses[$0] }
-        // Newest first, one row per id.
+        // Newest first.
         #expect(listed == [
             .init(id: waiting.id, title: "Lisbon flat", status: .waiting),
             .init(id: failed.id, title: "Barcelona", status: .failed),

@@ -4,7 +4,6 @@
 //
 
 import Foundation
-import SwiftData
 
 /// A future trip detected from the user's calendar — *intent*, never ground
 /// truth. Written exclusively by `CalendarEnricher`; read by the UI (and,
@@ -34,69 +33,68 @@ import SwiftData
 /// never be written to a field here.
 ///
 /// Added in V14.
-@Model
-final class PlannedTrip {
+final class PlannedTrip: PersistentModel {
 
-    var id: UUID = UUID()
+    @Field var id: UUID = UUID()
 
     /// `EKCalendarItem.calendarItemExternalIdentifier` — the cross-device
     /// dedup key of choice (tracks the server-side UID for synced accounts).
     /// nil for events without one (rare; local-only edge cases).
-    var eventExternalIdentifier: String?
+    @Field var eventExternalIdentifier: String? = nil
 
     /// `EKEvent.eventIdentifier` — always present on a fetched event; the
     /// per-device fallback key, and what re-fetches the source event on this
     /// device to verify it still exists.
-    var eventLocalIdentifier: String = ""
+    @Field var eventLocalIdentifier: String = ""
 
     /// The calendar event's title (truncated at write time; never the notes).
-    var title: String = ""
+    @Field var title: String = ""
 
-    var startDate: Date = Date.now
-    var endDate: Date = Date.now
-    var isAllDay: Bool = false
+    @Field var startDate: Date = Date.now
+    @Field var endDate: Date = Date.now
+    @Field var isAllDay: Bool = false
 
     /// Raw `EKEvent.location` text, kept for display even after resolution.
-    var locationText: String?
+    @Field var locationText: String? = nil
 
     // MARK: - Forward-geocoding results (nil until resolved)
 
-    var resolvedLatitude: Double?
-    var resolvedLongitude: Double?
-    var resolvedLocality: String?
-    var resolvedCountry: String?
-    var resolvedISOCountryCode: String?
+    @Field var resolvedLatitude: Double? = nil
+    @Field var resolvedLongitude: Double? = nil
+    @Field var resolvedLocality: String? = nil
+    @Field var resolvedCountry: String? = nil
+    @Field var resolvedISOCountryCode: String? = nil
 
     /// Great-circle distance from the `Home` active at `startDate`, computed
     /// once coordinates resolve. Mirrors `Stay.distanceFromHomeKm`.
-    var distanceFromHomeKm: Double?
+    @Field var distanceFromHomeKm: Double? = nil
 
     /// Backs `PlannedTripConfidence`. String-stored like `DataSource` /
     /// `StayCategory` — forward-compatible, CloudKit-safe.
-    var confidenceRaw: String = "low"
+    @Field var confidenceRaw: String = "low"
 
     /// Comma-joined detection-signal tags (`"flightCode,bookingKeyword"`) —
     /// same `String`-not-`[String]` encoding as `Stay.pingIDsString`.
-    var signalsRaw: String = ""
+    @Field var signalsRaw: String = ""
 
     /// Backs `PlannedTripStatus`.
-    var statusRaw: String = "upcoming"
+    @Field var statusRaw: String = "upcoming"
 
     /// The real `Trip` this planned trip was matched to, once one exists.
     /// Plain field, never a relationship; orphan-swept, not cascaded.
-    var matchedTripID: UUID?
+    @Field var matchedTripID: UUID? = nil
 
     /// Encoded WeatherKit *forecast* snapshot (up to 10 days out).
     /// Explicitly provisional — never conflated with `Stay.weatherData`'s
     /// post-hoc historical truth.
-    var forecastWeatherData: Data?
+    @Field var forecastWeatherData: Data? = nil
 
-    var createdAt: Date = Date.now
+    @Field var createdAt: Date = Date.now
 
     /// Bumped by every scan that still finds the source event; drives the
     /// staleness/orphan sweep for `.upcoming` rows (`.matched` rows are
     /// never swept — the historical record stands on its own).
-    var lastSeenAt: Date = Date.now
+    @Field var lastSeenAt: Date = Date.now
 
     init(
         eventExternalIdentifier: String?,
@@ -118,6 +116,38 @@ final class PlannedTrip {
         self.createdAt = .now
         self.lastSeenAt = .now
     }
+
+    // MARK: - Store
+
+    private(set) var persistentBackingData = ModelBacking()
+
+    init(backing: ModelBacking) { persistentBackingData = backing }
+
+    static let table = ModelTable<PlannedTrip>(
+        entity: "PlannedTrip", table: "planned_trip",
+        columns: [
+            .field("id", \.id, get: { $0._id.stored }, set: { $0._id.stored = $1 }),
+            .field("event_external_identifier", \.eventExternalIdentifier, get: { $0._eventExternalIdentifier.stored }, set: { $0._eventExternalIdentifier.stored = $1 }),
+            .field("event_local_identifier", \.eventLocalIdentifier, get: { $0._eventLocalIdentifier.stored }, set: { $0._eventLocalIdentifier.stored = $1 }),
+            .field("title", \.title, get: { $0._title.stored }, set: { $0._title.stored = $1 }),
+            .field("start_date", \.startDate, get: { $0._startDate.stored }, set: { $0._startDate.stored = $1 }),
+            .field("end_date", \.endDate, get: { $0._endDate.stored }, set: { $0._endDate.stored = $1 }),
+            .field("is_all_day", \.isAllDay, get: { $0._isAllDay.stored }, set: { $0._isAllDay.stored = $1 }),
+            .field("location_text", \.locationText, get: { $0._locationText.stored }, set: { $0._locationText.stored = $1 }),
+            .field("resolved_latitude", \.resolvedLatitude, get: { $0._resolvedLatitude.stored }, set: { $0._resolvedLatitude.stored = $1 }),
+            .field("resolved_longitude", \.resolvedLongitude, get: { $0._resolvedLongitude.stored }, set: { $0._resolvedLongitude.stored = $1 }),
+            .field("resolved_locality", \.resolvedLocality, get: { $0._resolvedLocality.stored }, set: { $0._resolvedLocality.stored = $1 }),
+            .field("resolved_country", \.resolvedCountry, get: { $0._resolvedCountry.stored }, set: { $0._resolvedCountry.stored = $1 }),
+            .field("resolved_iso_country_code", \.resolvedISOCountryCode, get: { $0._resolvedISOCountryCode.stored }, set: { $0._resolvedISOCountryCode.stored = $1 }),
+            .field("distance_from_home_km", \.distanceFromHomeKm, get: { $0._distanceFromHomeKm.stored }, set: { $0._distanceFromHomeKm.stored = $1 }),
+            .field("confidence_raw", \.confidenceRaw, get: { $0._confidenceRaw.stored }, set: { $0._confidenceRaw.stored = $1 }),
+            .field("signals_raw", \.signalsRaw, get: { $0._signalsRaw.stored }, set: { $0._signalsRaw.stored = $1 }),
+            .field("status_raw", \.statusRaw, get: { $0._statusRaw.stored }, set: { $0._statusRaw.stored = $1 }),
+            .field("matched_trip_id", \.matchedTripID, get: { $0._matchedTripID.stored }, set: { $0._matchedTripID.stored = $1 }),
+            .field("forecast_weather_data", \.forecastWeatherData, get: { $0._forecastWeatherData.stored }, set: { $0._forecastWeatherData.stored = $1 }),
+            .field("created_at", \.createdAt, get: { $0._createdAt.stored }, set: { $0._createdAt.stored = $1 }),
+            .field("last_seen_at", \.lastSeenAt, get: { $0._lastSeenAt.stored }, set: { $0._lastSeenAt.stored = $1 }),
+        ])
 }
 
 // MARK: - Type-safe accessors

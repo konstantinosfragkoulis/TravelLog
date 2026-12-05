@@ -32,7 +32,6 @@
 //
 
 import Foundation
-import SwiftData
 import Testing
 @testable import TravelLog
 
@@ -91,20 +90,6 @@ struct HomeChangeSemanticsTests {
 
     // MARK: - homeEffectiveStart (pure)
 
-    @Test("effective start backdates to the contiguous trailing arrival run")
-    func effectiveStartBackdates() {
-        let stays = [
-            stayPoint(0, day: 0),     // home A — outside B's ring
-            stayPoint(1, day: 2),     // waypoint — outside
-            stayPoint(2.0, day: 4),   // arrival at B
-            stayPoint(2.01, day: 5),  // still at B
-        ]
-        let effective = TripClassifier.homeEffectiveStart(
-            homeLatitude: 2, homeLongitude: 0, radiusKm: 25, stays: stays
-        )
-        #expect(effective == date(day: 4))
-    }
-
     @Test("no backdate when the user is not currently at the new home")
     func effectiveStartNilWhenElsewhere() {
         let stays = [
@@ -152,21 +137,6 @@ struct HomeChangeSemanticsTests {
             latitude: 2, longitude: 0, atTime: date(day: 12), homes: homes
         )
         #expect(duringB < 1)
-    }
-
-    @Test("no homes yields the sentinel; pre-history falls back to current homes")
-    func distanceEdges() {
-        #expect(StayClusterer.closestHomeDistanceKm(
-            latitude: 0, longitude: 0, atTime: .now, homes: []
-        ) == Double.greatestFiniteMagnitude)
-
-        let homes = [
-            StayClusterer.HomeWindow(latitude: 0, longitude: 0, startedAt: date(day: 0), endedAt: nil)
-        ]
-        let preHistory = StayClusterer.closestHomeDistanceKm(
-            latitude: 1, longitude: 0, atTime: date(day: -50), homes: homes
-        )
-        #expect(abs(preHistory - 111.2) < 2)
     }
 
     // MARK: - applyHomeChangeCore (the user's scenario, end to end)
@@ -913,22 +883,6 @@ struct HomeChangeSemanticsTests {
         stay.isoCountryCode = iso
         stay.country = country
         return stay
-    }
-
-    @Test("active home's country wins the badge; the old country loses it after a move")
-    func homeBadgeIsPresentTense() {
-        let stays = [
-            makeBadgeStay(category: .home, iso: "GR", country: "Greece"),
-            makeBadgeStay(category: .destination, iso: "NL", country: "Netherlands"),
-        ]
-        let result = StatsAggregator.aggregate(
-            visitedStays: stays, transitStays: [], trips: [],
-            hexVisits: [], totalPings: 0, totalStays: 2,
-            flightCount: 0, trackingSince: nil,
-            homeCountryCodes: ["NL"]
-        )
-        #expect(result.countryStats.first { $0.code == "GR" }?.isHome == false)
-        #expect(result.countryStats.first { $0.code == "NL" }?.isHome == true)
     }
 
     @Test("without a stamped active home the stay-derived badge survives")

@@ -123,7 +123,7 @@ private final class FakeSpotlightIndex: @unchecked Sendable {
 @Suite("Spotlight wipe revocation", .timeLimit(.minutes(1)))
 struct SpotlightIndexerRevocationTests {
 
-    private let tokenKey = "spotlightDonatedToken_v1"
+    private let tokenKey = "spotlightDonatedToken_v2"
 
     /// The indexer actor gets its own handle on the suite
     /// (`UserDefaults(suiteName: suite)!`), never the test's instance.

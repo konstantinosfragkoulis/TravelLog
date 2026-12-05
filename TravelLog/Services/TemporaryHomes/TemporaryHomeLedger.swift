@@ -4,7 +4,6 @@
 //
 
 import Foundation
-import SwiftData
 
 /// Days away (Passport, Siri, new Wrapped recaps): `TravelDays`' trip labels
 /// plus the days lived at a temporary home, from evidence, never from dates
@@ -74,19 +73,6 @@ nonisolated enum TemporaryHomeLedger {
 
     // MARK: - Pure core
 
-    /// A stay's stored zone as a sort key; nil and empty stay distinct.
-    static func zoneRank(_ stay: StaySample) -> String {
-        stay.timeZoneIdentifier.map { "=" + $0 } ?? ""
-    }
-
-    /// What decides a barrier and an owner, as a sort key for same-id twins
-    /// that tie on dates and zone: rows that tie here too are identical.
-    static func barrierRank(_ stay: StaySample) -> [String] {
-        [stay.categoryRaw, stay.sourceRaw, String(stay.pingCount),
-         String(stay.latitude.bitPattern), String(stay.longitude.bitPattern),
-         stay.temporaryHomeID?.uuidString ?? ""]
-    }
-
     /// Pure. `stays` in any order; `knownTemporaryHomeIDs` = every temporary
     /// home id with a row, removed ones included.
     static func spans(
@@ -95,18 +81,12 @@ nonisolated enum TemporaryHomeLedger {
     ) -> [Span] {
         let upper = min(temporaryHome.endedAt ?? now, now)
         guard temporaryHome.startedAt <= upper else { return [] }
-        // Two rows can share a start and an id (same-id twins). The zone, the
-        // other boundary date, then what decides a barrier and an owner order
-        // them, so the input order never does.
+        // Start, then id, so the input order never decides.
         let timeline = stays
             .filter { $0.start >= temporaryHome.startedAt && $0.start <= upper }
             .sorted {
                 if $0.start != $1.start { return $0.start < $1.start }
-                if $0.id != $1.id { return $0.id.uuidString < $1.id.uuidString }
-                let zones = (zoneRank($0), zoneRank($1))
-                if zones.0 != zones.1 { return zones.0 < zones.1 }
-                if $0.end != $1.end { return $0.end < $1.end }
-                return barrierRank($0).lexicographicallyPrecedes(barrierRank($1))
+                return $0.id.uuidString < $1.id.uuidString
             }
 
         // Barriers cut the timeline; the last element is the run no barrier
@@ -140,16 +120,11 @@ nonisolated enum TemporaryHomeLedger {
         var result: [Span] = []
         for (index, segment) in segments.enumerated() {
             // The latest END supplies the last zone, not the last-started
-            // stay; equal ends go to the smaller id, as `TravelDays` does,
-            // and same-id twins to the smaller zone, then the earlier start.
+            // stay; equal ends go to the smaller id, as `TravelDays` does.
             guard let firstOwn = segment.firstOwn,
                   let last = segment.stays.max(by: {
                       if $0.end != $1.end { return $0.end < $1.end }
-                      if $0.id != $1.id { return $0.id.uuidString > $1.id.uuidString }
-                      let zones = (zoneRank($0), zoneRank($1))
-                      if zones.0 != zones.1 { return zones.0 > zones.1 }
-                      if $0.start != $1.start { return $0.start > $1.start }
-                      return barrierRank($1).lexicographicallyPrecedes(barrierRank($0))
+                      return $0.id.uuidString > $1.id.uuidString
                   }) else { continue }
             // After a barrier the run starts at the first stay this home
             // owns, or at the transit legs that lead straight to it (the

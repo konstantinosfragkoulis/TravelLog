@@ -4,7 +4,6 @@
 //
 
 import Photos
-import SwiftData
 import SwiftUI
 
 // MARK: - Banner (Stats page entry point)

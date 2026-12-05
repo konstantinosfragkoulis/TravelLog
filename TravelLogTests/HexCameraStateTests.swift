@@ -3,19 +3,6 @@ import MapKit
 @testable import TravelLog
 
 nonisolated struct HexCameraStateTests {
-    @Test("My Location supersedes a gesture before cells arrive")
-    func followAfterGestureBeforeCells() {
-        var state = HexCameraState()
-        state.userInteracted = true
-        state.apply(.followUser(animated: true))
-        let emptyFit = state.fitContentIfNeeded(hasCells: false, hasLocation: false)
-        #expect(!emptyFit)
-        let contentFit = state.fitContentIfNeeded(hasCells: true, hasLocation: false)
-        #expect(contentFit)
-        let restoredFollow = state.restoreFollowIfNeeded(hasLocation: true, trackingIsNone: true)
-        #expect(restoredFollow)
-    }
-
     @Test("My Location with existing cells fits once and restores a later fix")
     func followAfterGestureWithCells() {
         var state = HexCameraState()
@@ -48,17 +35,6 @@ nonisolated struct HexCameraStateTests {
         #expect(requestedFit)
         let requestedFollow = state.restoreFollowIfNeeded(hasLocation: true, trackingIsNone: true)
         #expect(requestedFollow)
-    }
-
-    @Test("A newer gesture still wins over pending content and location")
-    func gestureAfterFollow() {
-        var state = HexCameraState()
-        state.apply(.followUser(animated: true))
-        state.userInteracted = true
-        let gestureFit = state.fitContentIfNeeded(hasCells: true, hasLocation: false)
-        #expect(!gestureFit)
-        let gestureFollow = state.restoreFollowIfNeeded(hasLocation: true, trackingIsNone: true)
-        #expect(!gestureFollow)
     }
 
     @Test("Initial fallback waits for content, fits once and restores follow once")

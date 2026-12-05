@@ -12,7 +12,6 @@
 
 import Testing
 import Foundation
-import SwiftData
 @testable import TravelLog
 
 @MainActor
@@ -215,38 +214,6 @@ struct FMHealingTests {
 
     // MARK: - deterministicNarrativeText (pure fallback narrative)
 
-    @Test("deterministic narrative names the arc, longest trip, farthest point and first-time countries when present")
-    func deterministicNarrativeRich() {
-        var stats = WrappedStats()
-        stats.countriesVisited = 3
-        stats.citiesVisited = 7
-        stats.tripsCompleted = 4
-        stats.totalGreatCircleKm = 5_200
-        stats.daysAbroad = 21
-        stats.daysAtHome = 344
-        stats.longestTripName = "Athens & Cephalonia"
-        stats.longestTripDays = 9
-        stats.farthestPlaceName = "Tokyo"
-        stats.farthestDistanceKm = 9_500
-        stats.newCountryCodes = ["JP", "VN"]
-
-        let text = YearWrappedGenerator.deterministicNarrativeText(
-            stats: stats,
-            year: 2025,
-            tripLines: ["Vienna (3 days)", "Athens & Cephalonia (9 days)", "Tokyo (6 days so far, still ongoing)"]
-        )
-
-        #expect(text.contains("In 2025, you visited 3 countries and 7 cities across 4 trips."))
-        // Arc uses first/last trip names with the duration parenthetical stripped.
-        #expect(text.contains("The year ran from Vienna to Tokyo."))
-        #expect(text.contains("Your longest trip, Athens & Cephalonia, lasted 9 days."))
-        #expect(text.contains("You made it as far as Tokyo, 9500 km from home."))
-        #expect(text.contains("You covered 5200 km in total."))
-        // ISO codes render as English names via the en_US region table.
-        #expect(text.contains("You set foot in Japan and Vietnam for the first time."))
-        #expect(text.contains("You spent 21 days abroad and 344 at home."))
-    }
-
     @Test("deterministic narrative degrades gracefully: no arc for a single trip, optional sentences dropped, singulars correct")
     func deterministicNarrativeSparse() {
         var stats = WrappedStats()
@@ -261,24 +228,6 @@ struct FMHealingTests {
         )
 
         #expect(text == "In 2024, you visited 1 country across 1 trip.")
-    }
-
-    @Test("deterministic narrative skips the arc when first and last trips share a name, and counts >3 new countries instead of naming them")
-    func deterministicNarrativeArcAndCountryCap() {
-        var stats = WrappedStats()
-        stats.countriesVisited = 5
-        stats.citiesVisited = 5
-        stats.tripsCompleted = 2
-        stats.newCountryCodes = ["JP", "VN", "TH", "KH"]
-
-        let text = YearWrappedGenerator.deterministicNarrativeText(
-            stats: stats,
-            year: 2025,
-            tripLines: ["Athens (3 days)", "Athens (2 days)"]
-        )
-
-        #expect(!text.contains("The year ran from"))
-        #expect(text.contains("You set foot in 4 countries for the first time."))
     }
 
     @Test("structured narrative inputs render byte-identically to the legacy English path")

@@ -7,7 +7,6 @@
 
 
 import SwiftUI
-import SwiftData
 
 /// Dashboard showing the current state of background location tracking:
 ///

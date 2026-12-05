@@ -9,7 +9,7 @@
 //
 
 import Foundation
-import SwiftData
+import os
 import Testing
 @testable import TravelLog
 
@@ -476,6 +476,57 @@ struct CanonicalTitleLifecycleTests {
         }
         #expect(try derived.get() == 1)
         #expect(trip.destinationSummary == "Velmora")
+    }
+
+    @Test("a store the sync engine does not serve never hydrates: with iCloud on, a stay-field writer still derives a partly synced trip")
+    func storeOutsideSyncDerivesWithICloudOn() throws {
+        // The switch is read from the app's own preferences; restore what
+        // they stored, never the value a launch argument may put over them.
+        let defaults = UserDefaults.standard
+        let key = AppDelegate.iCloudSyncEnabledKey
+        let domain = try #require(Bundle.main.bundleIdentifier)
+        let stored = defaults.persistentDomain(forName: domain)?[key]
+        defaults.set(true, forKey: key)
+        defer {
+            if let stored { defaults.set(stored, forKey: key) } else { defaults.removeObject(forKey: key) }
+        }
+        // An import in flight keeps a synced store hydrating, whatever its
+        // rows and import stamps.
+        let wasInFlight = AppDelegate.cloudImportInFlight.withLock { flag in
+            defer { flag = true }
+            return flag
+        }
+        defer { AppDelegate.cloudImportInFlight.withLock { $0 = wasInFlight } }
+        // The hosted app's store may now sync, and the global answer for it
+        // (the one every store used to get) is that it may be hydrating.
+        try #require(AppDelegate.storeMaySyncWithCloud)
+        try #require(!AppDelegate.mayLatchOneShotBackfill(
+            processedRows: AppDelegate.backfillRowCount(Trip.self), passStartedAt: .now))
+
+        // A store declaring a CloudKit container may be hydrating; this one is not.
+        let synced = try ModelContainer(
+            for: TestSupport.schema,
+            configurations: ModelConfiguration(isStoredInMemoryOnly: true, cloudKitDatabase: .private("iCloud.fixture")))
+        #expect(TripTitleStore.storeMayBeHydrating(synced))
+        let container = try TestSupport.makeInMemoryContainer()
+        #expect(!AppDelegate.containerMaySyncWithCloud(container))
+        #expect(!TripTitleStore.storeMayBeHydrating(container))
+        let context = ModelContext(container)
+        let trip = try makeTrip([("Velmora", 20), ("Castrel", 30)], in: context)
+        trip.recomputeSummary()
+        let title = try #require(try TripTitleStore.generatedTitleAlternatives(for: trip, in: context).first)
+        trip.aiGeneratedTitle = title
+        // Castrel's stay has left the trip; no row can arrive to bring it back.
+        let castrel = try #require(trip.stays?.first { $0.locality == "Castrel" })
+        castrel.trip = nil
+        try context.save()
+        let velmora = try #require(trip.stays?.first)
+
+        let snapshots = TripTitleStore.parentSemanticSnapshots(for: [velmora])
+        velmora.administrativeArea = "Northreach"
+        #expect(try TripTitleStore.invalidateChangedParentTitles(from: snapshots, in: context) == 1)
+        #expect(trip.destinationSummary == "Velmora")
+        #expect(trip.aiGeneratedTitle != title)
     }
 
     @Test("a writer that leaves a partly synced trip for later owes the launch summary pass, which derives it once hydration settles")

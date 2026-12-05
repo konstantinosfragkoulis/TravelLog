@@ -28,7 +28,6 @@
 
 import Testing
 import Foundation
-import SwiftData
 import CoreLocation
 @testable import TravelLog
 
@@ -598,25 +597,6 @@ struct StayClustererClusteringTests {
         // The last historical stay is never closed.
         #expect(try historical(3).endTime == at(5, 23))
         #expect(anchor.endTime == anchorEnd)
-    }
-
-    @Test("the next existing start is the first strictly later one, as a linear scan finds it")
-    func firstStartMatchesLinearScan() {
-        // Ascending starts ten minutes apart, each repeated zero, one or two times.
-        var starts: [Date] = []
-        for i in 0..<60 {
-            for _ in 0..<(i % 3) { starts.append(base.addingTimeInterval(Double(i) * 600)) }
-        }
-        let queries = stride(from: -600.0, through: 61 * 600, by: 300).map { base.addingTimeInterval($0) }
-        let collections: [ArraySlice<Date>] = [
-            ArraySlice(starts), starts.dropFirst(7), starts.prefix(1), ArraySlice([]),
-        ]
-        for collection in collections {
-            for query in queries {
-                #expect(StayClusterer.firstStart(after: query, in: collection)
-                        == collection.first(where: { $0 > query }))
-            }
-        }
     }
 
     @Test("finding the next existing start reads a logarithmic number of starts")

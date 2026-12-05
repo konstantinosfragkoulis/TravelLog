@@ -7,10 +7,8 @@
 //
 
 import SwiftUI
-import SwiftData
 import Combine
 import CoreLocation
-import WidgetKit
 import os.log
 
 // MARK: - Temporary home save (gated write path)
@@ -426,12 +424,8 @@ enum TemporaryHomeSaveWorker {
                 _ = await AppDelegate.tripTitleLocalizationService
                     .generateLocalizedTitlesStage(maxTripsPerCall: nil)
                 StoreChangeTracker.shared.bump([.temporaryHome, .stay, .trip])
-                WidgetCenter.shared.reloadAllTimelines()
                 await HomeAreaHealing.healIfNeeded()
             }
-        } else {
-            // A label-only edit queues nothing; the Current Trip widget shows the label.
-            WidgetCenter.shared.reloadAllTimelines()
         }
         return .saved
     }

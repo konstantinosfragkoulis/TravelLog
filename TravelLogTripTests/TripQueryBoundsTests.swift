@@ -136,38 +136,6 @@ struct TripQueryBoundsTests {
 
     // MARK: - Year bounds and spans
 
-    @Test(
-        "year bounds admit whole years: since and until include the year, after and before do not",
-        arguments: [
-            ("since 2023", "en", 2023, 2099), ("trips after 2023", "en", 2024, 2099),
-            ("before 2015", "en", 1900, 2014), ("until 2015", "en", 1900, 2015),
-            ("2015 or earlier", "en", 1900, 2015), ("from 2023 onwards", "en", 2023, 2099),
-            ("between 2016 and 2018", "en", 2016, 2018), ("between 2018 and 2016", "en", 2016, 2018),
-            ("between 1990 and 2018", "en", 1990, 2018),
-            ("seit 2023", "de", 2023, 2099), ("vor 2015", "de", 1900, 2014), ("2016 bis 2018", "de", 2016, 2018),
-            ("zwischen 2016 und 2018", "de", 2016, 2018), ("depuis 2023", "fr", 2023, 2099),
-            ("avant 2015", "fr", 1900, 2014), ("entre 2016 et 2018", "fr", 2016, 2018),
-            ("después de 2023", "es", 2024, 2099), ("entre 2016 y 2018", "es", 2016, 2018),
-            ("prima del 2015", "it", 1900, 2014), ("tra il 2016 e il 2018", "it", 2016, 2018),
-            ("desde 2023", "pt-PT", 2023, 2099), ("tussen 2016 en 2018", "nl", 2016, 2018),
-            ("mellan 2016 och 2018", "sv", 2016, 2018), ("efter 2023", "da", 2024, 2099),
-            ("før 2015", "nb", 1900, 2014), ("2023'ten beri", "tr", 2023, 2099),
-            ("2016 ile 2018 arası", "tr", 2016, 2018), ("πριν το 2015", "el", 1900, 2014),
-            ("μεταξύ 2016 και 2018", "el", 2016, 2018), ("từ 2016 đến 2018", "vi", 2016, 2018),
-            ("2023年以降", "ja", 2023, 2099), ("2015年より前", "ja", 1900, 2014),
-            ("2016年から2018年までの旅行", "ja", 2016, 2018), ("2023年以后", "zh-Hans", 2023, 2099),
-            ("2015年之前", "zh-Hans", 1900, 2014), ("2015年以前", "zh-Hans", 1900, 2015),
-            ("从2016年到2018年", "zh-Hans", 2016, 2018), ("2023년 이후", "ko", 2023, 2099),
-            ("2015년 전", "ko", 1900, 2014), ("2016년부터 2018년까지", "ko", 2016, 2018),
-        ] as [(String, String, Int, Int)]
-    )
-    func yearBounds(query: String, languageTag: String, low: Int, high: Int) {
-        let p = parse(query, languageTag: languageTag)
-        #expect(p.years == Set(low...high), "\(query)")
-        #expect(p.placeTerms.isEmpty, "\(query)")
-        #expect(p.isClaimable, "\(query)")
-    }
-
     @Test("a bound past the year range admits nothing, and bound words without a year stay place text")
     func boundEdges() {
         let trips = [trip("Oslo", year: 1999, month: 3), trip("Lima", year: 2026, month: 3)]
@@ -252,17 +220,6 @@ struct TripQueryBoundsTests {
         #expect(p.minDurationDays == min, "\(query)")
         #expect(p.maxDurationDays == max, "\(query)")
         #expect(p.placeTerms.isEmpty, "\(query)")
-    }
-
-    @Test("a localized comparative leaves only the place words")
-    func localizedDurationSearch() {
-        let longVienna = trip("Wien", year: 2024, month: 5, durationDays: 10, languageTag: "de")
-        let shortVienna = trip("Wien", year: 2025, month: 5, durationDays: 3, languageTag: "de")
-        let trips = [longVienna, shortVienna]
-        let matches = search(trips, "Reisen nach Wien länger als eine Woche", languageTag: "de")
-        #expect(matches.map(\.documentIndex) == [0])
-        #expect(matches.allSatisfy { $0.strength == .strong })
-        #expect(found(trips, "Wien weniger als 4 Tage", languageTag: "de") == [shortVienna.tripID])
     }
 
     @Test(

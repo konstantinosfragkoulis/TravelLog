@@ -9,7 +9,6 @@
 //
 
 import Foundation
-import SwiftData
 import Testing
 @testable import TravelLog
 
@@ -368,16 +367,15 @@ struct DebugStayReferenceRepairTests {
         #expect(repaired.pingCount == 0)
     }
 
-    // MARK: - UUID-twin parents
+    // MARK: - Repaired parents
 
-    /// Seeds one physical Trip row holding one stay. A damaged stay loses its
-    /// earliest ping (`startDay`), so its repaired start is the next ping.
-    private func makeTwinParent(
-        in ctx: ModelContext, tripID: UUID, startDay: Double, endDay: Double,
+    /// Seeds one Trip holding one stay. A damaged stay loses its earliest
+    /// ping (`startDay`), so its repaired start is the next ping.
+    private func makeParent(
+        in ctx: ModelContext, startDay: Double, endDay: Double,
         storedStart: Double, storedEnd: Double, damaged: Bool
     ) -> Trip {
         let trip = Trip(startDate: d(storedStart))
-        trip.id = tripID
         trip.isComplete = true
         trip.endDate = d(storedEnd)
         ctx.insert(trip)
@@ -391,21 +389,20 @@ struct DebugStayReferenceRepairTests {
         return trip
     }
 
-    private func physicalTrip(_ identifier: PersistentIdentifier, _ container: ModelContainer) throws -> Trip? {
+    private func storedTrip(_ identifier: PersistentIdentifier, _ container: ModelContainer) throws -> Trip? {
         try ModelContext(container).fetch(FetchDescriptor<Trip>()).first { $0.persistentModelID == identifier }
     }
 
-    @Test("repair refreshes the bounds of every repaired UUID-twin parent, whatever the insertion order",
+    @Test("repair refreshes the bounds of every repaired parent, whatever the insertion order",
           arguments: [false, true])
-    func repairRefreshesEveryTwinParent(secondInsertedFirst: Bool) async throws {
+    func repairRefreshesEveryParent(secondInsertedFirst: Bool) async throws {
         let container = try TestSupport.makeInMemoryContainer()
         let ctx = ModelContext(container)
-        let sharedID = UUID()
         let specs: [(start: Double, end: Double)] = secondInsertedFirst
             ? [(40, 44), (8, 12)] : [(8, 12), (40, 44)]
         let trips = specs.map {
-            makeTwinParent(in: ctx, tripID: sharedID, startDay: $0.start, endDay: $0.end,
-                           storedStart: $0.start, storedEnd: $0.end, damaged: true)
+            makeParent(in: ctx, startDay: $0.start, endDay: $0.end,
+                       storedStart: $0.start, storedEnd: $0.end, damaged: true)
         }
         try ctx.save()
         let identifiers = trips.map(\.persistentModelID)
@@ -418,10 +415,10 @@ struct DebugStayReferenceRepairTests {
 
         #expect(report.errorDescription == nil)
         #expect(report.repairedStays == 2)
-        #expect(report.updatedTrips == 2, "each physical parent is refreshed once")
+        #expect(report.updatedTrips == 2, "each parent is refreshed once")
         for (identifier, spec) in zip(identifiers, specs) {
-            let trip = try #require(try physicalTrip(identifier, container))
-            #expect(trip.startDate == d(spec.start + 1), "each twin takes its own repaired stay's start")
+            let trip = try #require(try storedTrip(identifier, container))
+            #expect(trip.startDate == d(spec.start + 1), "each parent takes its own repaired stay's start")
             #expect(trip.endDate == d(spec.end))
         }
         let second = await repairer.repair()
@@ -429,29 +426,28 @@ struct DebugStayReferenceRepairTests {
         #expect(second.updatedTrips == 0)
     }
 
-    @Test("repair leaves an undamaged UUID twin's stored bounds alone",
+    @Test("repair leaves an undamaged trip's stored bounds alone",
           arguments: [false, true])
-    func repairLeavesUndamagedTwinAlone(damagedInsertedFirst: Bool) async throws {
+    func repairLeavesUndamagedTripAlone(damagedInsertedFirst: Bool) async throws {
         let container = try TestSupport.makeInMemoryContainer()
         let ctx = ModelContext(container)
-        let sharedID = UUID()
-        func damagedTwin() -> Trip {
-            makeTwinParent(in: ctx, tripID: sharedID, startDay: 40, endDay: 44,
-                           storedStart: 40, storedEnd: 44, damaged: true)
+        func damagedParent() -> Trip {
+            makeParent(in: ctx, startDay: 40, endDay: 44,
+                       storedStart: 40, storedEnd: 44, damaged: true)
         }
         // Stored bounds deliberately differ from its stay's, so a refresh would show.
-        func healthyTwin() -> Trip {
-            makeTwinParent(in: ctx, tripID: sharedID, startDay: 8, endDay: 12,
-                           storedStart: 5, storedEnd: 13, damaged: false)
+        func healthyParent() -> Trip {
+            makeParent(in: ctx, startDay: 8, endDay: 12,
+                       storedStart: 5, storedEnd: 13, damaged: false)
         }
         let damaged: Trip
         let healthy: Trip
         if damagedInsertedFirst {
-            damaged = damagedTwin()
-            healthy = healthyTwin()
+            damaged = damagedParent()
+            healthy = healthyParent()
         } else {
-            healthy = healthyTwin()
-            damaged = damagedTwin()
+            healthy = healthyParent()
+            damaged = damagedParent()
         }
         try ctx.save()
         let damagedIdentifier = damaged.persistentModelID
@@ -462,10 +458,10 @@ struct DebugStayReferenceRepairTests {
         #expect(report.errorDescription == nil)
         #expect(report.repairedStays == 1)
         #expect(report.updatedTrips == 1)
-        let repairedTrip = try #require(try physicalTrip(damagedIdentifier, container))
+        let repairedTrip = try #require(try storedTrip(damagedIdentifier, container))
         #expect(repairedTrip.startDate == d(41))
         #expect(repairedTrip.endDate == d(44))
-        let untouched = try #require(try physicalTrip(healthyIdentifier, container))
+        let untouched = try #require(try storedTrip(healthyIdentifier, container))
         #expect(untouched.startDate == d(5))
         #expect(untouched.endDate == d(13))
     }

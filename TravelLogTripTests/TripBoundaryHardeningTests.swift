@@ -27,7 +27,6 @@
 //
 
 import Foundation
-import SwiftData
 import Testing
 @testable import TravelLog
 
@@ -323,9 +322,9 @@ struct TripBoundaryHardeningTests {
         let a1 = makeStay(in: ctx, startDay: 1, category: .destination, hex: "A")
         makeOpenTrip(in: ctx, stays: [a1, a0], startDay: 0)
         let home = makeStay(in: ctx, startDay: 1.25, durationHours: 1, category: .home, hex: "H")
-        // UUID twins with equal starts, then a phantom zero-dwell home.
-        let twin = makeStay(in: ctx, startDay: 5, durationHours: 1, category: .home, hex: "H")
-        makeStay(in: ctx, startDay: 5, durationHours: 1, category: .home, hex: "H").id = twin.id
+        // Two homes with equal starts, then a phantom zero-dwell home.
+        makeStay(in: ctx, startDay: 5, durationHours: 1, category: .home, hex: "H")
+        makeStay(in: ctx, startDay: 5, durationHours: 1, category: .home, hex: "H")
         makeOpenTrip(in: ctx, stays: [makeStay(in: ctx, startDay: 4, category: .destination, hex: "B")],
                      startDay: 4)
         let phantom = makeStay(in: ctx, startDay: 12, durationHours: 0, category: .home, hex: "H")

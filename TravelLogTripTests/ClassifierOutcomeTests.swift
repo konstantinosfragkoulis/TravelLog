@@ -10,7 +10,6 @@
 
 import Foundation
 import os
-import SwiftData
 import Testing
 @testable import TravelLog
 
@@ -637,8 +636,7 @@ struct ClassifierOutcomeTests {
             },
             generateTitles: {},
             coverage: { [] },
-            bumpChanges: {},
-            reloadWidgets: {})
+            bumpChanges: {})
     }
 
     @Test("an incomplete classification keeps both stamps, and a completed retry stamps")

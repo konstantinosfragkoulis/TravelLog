@@ -4,7 +4,6 @@
 //
 
 import Foundation
-import SwiftData
 import CoreLocation
 import os.log
 
@@ -26,8 +25,14 @@ import os.log
 /// recorded as `.unknown`. Legacy ground-mode values (`automotive`, `walking`,
 /// …) on older stays, and any restored from a JSON import, are left untouched
 /// and still render in Wrapped's transit breakdown.
-@ModelActor
-actor TransitInferer {
+actor TransitInferer: ModelActor {
+    nonisolated let modelContainer: ModelContainer
+    let modelContext: ModelContext
+
+    init(modelContainer: ModelContainer) {
+        self.modelContainer = modelContainer
+        modelContext = ModelContext(modelContainer)
+    }
 
     #if DEBUG
     /// Task-local fault and timing seams, scoped per invocation across actor

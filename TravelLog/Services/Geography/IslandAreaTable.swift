@@ -18,18 +18,25 @@ import os.log
 ///
 /// `prepare()` reads every island's name once (about 30k rows, and 8k
 /// non-ASCII names transliterated), so it runs off-main: the search index
-/// build calls it. Until then `areaKm2(named:)` answers nil (unknown) without
+/// build calls it. The shared table keeps the transliterations on disk
+/// (`ShippedNameTransformCache`), so only the first launch of a build pays
+/// for ICU. Until then `areaKm2(named:)` answers nil (unknown) without
 /// touching the database; `isPrepared` is part of the search index key, so
 /// documents built before it are rebuilt off-main once it is ready. After
 /// it, an island's area is read by primary key and memoized.
 /// Offline, read-only and thread-safe.
 nonisolated final class IslandAreaTable: @unchecked Sendable {
 
-    static let shared = IslandAreaTable(url: Bundle.main.url(forResource: "Geocoder", withExtension: "sqlite"))
+    static let shared = IslandAreaTable(
+        url: Bundle.main.url(forResource: "Geocoder", withExtension: "sqlite"),
+        latinCacheURL: ShippedNameTransformCache.defaultURL("island-latin"))
 
     private static let logger = Logger(subsystem: "com.travellog.app", category: "IslandAreaTable")
 
     private let url: URL?
+    /// Where the names' `toLatinAscii` forms persist; nil transliterates
+    /// every launch.
+    private let latinCacheURL: URL?
     /// The OSM id of the island a point stands on (`AirportGround.island`).
     private let islandAt: @Sendable (Double, Double) -> Int64?
     /// Guards the connection, its statement and the tables below; never
@@ -45,10 +52,11 @@ nonisolated final class IslandAreaTable: @unchecked Sendable {
     private var ids: [String: [Int64]] = [:]
     private var memo: [Int64: Double?] = [:]
 
-    init(url: URL?, islandAt: @escaping @Sendable (Double, Double) -> Int64? = {
+    init(url: URL?, latinCacheURL: URL? = nil, islandAt: @escaping @Sendable (Double, Double) -> Int64? = {
         AirportGroundTable.shared.ground(latitude: $0, longitude: $1).island
     }) {
         self.url = url
+        self.latinCacheURL = latinCacheURL
         self.islandAt = islandAt
     }
 
@@ -73,6 +81,10 @@ nonisolated final class IslandAreaTable: @unchecked Sendable {
         var connection: OpaquePointer?
         var statement: OpaquePointer?
         var table: [String: [Int64]] = [:]
+        let latinCache = latinCacheURL.map {
+            ShippedNameTransformCache(
+                fileURL: $0, environment: ShippedNameTransformCache.environment(transform: "island-latin", source: url))
+        }
         if let url,
            sqlite3_open_v2("file:\(url.path)?immutable=1", &connection, SQLITE_OPEN_READONLY | SQLITE_OPEN_URI, nil)
             == SQLITE_OK,
@@ -89,12 +101,13 @@ nonisolated final class IslandAreaTable: @unchecked Sendable {
                     guard !display.isEmpty else { continue }
                     table[display, default: []].append(id)
                     if !display.utf8.allSatisfy({ $0 < 0x80 }) {
-                        let latin = display.toLatinAscii
+                        let latin = latinCache?.value(display) { $0.latinAsciiTransform() } ?? display.toLatinAscii
                         if latin != display { table[latin, default: []].append(id) }
                     }
                 }
             }
             sqlite3_finalize(names)
+            latinCache?.saveIfNeeded()
         } else {
             let message = connection.map { String(cString: sqlite3_errmsg($0)) } ?? "Geocoder.sqlite not found in bundle"
             Self.logger.error("Failed to open Geocoder.sqlite islands: \(message, privacy: .public)")
@@ -139,6 +152,15 @@ nonisolated final class IslandAreaTable: @unchecked Sendable {
         memo[id] = .some(area)
         return area
     }
+
+    #if DEBUG
+    /// Island ids by stored name, as `prepare()` built them (a test seam).
+    var namesForTesting: [String: [Int64]] {
+        lock.lock()
+        defer { lock.unlock() }
+        return ids
+    }
+    #endif
 
     private func rows(_ statement: OpaquePointer?, id: Int64) -> [Data] {
         guard let statement else { return [] }

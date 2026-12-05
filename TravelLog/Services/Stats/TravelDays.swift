@@ -1,24 +1,9 @@
 import Foundation
-import SwiftData
 
-/// Inclusive trip-span civil dates, shared by Stats, Passport, Siri and Wrapped.
-/// Keys encode Gregorian date labels at UTC midnight, not the instant of local
-/// midnight. Consumers must bucket them with `labelCalendar` even west of UTC.
-nonisolated enum TravelDays {
-    /// Fixed, so built once: day loops read it for every label.
-    static let labelCalendar: Calendar = {
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = TimeZone(secondsFromGMT: 0)!
-        return calendar
-    }()
-
+/// The store-reading half of `TravelDays` (the labels are in
+/// `TravelDayLabels.swift`, which the widget extension compiles too).
+nonisolated extension TravelDays {
     private static let maxSpanDays = 3_650
-
-    static func label(for date: Date, zone: TimeZone) -> Date? {
-        var local = Calendar(identifier: .gregorian)
-        local.timeZone = zone
-        return labelCalendar.date(from: local.dateComponents([.year, .month, .day], from: date))
-    }
 
     /// The boundary rule every trip day count shares, `Trip.durationDays`
     /// included: the first stay starts earliest and the last ends latest, and
@@ -101,6 +86,33 @@ nonisolated enum TravelDays {
         }
     }
 
+    /// `spans(trips:)` from stays already read, without loading each trip's
+    /// `Trip.stays`: each trip's stays are those whose stored trip reference
+    /// is its UUID (as `Trip.stays` reads them, twins included), in row
+    /// order. `allStays` must be every stay in the store, read in a context
+    /// without unsaved changes, as `Trip.stays` would then read them.
+    static func spans(
+        trips: [Trip], allStays: [Stay], checkCancellation: () throws -> Void
+    ) rethrows -> [Span] {
+        try checkCancellation()
+        var staysByTrip: [UUID: [Stay]] = [:]
+        for stay in allStays {
+            try checkCancellation()
+            guard let tripID = stay._tripRef else { continue }
+            staysByTrip[tripID, default: []].append(stay)
+        }
+        for key in staysByTrip.keys {
+            staysByTrip[key]?.sort { $0.persistentModelID < $1.persistentModelID }
+        }
+        return try trips.map { trip in
+            try checkCancellation()
+            let boundary = try boundaryStays(of: staysByTrip[trip.id] ?? [], checkCancellation: checkCancellation)
+            return Span(start: trip.startDate, end: trip.endDate,
+                        firstZone: boundary.first?.timeZoneIdentifier,
+                        lastZone: boundary.last?.timeZoneIdentifier)
+        }
+    }
+
     /// Focused consumers need only trip dates and boundary time zones. Keep
     /// this context separate from other projections and never walk Trip.stays:
     /// that to-many fault would materialize weather and ping payloads.
@@ -169,7 +181,6 @@ nonisolated enum TravelDays {
         spans: [Span], now: Date, fallbackZone: TimeZone,
         checkCancellation: () throws -> Void
     ) rethrows -> Set<Date> {
-        let calendar = labelCalendar
         var result = Set<Date>()
         for span in spans {
             try checkCancellation()
@@ -182,15 +193,15 @@ nonisolated enum TravelDays {
             // Date-line travel or malformed boundaries retain the one-day
             // minimum used by Trip.durationDays.
             let last = max(day, endLabel)
-            if let length = calendar.dateComponents([.day], from: day, to: last).day,
+            if let length = Self.days(from: day, to: last),
                length > maxSpanDays,
-               let clamped = calendar.date(byAdding: .day, value: -maxSpanDays, to: last) {
+               let clamped = Self.label(last, addingDays: -maxSpanDays) {
                 day = clamped
             }
             while day <= last {
                 try checkCancellation()
                 result.insert(day)
-                guard let next = calendar.date(byAdding: .day, value: 1, to: day) else { break }
+                guard let next = Self.label(day, addingDays: 1) else { break }
                 day = next
             }
         }
@@ -223,7 +234,7 @@ nonisolated enum TravelDays {
         guard year > 0, year < 10_000 else { return 0 }
         return try labels.count {
             try checkCancellation()
-            return labelCalendar.component(.year, from: $0) == year
+            return Self.year(ofLabel: $0) == year
         }
     }
 

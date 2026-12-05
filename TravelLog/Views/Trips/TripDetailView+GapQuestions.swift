@@ -7,10 +7,8 @@
 //  Both offer Undo: a split merges back, a "No" is forgotten.
 //
 
-import SwiftData
 import SwiftUI
 import UIKit
-import WidgetKit
 
 /// The last answer on the trip page, while its Undo toast shows.
 struct TripGapAnswerToast: Equatable {
@@ -185,7 +183,6 @@ enum TripGapActions {
         }
         guard rejoined else { return false }
         TripsListView.carryFavouriteAfterMerge(sourceID: later.id, targetID: earlier.id)
-        WidgetCenter.shared.reloadAllTimelines()
         return true
     }
 

@@ -81,12 +81,11 @@ nonisolated enum PlannedTripDetector {
     /// only when a co-occurring context word (below) also appears, which
     /// suppresses "AA123 budget review"-style false positives.
     ///
-    /// Computed (not stored): `Regex` is not `Sendable`, so a `static let`
-    /// trips strict concurrency. Rebuilding the literal per evaluation is
-    /// noise at calendar-event volumes (hundreds, not millions).
-    private static var flightCodeRegex: Regex<(Substring, Substring)> {
+    /// Stored once: rebuilding the literal per evaluation cost 0.2 ms per
+    /// event. `Regex` is not `Sendable` only because of its generic output;
+    /// a stored one is immutable and is matched concurrently without locks.
+    nonisolated(unsafe) private static let flightCodeRegex: Regex<(Substring, Substring)> =
         /\b([A-Z]{2}|[A-Z][0-9]|[0-9][A-Z])\s?[0-9]{1,4}\b/
-    }
 
     /// Whole tokens that can establish aviation context near a designator.
     /// Exact token matching avoids accidental substring hits such as
@@ -282,7 +281,7 @@ nonisolated enum PlannedTripDetector {
     /// Event-text phrases that mark public-holiday/observance entries
     /// (Google stamps these into the notes of auto-shown holiday events —
     /// which would otherwise HIT the "holiday" booking keyword).
-    private static let holidayEventPhrases: [String] = [
+    static let holidayEventPhrases: [String] = [
         "public holiday", "observance", "national holiday", "bank holiday",
     ]
 
@@ -290,12 +289,28 @@ nonisolated enum PlannedTripDetector {
     /// only — notes). The trip-*detection* vocabulary; deliberately a
     /// different list from the trip-*naming* deny-list: "vacation" is
     /// a great detection signal and a terrible trip name.
-    private static let bookingKeywords: [String] = [
+    static let bookingKeywords: [String] = [
         "hotel", "hostel", "check-in", "check in", "checkout", "check-out",
         "departure", "boarding", "reservation", "airbnb", "booking.com",
         "itinerary", "vacation", "holiday", "resort", "flight", "cruise",
         "camping", "road trip", "roadtrip", "getaway", "ferry", "ferries",
     ]
+
+    /// A byte search that must succeed before `haystack.contains(needle)` can:
+    /// in lowercased text only U+037E and U+1FEF are canonically equivalent to
+    /// an ASCII character (`;` and `` ` ``; the Kelvin sign lowercases to `k`),
+    /// so for an ASCII needle without those two a byte miss is a miss, and the
+    /// slower search runs only on a byte hit. Any other needle is left to `contains`.
+    static func mayContain(_ haystack: String, _ needle: String) -> Bool {
+        guard needle.utf8.allSatisfy({ $0 < 0x80 && $0 != UInt8(ascii: ";") && $0 != UInt8(ascii: "`") })
+        else { return true }
+        var haystack = haystack
+        return haystack.withUTF8 { bytes in
+            needle.utf8.withContiguousStorageIfAvailable { pattern in
+                memmem(bytes.baseAddress, bytes.count, pattern.baseAddress, pattern.count) != nil
+            } ?? true
+        }
+    }
 
     /// Events spanning more than this are weakly trip-like on duration
     /// alone. Internal: the scan's near-miss resolution sweep reuses it as
@@ -417,7 +432,7 @@ nonisolated enum PlannedTripDetector {
         }
 
         // 3. Booking keyword list (counted once, however many match).
-        if bookingKeywords.contains(where: { lowercased.contains($0) }) {
+        if bookingKeywords.contains(where: { mayContain(lowercased, $0) && lowercased.contains($0) }) {
             score += mediumWeight
             signals.append(signalBookingKeyword)
         }
@@ -477,7 +492,7 @@ nonisolated enum PlannedTripDetector {
             score += holidayPenalty
             signals.append(signalHolidayCalendarPenalty)
         }
-        if holidayEventPhrases.contains(where: { lowercased.contains($0) }) {
+        if holidayEventPhrases.contains(where: { mayContain(lowercased, $0) && lowercased.contains($0) }) {
             score += holidayPenalty
             signals.append(signalHolidayEventPenalty)
         }
@@ -597,6 +612,8 @@ nonisolated enum PlannedTripDetector {
         return lower..<(lower + text[range].utf16.count)
     }
 
+    private static let alphanumericScalars = CharacterSet.alphanumerics
+
     /// Lightweight Unicode tokenization with source ranges. Calendar flight
     /// vocabulary is ASCII, but ordinary surrounding text need not be.
     private static func flightTokens(in text: String) -> [FlightTextToken] {
@@ -618,7 +635,7 @@ nonisolated enum PlannedTripDetector {
             let next = text.index(after: index)
             let character = text[index]
             let isAlphanumeric = character.unicodeScalars.allSatisfy {
-                CharacterSet.alphanumerics.contains($0)
+                alphanumericScalars.contains($0)
             }
             if isAlphanumeric {
                 if tokenStart == nil { tokenStart = index }

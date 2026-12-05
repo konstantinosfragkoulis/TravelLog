@@ -20,7 +20,6 @@
 //
 
 import Foundation
-import WidgetKit
 
 enum ExternalHistoryImporter {
 
@@ -61,7 +60,6 @@ enum ExternalHistoryImporter {
         var cluster: @MainActor @Sendable () async -> Bool
         var classify: @MainActor @Sendable () async -> Bool
         var generateTitles: @MainActor @Sendable () async -> Void
-        var reloadWidgets: @MainActor @Sendable () -> Void
         /// The import's pass classifies the oldest stays; the foreground
         /// drain carries on until the backlog is empty.
         var drainBacklog: @MainActor @Sendable () -> Void = {}
@@ -88,7 +86,6 @@ enum ExternalHistoryImporter {
                     _ = await AppDelegate.tripTitleLocalizationService
                         .generateLocalizedTitlesStage(maxTripsPerCall: nil)
                 },
-                reloadWidgets: { WidgetCenter.shared.reloadAllTimelines() },
                 drainBacklog: { ForegroundClassificationDrain.shared.request() }
             )
         }
@@ -176,7 +173,6 @@ enum ExternalHistoryImporter {
             let classified = await stages.classify()
             processingFailed = !clustered || !classified
             await stages.generateTitles()
-            stages.reloadWidgets()
             stages.drainBacklog()
         }
         return Outcome(inserted: inserted, saveFailed: saveFailed, processingFailed: processingFailed)

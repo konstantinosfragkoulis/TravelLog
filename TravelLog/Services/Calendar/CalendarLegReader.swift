@@ -180,7 +180,7 @@ nonisolated enum CalendarLegReader {
         "flight", "fly", "flying", "train", "drive", "driving", "ferry", "bus", "back", "heading", "head",
         "going", "travel", "trip", "journey", "return", "returning",
     ]
-    private static let returnPhrases: [String] = [
+    static let returnPhrases: [String] = [
         "return flight", "flight back", "fly back", "flying back", "back home", "return trip", "return train",
         "train back", "ferry back", "rückflug", "heimflug", "heimreise", "rückreise", "rückfahrt",
         "vuelo de vuelta", "vuelo de regreso", "viaje de regreso", "voo de volta", "voo de regresso",
@@ -196,13 +196,24 @@ nonisolated enum CalendarLegReader {
         // "Flight home", "Heading back home"; never "Work from home".
         if let last = words.last, homeWords.contains(last), words.count >= 2,
            homeLeadWords.contains(words[words.count - 2]) { return true }
-        return returnPhrases.contains { phrase in
-            phrase.unicodeScalars.first.map(isCJKOrArabic) == true
-                ? lower.contains(phrase)
-                : lower.range(of: "(^|[^\\p{L}])" + NSRegularExpression.escapedPattern(for: phrase) + "($|[^\\p{L}])",
-                              options: .regularExpression) != nil
-        }
+        if substringReturnPhrases.contains(where: { lower.contains($0) }) { return true }
+        return lower.range(of: delimitedReturnPhrasePattern, options: .regularExpression) != nil
     }
+
+    /// The return phrases of scripts written without spaces, matched as substrings.
+    private static let substringReturnPhrases = returnPhrases.filter {
+        $0.unicodeScalars.first.map(isCJKOrArabic) == true
+    }
+
+    /// Every other return phrase in one alternation between non-letters: it
+    /// matches exactly when one phrase's own `(^|[^\p{L}])phrase($|[^\p{L}])`
+    /// does. It stays a `String.range(of:options:)` search: that call rejects a
+    /// match that ends inside a composed character (a phrase followed by a
+    /// combining mark) and searches on, where `NSRegularExpression` would not.
+    private static let delimitedReturnPhrasePattern = "(^|[^\\p{L}])(?:"
+        + returnPhrases.filter { $0.unicodeScalars.first.map(isCJKOrArabic) != true }
+            .map(NSRegularExpression.escapedPattern(for:)).joined(separator: "|")
+        + ")($|[^\\p{L}])"
 
     /// Scripts written without spaces between words (and Arabic, whose
     /// prefixes attach to words): matched as substrings.
@@ -364,7 +375,7 @@ nonisolated enum CalendarLegReader {
         if saysReturnHome(title) { return .unspecified }
         // "QR 2501 Amsterdam – Chicago": a leading flight number, then one
         // dash between two names (an airline app's title).
-        if title.contains(/^\s*[A-Z][A-Z0-9]\s?[0-9]{1,4}\s+\p{L}/),
+        if title.contains(Patterns.leadingFlightNumber),
            [" - ", " \u{2013} ", " \u{2014} "].filter({ title.contains($0) }).count == 1 {
             return .unspecified
         }
@@ -423,7 +434,7 @@ nonisolated enum CalendarLegReader {
         title = title.replacingOccurrences(of: "  ", with: " ").trimmingCharacters(in: .whitespaces)
 
         // 1. "... from X to Y" (and the same in other languages after a mode word).
-        if let match = title.firstMatch(of: /(?i)\bfrom\s+(.+?)\s+(?:to|→)\s+(.+)$/) {
+        if let match = title.firstMatch(of: Patterns.fromTo) {
             return Route(origin: endpoint(fromRouteText: String(match.1), isAirportCode: isAirportCode),
                          destination: endpoint(fromRouteText: String(match.2), isAirportCode: isAirportCode))
         }
@@ -460,7 +471,7 @@ nonisolated enum CalendarLegReader {
                          destination: CalendarLegReading.Endpoint(text: nil, airportCode: pair.1))
         }
         // 4. "X to Y" on a transport event: "SK4417 Madrid to Oslo".
-        if isTransport, let match = title.firstMatch(of: /(?i)^(.*?\S)\s+to\s+(.+)$/) {
+        if isTransport, let match = title.firstMatch(of: Patterns.originToDestination) {
             let origin = endpoint(fromRouteText: lastPlaceChunk(of: String(match.1)), isAirportCode: isAirportCode)
             let destination = endpoint(fromRouteText: String(match.2), isAirportCode: isAirportCode)
             if !(destination?.isEmpty ?? true) {
@@ -468,10 +479,10 @@ nonisolated enum CalendarLegReader {
             }
         }
         // 5. "<trip or mode word> to Y", in English and after a localized mode word.
-        if let match = title.firstMatch(of: /(?i)^(?:\W*)(?:trip|flight|travel|drive|ferry|boat|train|bus|sail(?:ing)?|fly(?:ing)?)\s+to\s+(.+)$/) {
+        if let match = title.firstMatch(of: Patterns.modeToDestination) {
             return Route(origin: nil, destination: endpoint(fromRouteText: String(match.1), isAirportCode: isAirportCode))
         }
-        if isTransport, let match = title.firstMatch(of: /(?i)^(?:.*?\b)?to\s+(.+)$/) {
+        if isTransport, let match = title.firstMatch(of: Patterns.toDestination) {
             return Route(origin: nil, destination: endpoint(fromRouteText: String(match.1), isAirportCode: isAirportCode))
         }
         if isTransport, let destination = localizedTo(title, isAirportCode: isAirportCode) {
@@ -479,7 +490,7 @@ nonisolated enum CalendarLegReader {
         }
         // 8. Destination by a suffix or prefix in languages that mark it on
         // the name: "パリ行き", "파리행", "飞往巴黎", "Paris uçuşu".
-        if isTransport, let match = title.firstMatch(of: /(?:飞往|飛往|前往)\s*([^\s的]+)|([^\s]+?)\s*行き|([^\s]+?)행(?:\s|$)|(\S+(?:\s\S+)?)\s+uçuşu/) {
+        if isTransport, let match = title.firstMatch(of: Patterns.markedDestination) {
             let name = match.1 ?? match.2 ?? match.3 ?? match.4
             if let name, let destination = endpoint(fromRouteText: String(name), isAirportCode: isAirportCode) {
                 return Route(origin: nil, destination: destination)
@@ -584,7 +595,7 @@ nonisolated enum CalendarLegReader {
     /// Three-capital tokens the table knows, in order. A lowercase or
     /// mixed-case word never counts ("Ath", "lhr" do not).
     static func airportCodes(in text: String, isAirportCode: (String) -> Bool) -> [String] {
-        text.matches(of: /(?:^|[^A-Za-z0-9])([A-Z]{3})(?![A-Za-z0-9])/).compactMap { match in
+        text.matches(of: Patterns.airportCode).compactMap { match in
             let code = String(match.1)
             return isAirportCode(code) ? code : nil
         }
@@ -592,8 +603,7 @@ nonisolated enum CalendarLegReader {
 
     /// Two known codes joined by a dash, slash, "to", an arrow or a space.
     static func airportCodePair(in text: String, isAirportCode: (String) -> Bool) -> (String, String)? {
-        let pattern = /(?:^|[^A-Za-z0-9])\(?([A-Z]{3})\)?\s*(?:-|\u{2013}|\u{2014}|\/|>|\u{2192}|\bto\b|\s)\s*\(?([A-Z]{3})\)?(?![A-Za-z0-9])/
-        for match in text.matches(of: pattern) {
+        for match in text.matches(of: Patterns.airportCodePair) {
             let first = String(match.1), second = String(match.2)
             if first != second, isAirportCode(first), isAirportCode(second) { return (first, second) }
         }
@@ -606,13 +616,12 @@ nonisolated enum CalendarLegReader {
     /// nothing else but flight numbers ("MAD OSL SK 4417"); a dash, slash,
     /// arrow or "to" between the codes is enough ("CDG → LHR • BA 246").
     static func codePairStandsAlone(_ pair: (String, String), in title: String) -> Bool {
-        let joined = /\b[A-Z]{3}\)?\s*(?:-|\u{2013}|\u{2014}|\/|>|\u{2192}|\bto\b)\s*\(?[A-Z]{3}\b/
-        if title.contains(joined) { return true }
+        if title.contains(Patterns.joinedCodePair) { return true }
         var rest = title
         for code in [pair.0, pair.1] {
             if let range = rest.range(of: code) { rest.removeSubrange(range) }
         }
-        rest = rest.replacing(/\b[A-Z0-9]{2}\s?[0-9]{1,4}\b/, with: " ")
+        rest = rest.replacing(Patterns.flightNumber, with: " ")
         return !rest.split(whereSeparator: { !$0.isLetter }).contains { $0.count > 1 }
     }
 
@@ -631,7 +640,7 @@ nonisolated enum CalendarLegReader {
         let long = snapshot.isAllDay
             || snapshot.endDate.timeIntervalSince(snapshot.startDate) > PlannedTripDetector.multiDayThresholdSeconds
         guard long else { return nil }
-        if let match = title.firstMatch(of: /\b(?:in|at)\s+(\p{Lu}[\p{L}'\- ]+)$/),
+        if let match = title.firstMatch(of: Patterns.inOrAtPlace),
            let place = PlannedTripChainer.cleanedPlace(String(match.1)) {
             return (place, false)
         }
@@ -692,7 +701,7 @@ nonisolated enum CalendarLegReader {
                 return place
             }
         }
-        if let match = title.firstMatch(of: /^\s*(\S+(?:\s\S+)?)\s*(?:旅行|여행|之旅|\sgezisi|\statili)\s*$/),
+        if let match = title.firstMatch(of: Patterns.tripSuffix),
            let place = PlannedTripChainer.cleanedPlace(String(match.1)) {
             return place
         }
@@ -701,5 +710,25 @@ nonisolated enum CalendarLegReader {
 
     private static func wordTokens(_ lower: String) -> [String] {
         lower.split(whereSeparator: { !$0.isLetter && !$0.isNumber }).map(String.init)
+    }
+
+    /// The reader's regexes, each built once. A `Regex` literal evaluated
+    /// inside a function is rebuilt on every call (0.2 ms for one pattern),
+    /// and the scan reads hundreds of events. `Regex` is not `Sendable` only
+    /// because of its generic output; a stored one is immutable and is
+    /// matched concurrently without locks.
+    private enum Patterns {
+        nonisolated(unsafe) static let leadingFlightNumber = /^\s*[A-Z][A-Z0-9]\s?[0-9]{1,4}\s+\p{L}/
+        nonisolated(unsafe) static let fromTo = /(?i)\bfrom\s+(.+?)\s+(?:to|→)\s+(.+)$/
+        nonisolated(unsafe) static let originToDestination = /(?i)^(.*?\S)\s+to\s+(.+)$/
+        nonisolated(unsafe) static let modeToDestination = /(?i)^(?:\W*)(?:trip|flight|travel|drive|ferry|boat|train|bus|sail(?:ing)?|fly(?:ing)?)\s+to\s+(.+)$/
+        nonisolated(unsafe) static let toDestination = /(?i)^(?:.*?\b)?to\s+(.+)$/
+        nonisolated(unsafe) static let markedDestination = /(?:飞往|飛往|前往)\s*([^\s的]+)|([^\s]+?)\s*行き|([^\s]+?)행(?:\s|$)|(\S+(?:\s\S+)?)\s+uçuşu/
+        nonisolated(unsafe) static let airportCode = /(?:^|[^A-Za-z0-9])([A-Z]{3})(?![A-Za-z0-9])/
+        nonisolated(unsafe) static let airportCodePair = /(?:^|[^A-Za-z0-9])\(?([A-Z]{3})\)?\s*(?:-|\u{2013}|\u{2014}|\/|>|\u{2192}|\bto\b|\s)\s*\(?([A-Z]{3})\)?(?![A-Za-z0-9])/
+        nonisolated(unsafe) static let joinedCodePair = /\b[A-Z]{3}\)?\s*(?:-|\u{2013}|\u{2014}|\/|>|\u{2192}|\bto\b)\s*\(?[A-Z]{3}\b/
+        nonisolated(unsafe) static let flightNumber = /\b[A-Z0-9]{2}\s?[0-9]{1,4}\b/
+        nonisolated(unsafe) static let inOrAtPlace = /\b(?:in|at)\s+(\p{Lu}[\p{L}'\- ]+)$/
+        nonisolated(unsafe) static let tripSuffix = /^\s*(\S+(?:\s\S+)?)\s*(?:旅行|여행|之旅|\sgezisi|\statili)\s*$/
     }
 }

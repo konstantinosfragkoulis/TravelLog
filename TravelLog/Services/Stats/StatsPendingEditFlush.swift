@@ -1,5 +1,4 @@
 import Foundation
-import SwiftData
 import os.log
 
 /// The main-context fallback used before Stats reads committed state. The

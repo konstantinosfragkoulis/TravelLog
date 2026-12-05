@@ -6,7 +6,6 @@
 //
 
 import SwiftUI
-import SwiftData
 import CoreLocation
 import UIKit
 import UserNotifications
@@ -14,7 +13,6 @@ import Photos
 import PhotosUI
 import EventKit
 import UniformTypeIdentifiers
-import WidgetKit
 import WebKit
 import os.log
 
@@ -246,10 +244,6 @@ extension SettingsModel {
             // Backfill reads EventKit ungated and applies short gated writes that revalidate each leg.
             // Do NOT wrap in PipelineGate.run: the gate is non-reentrant, and full-history work would starve SLC writes.
             let outcome = await AppDelegate.transitInferer.recorroborateUnknownLegs()
-            // A committed flight upgrade changes the TravelStats hex-visibility result.
-            if outcome.upgraded > 0 {
-                WidgetCenter.shared.reloadAllTimelines()
-            }
             isMatchingCalendarTrips = false
             let unfinished = outcome.failed || !outcome.complete
             calendarMatchFailed = unfinished
@@ -264,9 +258,6 @@ extension SettingsModel {
         isDetectingFlights = true
         Task {
             let outcome = await AppDelegate.transitInferer.detectFlights()
-            if outcome.found > 0 {
-                WidgetCenter.shared.reloadTimelines(ofKind: "TravelStatsWidget")
-            }
             isDetectingFlights = false
             let unfinished = outcome.failed || !outcome.complete
             flightDetectFailed = unfinished
@@ -309,10 +300,6 @@ extension SettingsModel {
                 .localizedDescription
             return
         }
-        // PlannedTrip deletion is already committed. Refresh its only widget
-        // immediately, even if the independent title-clear transaction below
-        // fails and we have to surface a retry alert.
-        WidgetCenter.shared.reloadTimelines(ofKind: "UpcomingTripWidget")
         // One transaction under the classifier latch derives every title again
         // and drops every translation, so no older title can land after it.
         // The revocation marker finishes right after it commits. Search
@@ -331,8 +318,6 @@ extension SettingsModel {
         }
         _ = await AppDelegate.tripTitleLocalizationService
             .generateLocalizedTitlesStage(maxTripsPerCall: nil)
-        // Reload UpcomingTrip and CurrentTrip widgets because their process cannot observe tracker changes.
-        WidgetCenter.shared.reloadAllTimelines()
     }
 }
 

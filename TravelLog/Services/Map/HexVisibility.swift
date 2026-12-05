@@ -4,7 +4,6 @@
 //
 
 import Foundation
-import SwiftData
 
 /// Single source of truth for which explored hexes the **Exploration map**
 /// (`HexMapView`), the **Stats** "Hexes explored" counter and the Travel Stats
@@ -102,15 +101,15 @@ nonisolated enum HexVisibility {
 
 nonisolated extension HexVisibility {
 
-    /// Distinct cells outside `hidden` among the `HexVisit` rows; rows are not
-    /// cells, as `HexVisitDeduplicator` keeps ambiguous same-cell groups.
+    /// Distinct cells outside `hidden` among the `HexVisit` rows (the store
+    /// holds one row per cell; counting cells does not rely on it).
     /// Equals the distinct `h3Index` values passing `isVisible` with an
     /// always-true `isRenderable`. Reads `h3Index` alone in pages sorted by it,
     /// each in its own context, so only one page is resident: the widget
     /// extension's memory budget is the reason. The sort keeps a cell's rows
     /// adjacent, so comparing with the previous row counts each cell once.
     /// Each page starts after the last cell counted rather than at a row
-    /// offset, so dedup deleting a counted duplicate between pages cannot
+    /// offset, so a counted row deleted between pages cannot
     /// shift an uncounted cell past the next page; the sort is lexical to
     /// match the predicate's comparison. Any failed page throws; a partial
     /// count is never returned. `beforeCount` runs before each page (a test
@@ -171,10 +170,94 @@ nonisolated extension HexVisibility {
             predicate: #Predicate { $0.transitFromPreviousRaw == flightRaw },
             sortBy: [SortDescriptor(\.startTime)])
         flights.propertiesToFetch = [\.startTime]
-        let flightStarts = try context.fetch(flights).map(\.startTime)
-        guard !flightStarts.isEmpty else { return [] }
+        let windows = flightWindows(try context.fetch(flights).map(\.startTime))
+        guard !windows.isEmpty else { return [] }
+        func read(_ from: Date, _ until: Date) throws -> [Stay] {
+            var descriptor = FetchDescriptor<Stay>(predicate: #Predicate {
+                $0.endTime >= from && $0.startTime < until
+            })
+            descriptor.propertiesToFetch = [
+                \.id, \.startTime, \.endTime, \.centroidLatitude, \.centroidLongitude,
+                \.isAirport, \.islandName, \.pingCount, \.sourceRaw, \.transitFromPreviousRaw,
+            ]
+            return try context.fetch(descriptor)
+        }
+        guard !context.hasChanges else {
+            var stays: [Stay] = []
+            // A stay straddling two windows is read by both: keep it once.
+            var seen = Set<PersistentIdentifier>()
+            for window in windows {
+                for stay in try read(window.from, window.until) where seen.insert(stay.persistentModelID).inserted {
+                    stays.append(stay)
+                }
+            }
+            return try airborne(among: stays, in: context)
+        }
+        // Windows less than a window apart share one read (each read scans
+        // the table), split in memory; the gaps at most double what is read.
+        // Without unsaved changes a read returns its rows in row order with
+        // their stored values, so the split gives each window the stays its
+        // own read would, in that order. The windows are disjoint and follow
+        // in time (`flightWindows`): a stay is first read by the earliest
+        // window ending after it starts, if that one starts by its end, and
+        // is kept there alone, as the window-by-window reads kept it.
+        var byWindow = [[Stay]](repeating: [], count: windows.count)
+        var groupStart = 0
+        while groupStart < windows.count {
+            var groupEnd = groupStart + 1
+            while groupEnd < windows.count,
+                  windows[groupEnd].from.timeIntervalSince(windows[groupEnd - 1].until)
+                    <= flightLookbackSeconds + flightForwardReachSeconds {
+                groupEnd += 1
+            }
+            for stay in try read(windows[groupStart].from, windows[groupEnd - 1].until) {
+                var low = 0, high = windows.count
+                while low < high {
+                    let middle = (low + high) / 2
+                    if windows[middle].until > stay.startTime { high = middle } else { low = middle + 1 }
+                }
+                // A first window in an earlier group: that group's read keeps it.
+                guard low >= groupStart, low < groupEnd, stay.endTime >= windows[low].from else { continue }
+                byWindow[low].append(stay)
+            }
+            groupStart = groupEnd
+        }
+        let stays = byWindow.flatMap { $0 }
+        return try airborne(among: stays, in: context)
+    }
 
-        // One window per run of nearby flights.
+    /// `airborneStayIDs(in:)` when the caller already read every stay in the
+    /// store (`allStays`, in `context`, which holds no unsaved changes):
+    /// each window's stays are picked from them in row order, as each
+    /// window's read returns them, instead of a read per window (a scan of
+    /// the table each).
+    static func airborneStayIDs(in context: ModelContext, allStays: [Stay]) throws -> Set<UUID> {
+        let flightRaw = TransitMode.flight.rawValue
+        let windows = flightWindows(
+            allStays.filter { $0.transitFromPreviousRaw == flightRaw }.map(\.startTime).sorted())
+        guard !windows.isEmpty else { return [] }
+        // Each stay goes to the first window it overlaps (the windows are
+        // disjoint and follow in time): the earliest ending after it starts,
+        // if that one starts by its end. In row order within each window,
+        // that is the window-by-window reads' order, each stay kept once.
+        var byWindow = [[Stay]](repeating: [], count: windows.count)
+        var seen = Set<PersistentIdentifier>()
+        for stay in allStays.sorted(by: { $0.persistentModelID < $1.persistentModelID }) {
+            let start = stay.startTime
+            var low = 0, high = windows.count
+            while low < high {
+                let middle = (low + high) / 2
+                if windows[middle].until > start { high = middle } else { low = middle + 1 }
+            }
+            guard low < windows.count, stay.endTime >= windows[low].from,
+                  seen.insert(stay.persistentModelID).inserted else { continue }
+            byWindow[low].append(stay)
+        }
+        return try airborne(among: byWindow.flatMap { $0 }, in: context)
+    }
+
+    /// One window per run of nearby flights, from their starts in order.
+    private static func flightWindows(_ flightStarts: [Date]) -> [(from: Date, until: Date)] {
         var windows: [(from: Date, until: Date)] = []
         for start in flightStarts {
             let from = start.addingTimeInterval(-flightLookbackSeconds)
@@ -185,22 +268,11 @@ nonisolated extension HexVisibility {
                 windows.append((from, until))
             }
         }
-        var stays: [Stay] = []
-        // A stay straddling two windows is read by both: keep it once.
-        var seen = Set<PersistentIdentifier>()
-        for window in windows {
-            let from = window.from, until = window.until
-            var descriptor = FetchDescriptor<Stay>(predicate: #Predicate {
-                $0.endTime >= from && $0.startTime < until
-            })
-            descriptor.propertiesToFetch = [
-                \.id, \.startTime, \.endTime, \.centroidLatitude, \.centroidLongitude,
-                \.isAirport, \.islandName, \.pingCount, \.sourceRaw, \.transitFromPreviousRaw,
-            ]
-            for stay in try context.fetch(descriptor) where seen.insert(stay.persistentModelID).inserted {
-                stays.append(stay)
-            }
-        }
+        return windows
+    }
+
+    /// The airborne stays among the windows' `stays`, in read order.
+    private static func airborne(among stays: [Stay], in context: ModelContext) throws -> Set<UUID> {
         // A visit arrives within its stay, so within these stays' span.
         guard let earliest = stays.map(\.startTime).min(),
               let latest = stays.map(\.endTime).max() else { return [] }

@@ -1,6 +1,5 @@
 import Foundation
 import os
-import SwiftData
 import Testing
 @testable import TravelLog
 
@@ -8,7 +7,7 @@ import Testing
 @Suite("Classifier dependency read failures", IsolatedTitleDefaults())
 struct ClassifierReadFailureTests {
     private func fixture(complete: Bool = false) throws -> (ModelContainer, UUID, PersistentIdentifier, UUID) {
-        // TestSupport uses a separate temporaryStoreURL for every container.
+        // Every TestSupport container is its own :memory: database.
         let container = try TestSupport.makeInMemoryContainer()
         let context = ModelContext(container)
         let start = Date(timeIntervalSince1970: 1_723_587_200)

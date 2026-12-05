@@ -6,7 +6,6 @@
 //
 
 import SwiftUI
-import SwiftData
 import Photos
 
 /// Per-trip browser for photos the user has previously removed from this

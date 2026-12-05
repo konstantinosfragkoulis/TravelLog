@@ -31350,118 +31350,6 @@
         }
       }
     },
-    "Disabling iCloud sync requires closing and reopening the app. Your data will remain on this device." : {
-      "localizations" : {
-        "da" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Hvis iCloud-synkronisering slås fra, skal appen lukkes og åbnes igen. Dine data forbliver på denne enhed."
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Wenn Sie die iCloud-Synchronisierung deaktivieren, muss die App geschlossen und erneut geöffnet werden. Ihre Daten bleiben auf diesem Gerät."
-          }
-        },
-        "el" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Η απενεργοποίηση του συγχρονισμού iCloud απαιτεί να κλείσεις και να ανοίξεις ξανά την εφαρμογή. Τα δεδομένα σου θα παραμείνουν σε αυτήν τη συσκευή."
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "Disabling iCloud sync requires closing and reopening the app. Your data will remain on this device."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Para desactivar la sincronización con iCloud hay que cerrar y volver a abrir la app. Sus datos permanecerán en este dispositivo."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "La désactivation de la synchronisation iCloud nécessite de fermer puis de rouvrir l’app. Vos données resteront sur cet appareil."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Per disattivare la sincronizzazione con iCloud è necessario chiudere e riaprire l’app. I dati resteranno su questo dispositivo."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "iCloud同期を無効にするには、Appを閉じて開き直す必要があります。データはこのデバイスに残ります。"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "iCloud 동기화를 끄려면 앱을 닫았다가 다시 열어야 해요. 데이터는 이 기기에 남아 있어요."
-          }
-        },
-        "nb" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Hvis du slår av iCloud-synkronisering, må appen lukkes og åpnes igjen. Dataene dine blir værende på denne enheten."
-          }
-        },
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Als je iCloud-synchronisatie uitschakelt, moet je de app sluiten en opnieuw openen. Je gegevens blijven op dit apparaat."
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Desativar a sincronização com o iCloud exige fechar e reabrir o app. Seus dados permanecerão neste dispositivo."
-          }
-        },
-        "pt-PT" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Para desativar a sincronização com iCloud, é necessário fechar e voltar a abrir a app. Os seus dados permanecerão neste dispositivo."
-          }
-        },
-        "sv" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Om du stänger av iCloud-synkronisering måste appen stängas och öppnas igen. Dina data finns kvar på den här enheten."
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "iCloud eşzamanlamasını kapatmak için uygulamayı kapatıp yeniden açmanız gerekir. Verileriniz bu aygıtta kalır."
-          }
-        },
-        "vi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Tắt đồng bộ iCloud yêu cầu đóng rồi mở lại ứng dụng. Dữ liệu của bạn sẽ vẫn còn trên thiết bị này."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "关闭 iCloud 同步需要退出并重新打开 App。您的数据会保留在此设备上。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "關閉 iCloud 同步需要退出並重新開啟 App。您的資料會保留在此裝置上。"
-          }
-        }
-      }
-    },
     "Discard" : {
       "localizations" : {
         "da" : {
@@ -32802,118 +32690,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "請在「設定」中允許取用照片，以查看旅程照片。"
-          }
-        }
-      }
-    },
-    "Enabling iCloud sync requires closing and reopening the app. Your data will begin syncing after you relaunch." : {
-      "localizations" : {
-        "da" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Hvis iCloud-synkronisering slås til, skal appen lukkes og åbnes igen. Dine data begynder at blive synkroniseret, når du åbner appen igen."
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Wenn Sie die iCloud-Synchronisierung aktivieren, muss die App geschlossen und erneut geöffnet werden. Nach dem Neustart beginnt die Synchronisierung."
-          }
-        },
-        "el" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Η ενεργοποίηση του συγχρονισμού iCloud απαιτεί να κλείσεις και να ανοίξεις ξανά την εφαρμογή. Τα δεδομένα σου θα αρχίσουν να συγχρονίζονται μετά την επανεκκίνηση."
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "Enabling iCloud sync requires closing and reopening the app. Your data will begin syncing after you relaunch."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Para activar la sincronización con iCloud hay que cerrar y volver a abrir la app. Sus datos empezarán a sincronizarse al abrirla de nuevo."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "L’activation de la synchronisation iCloud nécessite de fermer puis de rouvrir l’app. La synchronisation commencera après la relance."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Per attivare la sincronizzazione con iCloud è necessario chiudere e riaprire l’app. I dati inizieranno a sincronizzarsi dopo il riavvio."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "iCloud同期を有効にするには、Appを閉じて開き直す必要があります。再起動後に同期が始まります。"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "iCloud 동기화를 켜려면 앱을 닫았다가 다시 열어야 해요. 앱을 다시 실행하면 데이터 동기화가 시작돼요."
-          }
-        },
-        "nb" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Hvis du slår på iCloud-synkronisering, må appen lukkes og åpnes igjen. Dataene begynner å synkroniseres etter omstart."
-          }
-        },
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Als je iCloud-synchronisatie inschakelt, moet je de app sluiten en opnieuw openen. Na het opnieuw starten begint de synchronisatie."
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ativar a sincronização com o iCloud exige fechar e reabrir o app. Seus dados começarão a ser sincronizados após a reabertura."
-          }
-        },
-        "pt-PT" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Para ativar a sincronização com iCloud, é necessário fechar e voltar a abrir a app. Os dados começarão a ser sincronizados quando voltar a abri-la."
-          }
-        },
-        "sv" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Om du aktiverar iCloud-synkronisering måste appen stängas och öppnas igen. Dina data börjar synkroniseras efter omstarten."
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "iCloud eşzamanlamasını açmak için uygulamayı kapatıp yeniden açmanız gerekir. Yeniden açtığınızda verileriniz eşzamanlanmaya başlar."
-          }
-        },
-        "vi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Bật đồng bộ iCloud yêu cầu đóng rồi mở lại ứng dụng. Dữ liệu sẽ bắt đầu đồng bộ sau khi bạn mở lại."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "启用 iCloud 同步需要退出并重新打开 App。重新启动后，数据将开始同步。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "啟用 iCloud 同步需要退出並重新開啟 App。重新啟動後，資料將開始同步。"
           }
         }
       }
@@ -40704,118 +40480,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "iCloud 同步"
-          }
-        }
-      }
-    },
-    "iCloud sync is on." : {
-      "localizations" : {
-        "da" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "iCloud-synkronisering er slået til."
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "iCloud-Synchronisierung ist aktiviert."
-          }
-        },
-        "el" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ο συγχρονισμός iCloud είναι ενεργός."
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "iCloud sync is on."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "La sincronización con iCloud está activada."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "La synchronisation iCloud est activée."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "La sincronizzazione con iCloud è attiva."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "iCloud同期はオンです。"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "iCloud 동기화가 켜져 있어요."
-          }
-        },
-        "nb" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "iCloud-synkronisering er på."
-          }
-        },
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "iCloud-synchronisatie is ingeschakeld."
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "A sincronização do iCloud está ativa."
-          }
-        },
-        "pt-PT" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "A sincronização do iCloud está ativa."
-          }
-        },
-        "sv" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "iCloud-synkronisering är på."
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "iCloud eşzamanlama açık."
-          }
-        },
-        "vi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Đồng bộ iCloud đang bật."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "iCloud 同步已开启。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "iCloud 同步已開啟。"
           }
         }
       }
@@ -52438,6 +52102,234 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "透過您的 iCloud 私密同步。"
+          }
+        }
+      }
+    },
+    "onboarding.icloud.status.off" : {
+      "comment" : "Onboarding iCloud step note under the toggle while sync is off.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Du kan slå dette til senere i Indstillinger."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sie können dies später in den Einstellungen aktivieren."
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Μπορείς να το ενεργοποιήσεις αργότερα στις Ρυθμίσεις."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "You can turn this on later in Settings."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Puede activarlo más adelante en Ajustes."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vous pourrez activer cette option plus tard dans Réglages."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Puoi attivarlo in seguito da Impostazioni."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "後で「設定」からオンにできます。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "나중에 설정에서 켤 수 있어요."
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Du kan slå dette på senere i Innstillinger."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Je kunt dit later inschakelen via Instellingen."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Você pode ativar isso depois em Ajustes."
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pode ativar esta opção mais tarde em Definições."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Du kan aktivera detta senare i Inställningar."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bunu daha sonra Ayarlar'dan açabilirsiniz."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bạn có thể bật tính năng này sau trong Cài đặt."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "您可以稍后在“设置”中开启此功能。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "您可以稍後在「設定」中開啟此功能。"
+          }
+        }
+      }
+    },
+    "onboarding.icloud.status.on" : {
+      "comment" : "Onboarding iCloud step note under the toggle while sync is on; it starts right away.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iCloud-synkronisering er slået til."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iCloud-Synchronisierung ist aktiviert."
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ο συγχρονισμός iCloud είναι ενεργός."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "iCloud sync is on."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La sincronización con iCloud está activada."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La synchronisation iCloud est activée."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La sincronizzazione con iCloud è attiva."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iCloud同期はオンです。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iCloud 동기화가 켜져 있어요."
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iCloud-synkronisering er på."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iCloud-synchronisatie is ingeschakeld."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A sincronização do iCloud está ativa."
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A sincronização do iCloud está ativa."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iCloud-synkronisering är på."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iCloud eşzamanlama açık."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Đồng bộ iCloud đang bật."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iCloud 同步已开启。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iCloud 同步已開啟。"
           }
         }
       }
@@ -68235,118 +68127,6 @@
         }
       }
     },
-    "Restart Required" : {
-      "localizations" : {
-        "da" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Genstart påkrævet"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Neustart erforderlich"
-          }
-        },
-        "el" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Απαιτείται επανεκκίνηση"
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "Restart Required"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Se requiere reiniciar"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Redémarrage requis"
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Riavvio necessario"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "再起動が必要です"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "재시작 필요"
-          }
-        },
-        "nb" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Omstart kreves"
-          }
-        },
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Herstart vereist"
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "É preciso reiniciar"
-          }
-        },
-        "pt-PT" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "É preciso reiniciar"
-          }
-        },
-        "sv" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Omstart krävs"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Yeniden Başlatma Gerekiyor"
-          }
-        },
-        "vi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Cần khởi động lại"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "需要重新启动"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "需要重新啟動"
-          }
-        }
-      }
-    },
     "Restore" : {
       "localizations" : {
         "da" : {
@@ -75020,120 +74800,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "此檔案會恢復 %@ 項已儲存的選擇（隱藏/置頂照片、個人收藏和過往足跡），但不包含新旅程。"
-          }
-        }
-      }
-    },
-    "settings.data-import.preview.cross-device-warning" : {
-      "comment" : "Import preview warning when the same backup was imported on another device.",
-      "extractionState" : "extracted_with_value",
-      "localizations" : {
-        "da" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Advarsel: Denne sikkerhedskopi er allerede importeret på en anden enhed. Hvis dataene fra den enhed stadig synkroniseres med iCloud, kan en import her oprette dubletter. Det er sikrere at vente, til synkroniseringen er færdig."
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Warnung: Dieses Backup wurde bereits auf einem anderen Gerät importiert. Wenn dessen Daten noch mit iCloud synchronisiert werden, kann der Import hier doppelte Reisen erzeugen. Es ist sicherer, zuerst den Abschluss der Synchronisierung abzuwarten."
-          }
-        },
-        "el" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Προειδοποίηση: αυτό το αντίγραφο ασφαλείας έχει ήδη εισαχθεί σε άλλη συσκευή. Αν τα δεδομένα εκείνης της συσκευής συγχρονίζονται ακόμη με το iCloud, η εισαγωγή εδώ μπορεί να δημιουργήσει διπλότυπα ταξίδια. Είναι ασφαλέστερο να περιμένεις πρώτα να ολοκληρωθεί ο συγχρονισμός."
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "Warning: this backup was already imported on another device. If that device's data is still syncing to iCloud, importing here can create duplicate trips. Waiting for sync to finish first is safer."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Advertencia: esta copia ya se importó en otro dispositivo. Si sus datos aún se sincronizan con iCloud, importar aquí puede crear viajes duplicados. Es más seguro esperar a que termine la sincronización."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Avertissement : cette sauvegarde a déjà été importée sur un autre appareil. Si les données de cet appareil sont encore en cours de synchronisation avec iCloud, l’import ici peut créer des voyages en double. Il est plus sûr d’attendre la fin de la synchronisation."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Avviso: questo backup è già stato importato su un altro dispositivo. Se i dati dell’altro dispositivo sono ancora in fase di sincronizzazione con iCloud, l’importazione qui può creare viaggi duplicati. È più sicuro attendere il termine della sincronizzazione."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "警告：このバックアップは別のデバイスですでに読み込まれています。そのデバイスのデータがまだiCloudに同期中の場合、ここで読み込むと旅行が重複する可能性があります。先に同期の完了を待つ方が安全です。"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "경고: 이 백업은 다른 기기에서 이미 가져왔어요. 해당 기기의 데이터가 아직 iCloud와 동기화 중이면 여기서 가져올 때 여행이 중복될 수 있어요. 먼저 동기화가 끝날 때까지 기다리는 것이 더 안전해요."
-          }
-        },
-        "nb" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Advarsel: Denne sikkerhetskopien er allerede importert på en annen enhet. Hvis dataene fra den enheten fortsatt synkroniseres med iCloud, kan import her opprette dupliserte reiser. Det er tryggere å vente til synkroniseringen er ferdig."
-          }
-        },
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Waarschuwing: deze reservekopie is al op een ander apparaat geïmporteerd. Als de gegevens van dat apparaat nog met iCloud worden gesynchroniseerd, kan importeren hier dubbele reizen maken. Het is veiliger eerst te wachten tot de synchronisatie klaar is."
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Aviso: este backup já foi importado em outro dispositivo. Se os dados desse dispositivo ainda estiverem sendo sincronizados com o iCloud, importar aqui poderá criar viagens duplicadas. É mais seguro aguardar o fim da sincronização."
-          }
-        },
-        "pt-PT" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Aviso: esta cópia de segurança já foi importada noutro dispositivo. Se os dados desse dispositivo ainda estiverem a ser sincronizados com o iCloud, a importação neste dispositivo poderá criar viagens duplicadas. É mais seguro aguardar que a sincronização termine."
-          }
-        },
-        "sv" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Varning: säkerhetskopian har redan importerats på en annan enhet. Om data från den enheten fortfarande synkroniseras till iCloud kan en import här skapa dubbletter. Det är säkrare att vänta tills synkroniseringen är klar."
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Uyarı: Bu yedek başka bir aygıtta zaten içe aktarılmış. O aygıtın verileri hâlâ iCloud ile eşzamanlanıyorsa burada içe aktarmak yinelenen seyahatler oluşturabilir. Önce eşzamanlamanın bitmesini beklemek daha güvenlidir."
-          }
-        },
-        "vi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Cảnh báo: bản sao lưu này đã được nhập trên một thiết bị khác. Nếu dữ liệu của thiết bị đó vẫn đang đồng bộ với iCloud, việc nhập tại đây có thể tạo chuyến đi trùng lặp. An toàn hơn nếu đợi đồng bộ hoàn tất trước."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "警告：此备份已在另一台设备上导入。如果该设备的数据仍在同步到 iCloud，在此导入可能会创建重复旅程。建议先等待同步完成。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "警告：此備份已在另一台裝置上匯入。如果該裝置的資料仍在同步到 iCloud，在此匯入可能會建立重複旅程。建議先等待同步完成。"
           }
         }
       }
@@ -82420,6 +82086,348 @@
         }
       }
     },
+    "settings.icloud.adopt-account.action" : {
+      "comment" : "Settings button, and its confirmation button, that makes Travel Log sync with the iCloud account signed in now.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Synkroniser med denne konto"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mit diesem Account synchronisieren"
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Συγχρονισμός με αυτόν τον λογαριασμό"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sync With This Account"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sincronizar con esta cuenta"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Synchroniser avec ce compte"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sincronizza con questo account"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このアカウントと同期"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 계정과 동기화"
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Synkroniser med denne kontoen"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Synchroniseer met dit account"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sincronizar com esta conta"
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sincronizar com esta conta"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Synkronisera med det här kontot"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu Hesapla Eşzamanla"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Đồng bộ với tài khoản này"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "与此账户同步"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "與此帳號同步"
+          }
+        }
+      }
+    },
+    "settings.icloud.adopt-account.message" : {
+      "comment" : "Message of the confirmation before Travel Log syncs with a different iCloud account than before.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dine rejsedata på denne enhed bliver uploadet til den iCloud-konto, du er logget ind på nu. Den anden konto beholder sin kopi."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Deine Reisedaten auf diesem Gerät werden in den iCloud-Account geladen, mit dem du jetzt angemeldet bist. Der andere Account behält seine Kopie."
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Τα ταξιδιωτικά σου δεδομένα σε αυτήν τη συσκευή θα μεταφορτωθούν στον λογαριασμό iCloud με τον οποίο είσαι συνδεδεμένος τώρα. Ο άλλος λογαριασμός κρατά το αντίγραφό του."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your travel data on this device will be uploaded to the iCloud account you are signed in to now. The other account keeps its copy."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tus datos de viaje de este dispositivo se subirán a la cuenta de iCloud con la que has iniciado sesión ahora. La otra cuenta conserva su copia."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vos données de voyage de cet appareil seront envoyées vers le compte iCloud auquel vous êtes connecté maintenant. L’autre compte garde sa copie."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "I tuoi dati di viaggio su questo dispositivo verranno caricati sull’account iCloud a cui hai effettuato l’accesso ora. L’altro account conserva la sua copia."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このデバイスの旅行データが、現在サインインしているiCloudアカウントにアップロードされます。もう一方のアカウントのコピーはそのまま残ります。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 기기의 여행 데이터가 지금 로그인한 iCloud 계정에 업로드돼요. 다른 계정의 사본은 그대로 남아요."
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reisedataene dine på denne enheten lastes opp til iCloud-kontoen du er logget på nå. Den andre kontoen beholder sin kopi."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Je reisgegevens op dit apparaat worden geüpload naar het iCloud-account waarmee je nu bent ingelogd. Het andere account houdt zijn kopie."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Seus dados de viagem neste dispositivo serão enviados para a conta do iCloud em que você está conectado agora. A outra conta mantém a cópia dela."
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Os seus dados de viagem neste dispositivo serão enviados para a conta iCloud com que tem sessão iniciada agora. A outra conta mantém a sua cópia."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dina resedata på den här enheten laddas upp till det iCloud-konto du är inloggad på nu. Det andra kontot behåller sin kopia."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu aygıttaki seyahat verileriniz şu anda oturum açtığınız iCloud hesabına yüklenecek. Diğer hesap kendi kopyasını korur."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dữ liệu chuyến đi trên thiết bị này sẽ được tải lên tài khoản iCloud bạn đang đăng nhập. Tài khoản kia vẫn giữ bản sao của nó."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此设备上的旅行数据将上传到您当前登录的 iCloud 账户。另一个账户保留其副本。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此裝置上的旅行資料將上傳到您目前登入的 iCloud 帳號。另一個帳號會保留其副本。"
+          }
+        }
+      }
+    },
+    "settings.icloud.adopt-account.title" : {
+      "comment" : "Title of the confirmation before Travel Log syncs with a different iCloud account than before.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Synkroniser med denne iCloud-konto?"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mit diesem iCloud-Account synchronisieren?"
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Συγχρονισμός με αυτόν τον λογαριασμό iCloud;"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sync with this iCloud account?"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "¿Sincronizar con esta cuenta de iCloud?"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Synchroniser avec ce compte iCloud ?"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sincronizzare con questo account iCloud?"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このiCloudアカウントと同期しますか？"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 iCloud 계정과 동기화할까요?"
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Synkronisere med denne iCloud-kontoen?"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Synchroniseren met dit iCloud-account?"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sincronizar com esta conta do iCloud?"
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sincronizar com esta conta iCloud?"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Synkronisera med det här iCloud-kontot?"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu iCloud hesabıyla eşzamanlansın mı?"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Đồng bộ với tài khoản iCloud này?"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "要与此 iCloud 账户同步吗？"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "要與此 iCloud 帳號同步嗎？"
+          }
+        }
+      }
+    },
     "settings.icloud.footer" : {
       "comment" : "Footer of the Settings Tracking & Sync section explaining iCloud Sync.",
       "extractionState" : "extracted_with_value",
@@ -82530,6 +82538,348 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "iCloud 同步可在使用相同 iCloud 帳號的裝置間共享您的旅行資料。"
+          }
+        }
+      }
+    },
+    "settings.icloud.needs-update.title" : {
+      "comment" : "Settings heading above the list of iCloud items saved by a newer version of Travel Log.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Opdater Travel Log for at synkronisere:"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aktualisiere Travel Log, um zu synchronisieren:"
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ενημέρωσε το Travel Log για συγχρονισμό:"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Update Travel Log to sync:"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Actualiza Travel Log para sincronizar:"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mettez à jour Travel Log pour synchroniser :"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aggiorna Travel Log per sincronizzare:"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "同期するにはTravel Logをアップデートしてください："
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "동기화하려면 Travel Log를 업데이트하세요:"
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Oppdater Travel Log for å synkronisere:"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Werk Travel Log bij om te synchroniseren:"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Atualize o Travel Log para sincronizar:"
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Atualize o Travel Log para sincronizar:"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Uppdatera Travel Log för att synkronisera:"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Eşzamanlamak için Travel Log’u güncelleyin:"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cập nhật Travel Log để đồng bộ:"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "更新 Travel Log 以同步："
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "更新 Travel Log 以同步："
+          }
+        }
+      }
+    },
+    "settings.icloud.oversized.title" : {
+      "comment" : "Settings heading above the list of items too large for iCloud; they stay on this device.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "For stort til at synkronisere:"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zu groß zum Synchronisieren:"
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Πολύ μεγάλο για συγχρονισμό:"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Too large to sync:"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Demasiado grande para sincronizar:"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trop volumineux pour la synchronisation :"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Troppo grande per la sincronizzazione:"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "大きすぎて同期できません："
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "너무 커서 동기화할 수 없음:"
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "For stort til å synkronisere:"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Te groot om te synchroniseren:"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Grande demais para sincronizar:"
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Demasiado grande para sincronizar:"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "För stort för att synkronisera:"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Eşzamanlamak için çok büyük:"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Quá lớn để đồng bộ:"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "过大，无法同步："
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "過大，無法同步："
+          }
+        }
+      }
+    },
+    "settings.icloud.status.account-changed" : {
+      "comment" : "Settings note under the iCloud Sync toggle when another iCloud account is signed in; sync waits for confirmation.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Du er logget ind på en anden iCloud-konto end den, Travel Log synkroniserede med."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Du bist bei einem anderen iCloud-Account angemeldet als dem, mit dem Travel Log synchronisiert hat."
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Είσαι συνδεδεμένος σε διαφορετικό λογαριασμό iCloud από αυτόν με τον οποίο συγχρονιζόταν το Travel Log."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "You are signed in to a different iCloud account than the one Travel Log synced with."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Has iniciado sesión en una cuenta de iCloud distinta de la que Travel Log usaba para sincronizar."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vous êtes connecté à un autre compte iCloud que celui avec lequel Travel Log se synchronisait."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hai effettuato l’accesso a un account iCloud diverso da quello con cui Travel Log si sincronizzava."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Travel Logが同期していたものとは別のiCloudアカウントにサインインしています。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Travel Log가 동기화하던 계정과 다른 iCloud 계정에 로그인되어 있어요."
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Du er logget på en annen iCloud-konto enn den Travel Log synkroniserte med."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Je bent ingelogd met een ander iCloud-account dan het account waarmee Travel Log synchroniseerde."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Você está conectado a uma conta do iCloud diferente daquela com que o Travel Log sincronizava."
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tem sessão iniciada numa conta iCloud diferente daquela com que o Travel Log sincronizava."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Du är inloggad på ett annat iCloud-konto än det som Travel Log synkroniserade med."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Travel Log’un eşzamanladığı hesaptan farklı bir iCloud hesabında oturum açtınız."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bạn đang đăng nhập một tài khoản iCloud khác với tài khoản Travel Log đã đồng bộ."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "您登录的 iCloud 账户与 Travel Log 之前同步的账户不同。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "您登入的 iCloud 帳號與 Travel Log 先前同步的帳號不同。"
           }
         }
       }
@@ -82647,228 +82997,230 @@
         }
       }
     },
-    "settings.icloud.status.starts-next-launch" : {
-      "comment" : "Settings note under the iCloud Sync toggle when sync is on but this launch opened without iCloud.",
+    "settings.icloud.status.quota-exceeded" : {
+      "comment" : "Settings note under the iCloud Sync toggle when iCloud storage is full.",
+      "extractionState" : "extracted_with_value",
       "localizations" : {
         "da" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "iCloud-synkronisering starter, når du lukker Travel Log og åbner appen igen."
+            "value" : "Din iCloud-lagerplads er fuld. Ændringer bliver på denne enhed, indtil der er plads."
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Die iCloud-Synchronisierung startet, wenn du Travel Log schließt und wieder öffnest."
+            "value" : "Dein iCloud-Speicher ist voll. Änderungen bleiben auf diesem Gerät, bis wieder Platz ist."
           }
         },
         "el" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ο συγχρονισμός iCloud ξεκινά όταν κλείσεις το Travel Log και το ανοίξεις ξανά."
+            "value" : "Ο αποθηκευτικός σου χώρος iCloud είναι πλήρης. Οι αλλαγές μένουν σε αυτήν τη συσκευή μέχρι να υπάρξει χώρος."
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "iCloud Sync starts after you close Travel Log and open it again."
+            "value" : "Your iCloud storage is full. Changes stay on this device until there is space."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "La sincronización con iCloud empieza cuando cierres Travel Log y lo vuelvas a abrir."
+            "value" : "Tu almacenamiento de iCloud está lleno. Los cambios se quedan en este dispositivo hasta que haya espacio."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "La synchronisation iCloud démarre une fois que vous fermez Travel Log puis le rouvrez."
+            "value" : "Votre stockage iCloud est plein. Les modifications restent sur cet appareil jusqu’à ce qu’il y ait de la place."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "La sincronizzazione iCloud inizia dopo che chiudi Travel Log e lo riapri."
+            "value" : "Lo spazio di iCloud è esaurito. Le modifiche restano su questo dispositivo finché non c’è spazio."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "iCloud同期は、Travel Logを閉じてもう一度開くと始まります。"
+            "value" : "iCloudストレージがいっぱいです。空きができるまで、変更はこのデバイスに残ります。"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "iCloud 동기화는 Travel Log를 닫았다가 다시 열면 시작됩니다."
+            "value" : "iCloud 저장 공간이 가득 찼어요. 공간이 생길 때까지 변경 사항은 이 기기에 남아요."
           }
         },
         "nb" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "iCloud-synkronisering starter når du lukker Travel Log og åpner appen igjen."
+            "value" : "iCloud-lagringen din er full. Endringer blir værende på denne enheten til det er plass."
           }
         },
         "nl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "iCloud-synchronisatie start zodra je Travel Log sluit en opnieuw opent."
+            "value" : "Je iCloud-opslag is vol. Wijzigingen blijven op dit apparaat tot er ruimte is."
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "A sincronização com o iCloud começa quando você fechar o Travel Log e abri-lo de novo."
+            "value" : "Seu armazenamento do iCloud está cheio. As alterações ficam neste dispositivo até haver espaço."
           }
         },
         "pt-PT" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "A sincronização com o iCloud começa quando fechar o Travel Log e o abrir novamente."
+            "value" : "O seu armazenamento iCloud está cheio. As alterações ficam neste dispositivo até haver espaço."
           }
         },
         "sv" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "iCloud-synkroniseringen startar när du stänger Travel Log och öppnar appen igen."
+            "value" : "Ditt iCloud-lagringsutrymme är fullt. Ändringar stannar på den här enheten tills det finns plats."
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "iCloud Eşzamanlama, Travel Log'u kapatıp yeniden açtığınızda başlar."
+            "value" : "iCloud saklama alanınız dolu. Yer açılana kadar değişiklikler bu aygıtta kalır."
           }
         },
         "vi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Đồng bộ iCloud sẽ bắt đầu sau khi bạn đóng Travel Log và mở lại."
+            "value" : "Dung lượng iCloud của bạn đã đầy. Các thay đổi sẽ ở lại trên thiết bị này cho đến khi có chỗ trống."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "关闭 Travel Log 并重新打开后，iCloud 同步将开始。"
+            "value" : "您的 iCloud 储存空间已满。在有可用空间之前，更改将保留在此设备上。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "關閉 Travel Log 並重新開啟後，iCloud 同步就會開始。"
+            "value" : "您的 iCloud 儲存空間已滿。在有可用空間之前，變更會保留在此裝置上。"
           }
         }
       }
     },
-    "settings.icloud.status.stops-next-launch" : {
-      "comment" : "Settings note under the iCloud Sync toggle when sync is off but this launch still syncs.",
+    "settings.icloud.status.signed-out" : {
+      "comment" : "Settings note under the iCloud Sync toggle when the device has no iCloud account.",
+      "extractionState" : "extracted_with_value",
       "localizations" : {
         "da" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "iCloud-synkronisering stopper, når du lukker Travel Log og åbner appen igen."
+            "value" : "Log ind på iCloud for at synkronisere."
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Die iCloud-Synchronisierung endet, wenn du Travel Log schließt und wieder öffnest."
+            "value" : "Melde dich bei iCloud an, um zu synchronisieren."
           }
         },
         "el" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ο συγχρονισμός iCloud σταματά όταν κλείσεις το Travel Log και το ανοίξεις ξανά."
+            "value" : "Συνδέσου στο iCloud για συγχρονισμό."
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "iCloud Sync stops after you close Travel Log and open it again."
+            "value" : "Sign in to iCloud to sync."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "La sincronización con iCloud se detiene cuando cierres Travel Log y lo vuelvas a abrir."
+            "value" : "Inicia sesión en iCloud para sincronizar."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "La synchronisation iCloud s’arrête une fois que vous fermez Travel Log puis le rouvrez."
+            "value" : "Connectez-vous à iCloud pour synchroniser."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "La sincronizzazione iCloud si interrompe dopo che chiudi Travel Log e lo riapri."
+            "value" : "Accedi a iCloud per sincronizzare."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "iCloud同期は、Travel Logを閉じてもう一度開くと停止します。"
+            "value" : "同期するにはiCloudにサインインしてください。"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "iCloud 동기화는 Travel Log를 닫았다가 다시 열면 중지됩니다."
+            "value" : "동기화하려면 iCloud에 로그인하세요."
           }
         },
         "nb" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "iCloud-synkronisering stopper når du lukker Travel Log og åpner appen igjen."
+            "value" : "Logg på iCloud for å synkronisere."
           }
         },
         "nl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "iCloud-synchronisatie stopt zodra je Travel Log sluit en opnieuw opent."
+            "value" : "Log in bij iCloud om te synchroniseren."
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "A sincronização com o iCloud para quando você fechar o Travel Log e abri-lo de novo."
+            "value" : "Inicie sessão no iCloud para sincronizar."
           }
         },
         "pt-PT" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "A sincronização com o iCloud para quando fechar o Travel Log e o abrir novamente."
+            "value" : "Inicie sessão no iCloud para sincronizar."
           }
         },
         "sv" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "iCloud-synkroniseringen stoppas när du stänger Travel Log och öppnar appen igen."
+            "value" : "Logga in på iCloud för att synkronisera."
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "iCloud Eşzamanlama, Travel Log'u kapatıp yeniden açtığınızda durur."
+            "value" : "Eşzamanlamak için iCloud’a giriş yapın."
           }
         },
         "vi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Đồng bộ iCloud sẽ dừng sau khi bạn đóng Travel Log và mở lại."
+            "value" : "Đăng nhập iCloud để đồng bộ."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "关闭 Travel Log 并重新打开后，iCloud 同步将停止。"
+            "value" : "登录 iCloud 以进行同步。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "關閉 Travel Log 並重新開啟後，iCloud 同步就會停止。"
+            "value" : "登入 iCloud 以進行同步。"
           }
         }
       }
@@ -82982,6 +83334,120 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "正在等待首次同步。"
+          }
+        }
+      }
+    },
+    "settings.icloud.status.zone-purged" : {
+      "comment" : "Settings note under the iCloud Sync toggle after the user deleted the app's iCloud data.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dine Travel Log-data blev slettet fra iCloud, så iCloud-synkronisering blev slået fra."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Deine Travel Log-Daten wurden aus iCloud gelöscht, daher wurde die iCloud-Synchronisierung deaktiviert."
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Τα δεδομένα σου του Travel Log διαγράφηκαν από το iCloud, οπότε ο συγχρονισμός iCloud απενεργοποιήθηκε."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your Travel Log data was deleted from iCloud, so iCloud Sync turned off."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tus datos de Travel Log se eliminaron de iCloud, así que la sincronización con iCloud se desactivó."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vos données Travel Log ont été supprimées d’iCloud, la synchronisation iCloud a donc été désactivée."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "I tuoi dati di Travel Log sono stati eliminati da iCloud, quindi la sincronizzazione iCloud è stata disattivata."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Travel LogのデータがiCloudから削除されたため、iCloud同期はオフになりました。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Travel Log 데이터가 iCloud에서 삭제되어 iCloud 동기화가 꺼졌어요."
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Travel Log-dataene dine ble slettet fra iCloud, så iCloud-synkronisering ble slått av."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Je Travel Log-gegevens zijn uit iCloud verwijderd, dus iCloud-synchronisatie is uitgeschakeld."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Seus dados do Travel Log foram apagados do iCloud, então a sincronização com o iCloud foi desativada."
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Os seus dados do Travel Log foram apagados do iCloud, por isso a sincronização com o iCloud foi desativada."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dina Travel Log-data raderades från iCloud, så iCloud-synkronisering stängdes av."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Travel Log verileriniz iCloud’dan silindiği için iCloud Eşzamanlama kapatıldı."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dữ liệu Travel Log của bạn đã bị xóa khỏi iCloud nên Đồng bộ iCloud đã tắt."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "您的 Travel Log 数据已从 iCloud 删除，因此 iCloud 同步已关闭。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "您的 Travel Log 資料已從 iCloud 刪除，因此 iCloud 同步已關閉。"
           }
         }
       }
@@ -117586,118 +118052,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "此照片將不再顯示在這段旅程中。您可以稍後從「已隱藏的照片」中恢復。"
-          }
-        }
-      }
-    },
-    "This takes effect the next time you open Travel Log." : {
-      "localizations" : {
-        "da" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Dette træder i kraft, næste gang du åbner Travel Log."
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Dies wird beim nächsten Öffnen von Travel Log wirksam."
-          }
-        },
-        "el" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Αυτό θα ισχύσει την επόμενη φορά που θα ανοίξεις το Travel Log."
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "This takes effect the next time you open Travel Log."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Se aplicará la próxima vez que abra Travel Log."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ce réglage prendra effet à la prochaine ouverture de Travel Log."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "La modifica avrà effetto alla prossima apertura di Travel Log."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "次にTravel Logを開いたときに反映されます。"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "다음에 Travel Log를 열 때 적용돼요."
-          }
-        },
-        "nb" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Dette trer i kraft neste gang du åpner Travel Log."
-          }
-        },
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Dit wordt van kracht wanneer je Travel Log de volgende keer opent."
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "A alteração entrará em vigor na próxima vez que você abrir o Travel Log."
-          }
-        },
-        "pt-PT" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Esta alteração entra em vigor da próxima vez que abrir o Travel Log."
-          }
-        },
-        "sv" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Detta börjar gälla nästa gång du öppnar Travel Log."
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Bu, Travel Log'u bir sonraki açışınızda geçerli olur."
-          }
-        },
-        "vi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Thay đổi này có hiệu lực vào lần tới khi bạn mở Travel Log."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "此更改将在下次打开 Travel Log 时生效。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "此更改將在下次開啟 Travel Log 時生效。"
           }
         }
       }
@@ -152795,118 +153149,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "您可以稍後在「設定」中允許取用。"
-          }
-        }
-      }
-    },
-    "You can turn this on later in Settings." : {
-      "localizations" : {
-        "da" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Du kan slå dette til senere i Indstillinger."
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Sie können dies später in den Einstellungen aktivieren."
-          }
-        },
-        "el" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Μπορείς να το ενεργοποιήσεις αργότερα στις Ρυθμίσεις."
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "You can turn this on later in Settings."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Puede activarlo más adelante en Ajustes."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Vous pourrez activer cette option plus tard dans Réglages."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Puoi attivarlo in seguito da Impostazioni."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "後で「設定」からオンにできます。"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "나중에 설정에서 켤 수 있어요."
-          }
-        },
-        "nb" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Du kan slå dette på senere i Innstillinger."
-          }
-        },
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Je kunt dit later inschakelen via Instellingen."
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Você pode ativar isso depois em Ajustes."
-          }
-        },
-        "pt-PT" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Pode ativar esta opção mais tarde em Definições."
-          }
-        },
-        "sv" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Du kan aktivera detta senare i Inställningar."
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Bunu daha sonra Ayarlar'dan açabilirsiniz."
-          }
-        },
-        "vi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Bạn có thể bật tính năng này sau trong Cài đặt."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "您可以稍后在“设置”中开启此功能。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "您可以稍後在「設定」中開啟此功能。"
           }
         }
       }

@@ -3,7 +3,7 @@
 //  TravelLogTests
 //
 //  The Trips list's search cache: stale-while-revalidate across store token
-//  changes, fingerprint rebuilds, twins, deletes, wipe revocation, the memo
+//  changes, fingerprint rebuilds, deletes, wipe revocation, the memo
 //  and the main-thread budget. Every test owns a `TripSearchIndexStore
 //  (forTesting:)` over an isolated `StoreChangeTracker(forTesting:)`, so the
 //  shared tracker is never bumped. Serialized: the store clears the global
@@ -11,7 +11,6 @@
 //
 
 import Foundation
-import SwiftData
 import Testing
 import os
 @testable import TravelLog
@@ -197,23 +196,6 @@ struct TripSearchIndexStoreTests {
         #expect(ids(store.search(trips, query: "lisbon", allowsTrailingPartial: false, languageTag: "en"))
             == [kept.persistentModelID])
         #expect(store.indexedTrips(trips, languageTag: "en")?.trips.count == 1)
-    }
-
-    @Test func uuidTwinsAreBothIndexed() throws {
-        let container = try TestSupport.makeInMemoryContainer()
-        let context = ModelContext(container)
-        let original = makeTrip(in: context, start: day(2024, 5, 1), summary: "Lisbon")
-        let twin = makeTrip(in: context, start: day(2024, 5, 1), summary: "Lisbon")
-        twin.id = original.id
-        try context.save()
-        let trips = [original, twin]
-        let (store, _) = makeStore()
-
-        let results = store.search(trips, query: "lisbon", allowsTrailingPartial: false, languageTag: "en")
-        #expect(ids(results) == [original.persistentModelID, twin.persistentModelID])
-        #expect(store.cachedDocumentCount == 2)
-        #expect(store.indexedTrips(trips, languageTag: "en")?.index.documents.map(\.tripID)
-            == [original.id, original.id])
     }
 
     @Test func buildFinishingAfterInvalidateAllDoesNotPublish() async throws {

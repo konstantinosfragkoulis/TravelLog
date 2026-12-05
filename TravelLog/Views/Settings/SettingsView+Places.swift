@@ -6,7 +6,6 @@
 //
 
 import SwiftUI
-import SwiftData
 import CoreLocation
 import UIKit
 import UserNotifications
@@ -14,7 +13,6 @@ import Photos
 import PhotosUI
 import EventKit
 import UniformTypeIdentifiers
-import WidgetKit
 import WebKit
 import os.log
 
@@ -49,7 +47,6 @@ extension SettingsView {
                 _ = await AppDelegate.tripClassifier.generateTitlesStage(maxTripsPerCall: nil)
                 _ = await AppDelegate.tripTitleLocalizationService
                     .generateLocalizedTitlesStage(maxTripsPerCall: nil)
-                WidgetCenter.shared.reloadAllTimelines()
             case .refusedLastHome:
                 showLastHomeAlert = true
             case .failed:
@@ -623,7 +620,6 @@ struct HomeFormSheet: View {
                 _ = await AppDelegate.tripTitleLocalizationService
                     .generateLocalizedTitlesStage(maxTripsPerCall: nil)
                 StoreChangeTracker.shared.bump([.home, .stay, .trip])
-                WidgetCenter.shared.reloadAllTimelines()
                 // Heal changed membership immediately; unchanged fingerprints are a no-op.
                 await HomeAreaHealing.healIfNeeded()
             }
@@ -632,7 +628,6 @@ struct HomeFormSheet: View {
                 _ = await AppDelegate.tripClassifier.generateTitlesStage(maxTripsPerCall: nil)
                 _ = await AppDelegate.tripTitleLocalizationService
                     .generateLocalizedTitlesStage(maxTripsPerCall: nil)
-                WidgetCenter.shared.reloadAllTimelines()
             }
         }
 
@@ -642,29 +637,6 @@ struct HomeFormSheet: View {
 }
 
 // MARK: - Home save (gated write path)
-
-/// The physical rows a Settings edit of one Home or routine place id writes.
-enum SettingsPlaceTwins {
-    /// Every current row, or every row when none is current (ended on
-    /// another device while the sheet was open), so the edit still lands.
-    static func edited<Place>(_ rows: [Place], isCurrent: (Place) -> Bool) -> [Place] {
-        let current = rows.filter(isCurrent)
-        return current.isEmpty ? rows : current
-    }
-
-    /// The twin whose fields stand for the place where one row must
-    /// (the version's carry source): the earliest, then by place, so every
-    /// fetch order picks the same one.
-    static func baselineOrder(_ a: Home, _ b: Home) -> Bool {
-        (a.startedAt, a.latitude, a.longitude, a.radiusKm)
-            < (b.startedAt, b.latitude, b.longitude, b.radiusKm)
-    }
-
-    static func baselineOrder(_ a: RoutinePlace, _ b: RoutinePlace) -> Bool {
-        (a.startedAt, a.latitude, a.longitude, a.radiusMeters)
-            < (b.startedAt, b.latitude, b.longitude, b.radiusMeters)
-    }
-}
 
 /// Capture all HomeSaveWorker inputs before geocoding; no model crosses suspension.
 struct HomeSavePayload: Sendable {
@@ -832,28 +804,20 @@ enum HomeSaveWorker {
 
             case .edit(let homeID):
                 // Refetch by ID after suspension; if dedup deleted the target, its survivor already carries the data.
-                // Two devices restoring one backup leave same-id twins, and every
-                // physical row classifies: the edit writes all the current ones.
                 let id = homeID
                 let predicate = #Predicate<Home> { $0.id == id }
-                let twins = SettingsPlaceTwins.edited(
-                    try context.fetch(FetchDescriptor<Home>(predicate: predicate)), isCurrent: \.isCurrent)
-                guard let home = twins.min(by: SettingsPlaceTwins.baselineOrder) else {
+                guard let home = try context.fetch(FetchDescriptor<Home>(predicate: predicate)).first else {
                     return .noChange
                 }
 
                 let newLocation = CLLocation(latitude: payload.latitude, longitude: payload.longitude)
-                // Measured from the twin farthest from the new pin: a move past
-                // 1 km from any of them versions the place, so no old row keeps
-                // claiming its old area as current.
-                let distance = twins.map {
-                    CLLocation(latitude: $0.latitude, longitude: $0.longitude).distance(from: newLocation)
-                }.max() ?? 0
+                let distance = CLLocation(latitude: home.latitude, longitude: home.longitude)
+                    .distance(from: newLocation)
 
                 if distance > 1000 {
                     // Significant move: end the old record, create a new version so
                     // the old coordinates still classify historical stays.
-                    for twin in twins { twin.endedAt = payload.now }
+                    home.endedAt = payload.now
                     let oldHomeID = home.id
 
                     let newHome = Home(
@@ -877,25 +841,21 @@ enum HomeSaveWorker {
                     }
                 } else {
                     // Reconcile coverage changes against the refetched rows; label-only edits skip reconciliation.
-                    let needsReconcile = twins.contains {
-                        HomeSaveDecision.coverageChanged(
-                            oldLatitude: $0.latitude, oldLongitude: $0.longitude,
-                            oldRadiusKm: $0.radiusKm,
-                            newLatitude: payload.latitude, newLongitude: payload.longitude,
-                            newRadiusKm: payload.radiusKm
-                        )
-                    }
-                    for twin in twins {
-                        twin.label = payload.label
-                        twin.latitude = payload.latitude
-                        twin.longitude = payload.longitude
-                        twin.radiusKm = payload.radiusKm
-                        // Coalesce, don’t wipe: failed lookups change no stored metadata.
-                        twin.locality = payload.locality ?? twin.locality
-                        twin.administrativeArea = payload.administrativeArea ?? twin.administrativeArea
-                        twin.country = payload.country ?? twin.country
-                        twin.isoCountryCode = payload.isoCountryCode ?? twin.isoCountryCode
-                    }
+                    let needsReconcile = HomeSaveDecision.coverageChanged(
+                        oldLatitude: home.latitude, oldLongitude: home.longitude,
+                        oldRadiusKm: home.radiusKm,
+                        newLatitude: payload.latitude, newLongitude: payload.longitude,
+                        newRadiusKm: payload.radiusKm
+                    )
+                    home.label = payload.label
+                    home.latitude = payload.latitude
+                    home.longitude = payload.longitude
+                    home.radiusKm = payload.radiusKm
+                    // Coalesce, don’t wipe: failed lookups change no stored metadata.
+                    home.locality = payload.locality ?? home.locality
+                    home.administrativeArea = payload.administrativeArea ?? home.administrativeArea
+                    home.country = payload.country ?? home.country
+                    home.isoCountryCode = payload.isoCountryCode ?? home.isoCountryCode
                     if needsReconcile {
                         reconcileHomeID = home.id
                     }
@@ -1116,7 +1076,6 @@ struct RoutinePlaceFormSheet: View {
                     _ = await AppDelegate.tripTitleLocalizationService
                         .generateLocalizedTitlesStage(maxTripsPerCall: nil)
                     StoreChangeTracker.shared.bump([.routinePlace, .stay, .trip])
-                    WidgetCenter.shared.reloadAllTimelines()
                 }
             }
 
@@ -1190,33 +1149,27 @@ enum RoutinePlaceSaveWorker {
         case .edit(let placeID):
             let id = placeID
             let predicate = #Predicate<RoutinePlace> { $0.id == id }
-            let twins: [RoutinePlace]
+            let fetched: RoutinePlace?
             do {
-                // Every current same-id twin (two devices restoring one backup):
-                // each physical row classifies, so the edit writes them all.
-                twins = SettingsPlaceTwins.edited(
-                    try context.fetch(FetchDescriptor<RoutinePlace>(predicate: predicate)),
-                    isCurrent: \.isCurrent)
+                fetched = try context.fetch(FetchDescriptor<RoutinePlace>(predicate: predicate)).first
             } catch {
                 // A failed read is not absence; nothing is mutated yet.
                 settingsLogger.error("Routine-place edit fetch failed: \(error.localizedDescription)")
                 return .failure
             }
             // Deleted meanwhile: nothing to change.
-            guard let place = twins.min(by: SettingsPlaceTwins.baselineOrder) else {
+            guard let place = fetched else {
                 return Result(reconcileID: nil, failed: false)
             }
 
             let newLocation = CLLocation(latitude: payload.latitude, longitude: payload.longitude)
-            // From the farthest twin, as for Homes.
-            let distance = twins.map {
-                CLLocation(latitude: $0.latitude, longitude: $0.longitude).distance(from: newLocation)
-            }.max() ?? 0
+            let distance = CLLocation(latitude: place.latitude, longitude: place.longitude)
+                .distance(from: newLocation)
 
             if distance > 500 {
                 // Significant move: end the old record, create a new version so
                 // the old coordinates still classify historical stays.
-                for twin in twins { twin.endedAt = payload.now }
+                place.endedAt = payload.now
 
                 let newPlace = RoutinePlace(
                     label: payload.label,
@@ -1229,20 +1182,16 @@ enum RoutinePlaceSaveWorker {
             } else {
                 // Minor edit — update in place. Coverage changes reconcile;
                 // a label-only edit does not.
-                let coverageChanged = twins.contains {
-                    HomeSaveDecision.coverageChanged(
-                        oldLatitude: $0.latitude, oldLongitude: $0.longitude,
-                        oldRadiusKm: $0.radiusMeters / 1000.0,
-                        newLatitude: payload.latitude, newLongitude: payload.longitude,
-                        newRadiusKm: payload.radiusMeters / 1000.0
-                    )
-                }
-                for twin in twins {
-                    twin.label = payload.label
-                    twin.latitude = payload.latitude
-                    twin.longitude = payload.longitude
-                    twin.radiusMeters = payload.radiusMeters
-                }
+                let coverageChanged = HomeSaveDecision.coverageChanged(
+                    oldLatitude: place.latitude, oldLongitude: place.longitude,
+                    oldRadiusKm: place.radiusMeters / 1000.0,
+                    newLatitude: payload.latitude, newLongitude: payload.longitude,
+                    newRadiusKm: payload.radiusMeters / 1000.0
+                )
+                place.label = payload.label
+                place.latitude = payload.latitude
+                place.longitude = payload.longitude
+                place.radiusMeters = payload.radiusMeters
                 if coverageChanged { reconcileID = place.id }
             }
         }

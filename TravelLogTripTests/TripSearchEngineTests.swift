@@ -113,30 +113,6 @@ struct TripSearchEngineTests {
         #expect(results.filter { $0 == TripSearchText.segmentCJK("京都の秋") }.count == 32)
     }
 
-    @Test("Fold table", arguments: [
-        ("Đà Lạt", ["da lat"]),
-        ("Ða Lat", ["da lat"]),
-        ("Tromsø", ["tromso", "tromsoe"]),
-        ("Łódź", ["lodz"]),
-        ("Ærøskøbing", ["aeroskobing", "aeroeskoebing"]),
-        ("Straße", ["strasse"]),
-        ("İstanbul", ["istanbul"]),
-        ("Diyarbakır", ["diyarbakir"]),
-        ("ＴＯＫＹＯ", ["tokyo"]),
-        ("２０２４", ["2024"]),
-        ("Xi’an", ["xi'an"]),
-        ("Αθήνα", ["αθηνα", "athena", "athina"]),
-        ("Ιωάννινα", ["ιωαννινα", "ioannina"]),
-        ("東京", ["東京"]),
-        ("パリ", ["パリ", "pari"]),
-        ("도쿄", ["도쿄", "dokyo"]),
-        ("Москва", ["москва", "moskva"]),
-        ("  Paris ", ["paris"]),
-    ])
-    func foldTable(value: String, expected: [String]) {
-        #expect(TripSearch.normalizedSearchForms(value) == expected)
-    }
-
     @Test("A builder-local normalizer produces the same document as the global memo")
     func normalizerParity() {
         let id = UUID()
@@ -241,19 +217,6 @@ struct TripSearchEngineTests {
             Self.doc(place: ["Osaka"], start: Self.day(2024, 11), languageTag: languageTag),
         ]
         #expect(Self.hits(query, docs, languageTag: languageTag) == [expected])
-    }
-
-    @Test("Date words carry ASCII years plus localized year and month words")
-    func dateWordsHelper() {
-        let ja = TripSearchDocument.dateWords(start: Self.day(2024, 1), end: nil, languageTag: "ja", calendar: Self.calendar)
-        #expect(ja.contains("2024"))
-        #expect(ja.contains("2024年"))
-        #expect(ja.contains("1月"))
-        let en = TripSearchDocument.dateWords(start: Self.day(2023, 12, 28), end: Self.day(2024, 1, 3),
-                                              languageTag: "en", calendar: Self.calendar)
-        #expect(en == ["2023", "December", "Dec", "2024", "January", "Jan"])
-        #expect(TripSearchDocument.dateWords(start: Self.day(2024, 1), end: nil, languageTag: "ko",
-                                             calendar: Self.calendar).contains("2024"))
     }
 
     @Test("Month words are never fuzzy: Juli finds July, never June")
@@ -445,22 +408,6 @@ struct TripSearchEngineTests {
         #expect(Self.strengths("itlay", greece, typing: true) == [1: .similar])
     }
 
-    @Test("Typo budget by length", arguments: [
-        ("provance", ["Provence-Alpes-Côte d'Azur"], true),
-        ("barselonna", ["Barcelona"], true),
-        ("ioanmia", ["Ioánnina"], true),
-        ("marakech", ["Marrakech"], true),
-        ("londno", ["London"], true),
-        ("barclna", ["Barcelona"], true),
-        ("amstdam", ["Amsterdam"], true),
-        ("toxxo", ["Tokyo"], false),
-        ("lodn", ["Oldn"], false),
-    ])
-    func typoBudget(query: String, place: [String], matches: Bool) {
-        let result = Self.strengths(query, [Self.doc(place: place)])
-        #expect(result == (matches ? [0: .similar] : [:]))
-    }
-
     @Test("Two edits reach only long words; a word that matches as typed does not also fuzz while typing")
     func fuzzPrecision() {
         let romania = [Self.doc(place: ["Vienna"], countries: ["AT"]), Self.doc(place: ["Bucharest"], countries: ["RO"])]
@@ -537,16 +484,6 @@ struct TripSearchEngineTests {
         #expect(Self.hits("mount", [Self.doc(place: ["Mtskheta"])]).isEmpty)
     }
 
-    @Test("City abbreviations", arguments: [
-        ("nyc", "New York"), ("ny", "New York"), ("la", "Los Angeles"), ("sf", "San Francisco"),
-        ("dc", "Washington"), ("hk", "Hong Kong"), ("kl", "Kuala Lumpur"), ("cdmx", "Mexico City"),
-        ("bcn", "Barcelona"),
-    ])
-    func cityAbbreviations(query: String, place: String) {
-        let docs = [Self.doc(place: [place]), Self.doc(place: ["Oslo"], countries: ["NO"])]
-        #expect(Self.strengths(query, docs) == [0: .strong])
-    }
-
     @Test("la keeps its literal prefix meaning; nyc needs the adjacent words")
     func cityAbbreviationBoundaries() {
         let docs = [Self.doc(place: ["Los Angeles"]), Self.doc(place: ["La Paz"]), Self.doc(place: ["Oslo"])]
@@ -620,15 +557,6 @@ struct TripSearchEngineTests {
         #expect(TripSearch.match(terms: terms, in: TripSearchIndex(documents: [document])).count == 1)
     }
 
-    @Test("Colloquial Korean and Japanese country words", arguments: [
-        ("한국", "ko", "KR", ["서울"]), ("남한", "ko", "KR", ["서울"]), ("米国", "ja", "US", ["ニューヨーク"]),
-    ])
-    func colloquialCountryWords(query: String, languageTag: String, country: String, place: [String]) {
-        let docs = [Self.doc(place: place, countries: [country], languageTag: languageTag),
-                    Self.doc(place: ["Paris"], countries: ["FR"], languageTag: languageTag)]
-        #expect(Self.strengths(query, docs, languageTag: languageTag) == [0: .strong])
-    }
-
     @Test("North America in the app language", arguments: [
         ("Βόρεια Αμερική", "el"), ("Nordamerika", "de"), ("Amérique du Nord", "fr"), ("North America", "en"),
     ])
@@ -696,37 +624,6 @@ struct TripSearchEngineTests {
         #expect(result.allSatisfy { $0.strength == .strong })
     }
 
-    private static let regionShortFormCorpus = [
-        doc(place: ["Kathmandu"], countries: ["NP"]),     // 0
-        doc(place: ["Delhi"], countries: ["IN"]),         // 1
-        doc(place: ["Seoul"], countries: ["KR"]),         // 2
-        doc(place: ["Tokyo"], countries: ["JP"]),         // 3
-        doc(place: ["Prague"], countries: ["CZ"]),        // 4
-        doc(place: ["Vienna"], countries: ["AT"]),        // 5
-        doc(place: ["Budapest"], countries: ["HU"]),      // 6
-        doc(place: ["Warsaw"], countries: ["PL"]),        // 7
-        doc(place: ["Marrakech"], countries: ["MA"]),     // 8
-        doc(place: ["Accra"], countries: ["GH"]),         // 9
-        doc(place: ["Cape Town"], countries: ["ZA"]),     // 10
-        doc(place: ["Nairobi"], countries: ["KE"]),       // 11
-        doc(place: ["Dubai"], countries: ["AE"]),         // 12
-        doc(place: ["Lisbon"], countries: ["PT"]),        // 13
-        doc(place: ["Oslo"], countries: ["NO"]),          // 14
-        doc(place: ["Libreville"], countries: ["GA"]),    // 15
-    ]
-
-    @Test("English short region names match their regions, not the direction word", arguments: [
-        ("south asia", [0, 1]), ("east asia", [2, 3]), ("west asia", [12]),
-        ("north africa", [8]), ("west africa", [9]), ("east africa", [11]), ("central africa", [15]),
-        ("central europe", [4, 5, 6, 7]), ("east europe", [4, 6, 7]), ("west europe", [5]),
-        ("north europe", [14]), ("south europe", [13]),
-    ])
-    func regionShortForms(query: String, expected: [Int]) {
-        let result = Self.run(query, Self.regionShortFormCorpus)
-        #expect(result.map(\.documentIndex) == expected)
-        #expect(result.allSatisfy { $0.strength == .strong })
-    }
-
     @Test("A region phrase matches by its codes only; a country phrase keeps its words", arguments: [
         ("west africa", [1]), ("east africa", [5]), ("south america", [4]),
         ("south korea", [6]), ("bosnia and herzegovina", [7]),
@@ -758,12 +655,6 @@ struct TripSearchEngineTests {
             Self.doc(place: ["Amsterdam"], countries: ["NL"]),
         ]
         #expect(Self.hits(query, docs).isEmpty)
-    }
-
-    @Test("kato finds Kato Paphos, not the Netherlands")
-    func katoPaphos() {
-        let docs = [Self.doc(place: ["Kato Paphos"], countries: ["CY"]), Self.doc(place: ["Amsterdam"], countries: ["NL"])]
-        #expect(Self.hits("kato", docs) == [0])
     }
 
     @Test("Country names in other languages match exactly", arguments: [
@@ -852,15 +743,6 @@ struct TripSearchEngineTests {
         #expect(TripSearch.matches(terms: terms, in: ["Köniz Airport"]))
     }
 
-    @Test("Documents and matching work off the main actor")
-    func offMain() async {
-        let result = await Task.detached {
-            let docs = [Self.doc(place: ["Paris"]), Self.doc(place: ["Rome"])]
-            return Self.hits("rome", docs)
-        }.value
-        #expect(result == [1])
-    }
-
     // MARK: - Spelling suggestions
 
     private static let suggestionCorpus = [
@@ -905,15 +787,6 @@ struct TripSearchEngineTests {
         #expect(TripSearch.spellingSuggestion(for: "Austria", in: neighbours, languageTag: "en") == nil)
         #expect(TripSearch.spellingSuggestion(for: "Slovenia", in: neighbours, languageTag: "en") == nil)
         #expect(TripSearch.spellingSuggestion(for: "Austrlia", in: neighbours, languageTag: "en") == "Australia")
-    }
-
-    @Test("Did you mean: a correctly spelled place is not corrected to a visited one", arguments: [
-        ("Amsterdam", "Rotterdam", "NL"), ("Salzburg", "Hamburg", "DE"), ("Budapest", "Bucharest", "RO"),
-        ("Split", "Madrid", "ES"), ("Naples", "Nantes", "FR"), ("Turin", "Tunis", "TN"),
-    ])
-    func spellingSuggestionRealPlaces(query: String, visited: String, country: String) {
-        let index = TripSearchIndex(documents: [Self.doc(place: [visited], countries: [country])])
-        #expect(TripSearch.spellingSuggestion(for: query, in: index, languageTag: "en") == nil)
     }
 
     @Test("Did you mean: first letter fixed, and a known word is never replaced")

@@ -7,9 +7,7 @@
 
 import Foundation
 import CryptoKit
-import SwiftData
 import CoreLocation
-import WidgetKit
 import os.log
 
 extension TripClassifier {
@@ -106,9 +104,6 @@ extension TripClassifier {
             for stay in covered {
                 for trip in rules.coveredByDates(stay) { cover(trip) }
             }
-            // Every row of a kept id: a twin goes with its id.
-            let keptIDs = Set(trips.filter { kept.contains(ObjectIdentifier($0)) }.map(\.id))
-            for trip in trips where keptIDs.contains(trip.id) { kept.insert(ObjectIdentifier(trip)) }
         }
         let affected = trips.filter { covering.contains($0.id) }
 

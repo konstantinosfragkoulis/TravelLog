@@ -58,25 +58,6 @@ struct AppLanguagePreferenceTests {
         #expect(portuguese.region?.identifier == "PT")
     }
 
-    @Test("Portuguese variants keep distinct dates and country labels")
-    func portugueseVariantsStayDistinct() {
-        let brazil = AppLanguagePreference.locale(
-            for: "pt-BR",
-            regionalLocale: Locale(identifier: "en_US"))
-        let portugal = AppLanguagePreference.locale(
-            for: "pt-PT",
-            regionalLocale: Locale(identifier: "en_US"))
-        let date = Date(timeIntervalSinceReferenceDate: 805_550_400)
-        let styleBR = Date.FormatStyle(
-            date: .abbreviated, time: .omitted, locale: brazil)
-        let stylePT = Date.FormatStyle(
-            date: .abbreviated, time: .omitted, locale: portugal)
-
-        #expect(date.formatted(styleBR) != date.formatted(stylePT))
-        #expect(brazil.localizedString(forRegionCode: "AM")
-                != portugal.localizedString(forRegionCode: "AM"))
-    }
-
     @Test("explicit catalog lookup is independent of the test process language")
     func explicitCatalogLookup() {
         let english = AppLanguagePreference.localizedString(

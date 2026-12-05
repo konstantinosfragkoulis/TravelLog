@@ -4,7 +4,6 @@
 //
 
 import Foundation
-import SwiftData
 import CoreLocation
 import os.log
 
@@ -52,8 +51,8 @@ nonisolated enum PlacesDeduplicator {
         category: "PlacesDeduplicator"
     )
 
-    /// Single-flight per container, as `YearWrappedDeduplicator` keys it: the app
-    /// has one container, and tests on separate containers never collide.
+    /// Single-flight per container: the app has one container, and tests on
+    /// separate containers never collide.
     private static let runningContainers = OSAllocatedUnfairLock(initialState: Set<ObjectIdentifier>())
 
     #if DEBUG
@@ -222,7 +221,7 @@ nonisolated enum PlacesDeduplicator {
     /// geocode fields). Does NOT save — the caller saves once and logs the
     /// returned loser→survivor pairs (one per deleted row).
     /// Internal so the JSON importer can collapse its transient onboarding
-    /// Home twin before deciding whether restored title artifacts still match
+    /// Home duplicate before deciding whether restored title artifacts still match
     /// the final prompt context. The caller owns the surrounding transaction.
     static func deduplicateHomes(in context: ModelContext) throws -> [HomeAlias] {
         let active = try context.fetch(FetchDescriptor<Home>(
@@ -241,13 +240,6 @@ nonisolated enum PlacesDeduplicator {
             // other's pick (delete-war to zero active homes). `id` never
             // changes after insert, so every device agrees.
             let survivor = members.min { $0.id.uuidString < $1.id.uuidString }!
-            // Safety net (matches HexVisitDeduplicator): if the survivor isn't
-            // uniquely determined (shared id), skip rather than risk converging
-            // to zero. With distinct ids this never fires.
-            if members.filter({ $0.id == survivor.id }).count > 1 {
-                logger.info("Skipped a home group with no uniquely-determined survivor (shared id).")
-                continue
-            }
             // Deterministic DONOR order: the nil-fill fields
             // below take the FIRST donor carrying a value, and `members`
             // rides an unsorted fetch — two devices could absorb different
@@ -329,12 +321,8 @@ nonisolated enum PlacesDeduplicator {
         for group in proximityGroups(active.map { ($0.latitude, $0.longitude) },
                                      thresholdMeters: routineProximityMeters) {
             let members = group.map { active[$0] }
-            // Same immutable-id survivor + ambiguous-id safety net as homes.
+            // Same immutable-id survivor as homes.
             let survivor = members.min { $0.id.uuidString < $1.id.uuidString }!
-            if members.filter({ $0.id == survivor.id }).count > 1 {
-                logger.info("Skipped a routine-place group with no uniquely-determined survivor (shared id).")
-                continue
-            }
             // Same deterministic donor order as the Home loop.
             let donors = members
                 .filter { $0.id != survivor.id }

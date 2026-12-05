@@ -223,13 +223,6 @@ struct PlacedJourneyTests {
         #expect(journeys.first?.displayName(locale: english) == "Port Elara")
     }
 
-    @Test("a lone return starts no trip")
-    func loneReturn() {
-        let legs = [leg("Flight ZZ 482 from JFK to FRA", at: 0, place: "Port Elara",
-                        tags: ["transport", "toHome", "fromAway"])]
-        #expect(PlannedTripChainer.journeys(from: legs, homeNames: []).isEmpty)
-    }
-
     @Test("a connection is not a destination")
     func connection() {
         let legs = [

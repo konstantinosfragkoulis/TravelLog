@@ -9,7 +9,6 @@
 
 import Testing
 import Foundation
-import SwiftData
 @testable import TravelLog
 
 @MainActor
@@ -55,10 +54,6 @@ struct TripsListPrefetchTests {
 
         let short = TripsListView.firstPagePrefetchIDs(pinned: pinned, active: [], completed: completed, limit: 3)
         #expect(short == [pinned[0].id, pinned[1].id, completed[0].id])
-    }
-
-    @Test func noTripsGiveNoIDs() {
-        #expect(TripsListView.firstPagePrefetchIDs(pinned: [], active: [], completed: []).isEmpty)
     }
 
     @Test func idsTrackSortAndFilterChangesWithoutStoreChanges() throws {

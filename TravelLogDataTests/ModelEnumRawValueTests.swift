@@ -164,12 +164,6 @@ struct ModelEnumRawValueTests {
         #expect(!c.systemImage.isEmpty)
     }
 
-    @Test("TransitMode.automotive maps to Driving / car.fill (representative arm)")
-    func transitModeAutomotiveMapping() {
-        #expect(TransitMode.automotive.displayName == "Driving")
-        #expect(TransitMode.automotive.systemImage == "car.fill")
-    }
-
     @Test("StayWeather.Condition systemImage non-empty for every case",
           arguments: StayWeather.Condition.allCases)
     func stayWeatherConditionSystemImageTotal(c: StayWeather.Condition) {

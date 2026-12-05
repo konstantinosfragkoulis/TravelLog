@@ -10,7 +10,6 @@
 //
 
 import Foundation
-import SwiftData
 @testable import TravelLog
 
 @MainActor

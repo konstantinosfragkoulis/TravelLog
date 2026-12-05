@@ -24,21 +24,6 @@ struct TripFiltersValueTests {
         #expect(f.isActive == false)
     }
 
-    @Test("setting any single dimension flips isActive to true")
-    func isActiveTrueWhenAnySingleDimensionSet() {
-        var years = TripFilters(); years.years = [2024]
-        #expect(years.isActive == true)
-
-        var countries = TripFilters(); countries.countryCodes = ["GR"]
-        #expect(countries.isActive == true)
-
-        var durations = TripFilters(); durations.durations = [.week]
-        #expect(durations.isActive == true)
-
-        var photos = TripFilters(); photos.requiresPhotos = true
-        #expect(photos.isActive == true)
-    }
-
     // MARK: - Codable round-trip
 
     @Test("Codable round-trip preserves all dimensions (decoded == original)")

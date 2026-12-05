@@ -6,7 +6,6 @@
 //
 
 import SwiftUI
-import SwiftData
 import TipKit
 import os.log
 
@@ -16,11 +15,6 @@ struct TravelLogApp: App {
     @UIApplicationDelegateAdaptor(AppDelegate.self) var appDelegate
  
     init() {
-        #if DEBUG
-        if ProcessInfo.processInfo.arguments.contains(AppDelegate.initializeCloudKitSchemaArgument) {
-            AppDelegate.initializeCloudKitSchemaAndExit()
-        }
-        #endif
         do {
             try Tips.configure([.displayFrequency(.daily)])
         } catch {

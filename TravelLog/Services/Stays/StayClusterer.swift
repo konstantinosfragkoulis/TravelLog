@@ -6,15 +6,20 @@
 //
 
 import Foundation
-import SwiftData
 import CoreLocation
 import SwiftH3
 import os.log
 
 /// Clusters consecutive `LocationPing` records into `Stay` records.
 /// SLC silence leaves endTime at the last ping; closing extends it toward the midpoint, bounded by maxStayExtensionSeconds.
-@ModelActor
-actor StayClusterer {
+actor StayClusterer: ModelActor {
+    nonisolated let modelContainer: ModelContainer
+    let modelContext: ModelContext
+
+    init(modelContainer: ModelContainer) {
+        self.modelContainer = modelContainer
+        modelContext = ModelContext(modelContainer)
+    }
 
     typealias PendingLocality = (id: UUID, latitude: Double, longitude: Double)
 

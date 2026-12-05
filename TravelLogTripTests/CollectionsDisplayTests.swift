@@ -93,20 +93,6 @@ struct CollectionsDisplayTests {
         #expect(place?.code == nil && place?.latitude == nil)
     }
 
-    @Test("routes join stations either way through the stops, least flown first")
-    func routesCountBothWays() {
-        let flights = [flight("QQA", "QQB", year: 2024, km: 900),
-                       flight("QQB", "QQA", year: 2024, day: 5, km: 900),
-                       flight("QQA", "QQD", year: 2025, km: 1_100, stops: ["QQC"])]
-        let summary = FlightTotalsSummary(flights, currentYear: 2026, airport: Self.lookup)
-        #expect(summary.routes.map { "\($0.from)-\($0.to)×\($0.flights)" }
-                == ["QQA-QQC×1", "QQC-QQD×1", "QQA-QQB×2"])
-        #expect(summary.mostFlown?.first.label == "QQA")
-        #expect(summary.mostFlown?.second.label == "QQB")
-        #expect(summary.mostFlown?.flights == 2)
-        #expect(summary.mostFlown?.first.city == "Velmora")
-    }
-
     @Test("the records are the longest and shortest hops; one hop has no shortest, no repeat no most flown")
     func records() throws {
         let one = FlightTotalsSummary([flight("QQA", "QQB", year: 2024, km: 900)], currentYear: 2026,

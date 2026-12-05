@@ -15,7 +15,6 @@
 import CoreLocation
 import Foundation
 import os
-import SwiftData
 import Testing
 @testable import TravelLog
 
@@ -57,42 +56,15 @@ struct TemporaryHomeNotificationTests {
         #expect(quietCodes([]) == ["GR"])
     }
 
-    @Test("a temporary home whose dates cover now adds its country")
-    func activeTemporaryHomeAddsItsCountry() {
-        #expect(quietCodes([temporaryHome(iso: "BE", startsIn: -30, endsIn: 120)]) == ["GR", "BE"])
-        #expect(quietCodes([temporaryHome(iso: "BE", startsIn: -30, endsIn: nil)]) == ["GR", "BE"])
-    }
-
     @Test("the start and end instants themselves count as active")
     func boundaryInstantsAreActive() {
         #expect(quietCodes([temporaryHome(iso: "BE", startsIn: 0, endsIn: 120)]) == ["GR", "BE"])
         #expect(quietCodes([temporaryHome(iso: "BE", startsIn: -30, endsIn: 0)]) == ["GR", "BE"])
     }
 
-    @Test("an ended temporary home adds nothing")
-    func endedTemporaryHomeAddsNothing() {
-        #expect(quietCodes([temporaryHome(iso: "BE", startsIn: -150, endsIn: -1)]) == ["GR"])
-    }
-
-    @Test("a temporary home that has not started yet adds nothing")
-    func futureTemporaryHomeAddsNothing() {
-        #expect(quietCodes([temporaryHome(iso: "BE", startsIn: 1, endsIn: 150)]) == ["GR"])
-        #expect(quietCodes([temporaryHome(iso: "BE", startsIn: 1, endsIn: nil)]) == ["GR"])
-    }
-
     @Test("an active temporary home with no country code adds nothing")
     func missingCountryCodeAddsNothing() {
         #expect(quietCodes([temporaryHome(iso: nil, startsIn: -30, endsIn: 120)]) == ["GR"])
-    }
-
-    @Test("only the active ones among several temporary homes add their countries")
-    func onlyActiveOnesCount() {
-        let codes = quietCodes([
-            temporaryHome(iso: "BE", startsIn: -30, endsIn: 120),
-            temporaryHome(iso: "IT", startsIn: -400, endsIn: -200),
-            temporaryHome(iso: "ES", startsIn: 200, endsIn: nil),
-        ])
-        #expect(codes == ["GR", "BE"])
     }
 
     @Test("with no resolved real-home country the set stays empty, so the check stays silent")

@@ -6,7 +6,6 @@
 //
 
 import Foundation
-import SwiftData
 import CoreLocation
 import WidgetKit
 import os.log
@@ -842,7 +841,8 @@ extension PingRecorder {
             guard !trip.isDeleted else { continue }
             widenDates(of: trip)
             guard TripTitleStore.mayDeriveSummary(
-                holdsNamedStays: TripTitleStore.heldItsNamedStays(snapshot), hydrating: &hydrating) else {
+                holdsNamedStays: TripTitleStore.heldItsNamedStays(snapshot), hydrating: &hydrating,
+                in: modelContext.container) else {
                 deferred = true
                 continue
             }

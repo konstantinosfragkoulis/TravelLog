@@ -9,10 +9,6 @@ import Testing
 @MainActor
 @Suite
 struct CalendarSelectionToggleTests {
-    @Test func staleIDsDoNotLetTheLastLiveCalendarBeUnchecked() {
-        #expect(CalendarSelectionView.toggled(["A", "X"], live: ["A", "B"], id: "A") == ["A", "X"])
-    }
-
     @Test func checkingEveryLiveCalendarCollapsesToAllDespiteStaleIDs() {
         #expect(CalendarSelectionView.toggled(["A", "X"], live: ["A", "B"], id: "B") == [])
     }

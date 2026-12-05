@@ -12,22 +12,21 @@
 
 import Foundation
 import os
-import SwiftData
 import Testing
 @testable import TravelLog
 
 // MARK: - Shared fixture
 
-/// One semester in Brussels with Athens as the real Home, all in UTC:
-/// an earlier trip to Rome, a stay at the base, an Ieper weekend, a
+/// One semester in Port Elara with Placeville as the real Home, all in UTC:
+/// an earlier trip to Marenza, a stay at the base, a Lantern Bay weekend, a
 /// visit-backed single-ping weekend home, and a final return.
 /// The temporary home's dates cover the residence.
 @MainActor
 enum SemesterFixture {
-    static let athens = (lat: 37.9838, lon: 23.7275)
-    static let brussels = (lat: 50.8275, lon: 4.2886)
-    static let ieper = (lat: 50.8515, lon: 2.8861)
-    static let rome = (lat: 41.8934, lon: 12.4346)
+    static let placeville = (lat: 35.8, lon: 23.9)
+    static let elara = (lat: 46.478, lon: 2.444)
+    static let lanternBay = (lat: 46.503, lon: 1.157)
+    static let marenza = (lat: 37.584, lon: 10.091)
 
     static let utc = TimeZone(secondsFromGMT: 0)!
 
@@ -45,10 +44,10 @@ enum SemesterFixture {
     /// A moment after everything in the fixture, still inside 2025.
     static let now = at(2025, 12, 31, 18)
 
-    /// Rome 18 to 21 January and Ieper 30 July to 1 August: 7 dates.
+    /// Marenza 18 to 21 January and Lantern Bay 30 July to 1 August: 7 dates.
     static let travelling = days(2025, 1, 18...21).union(days(2025, 7, 30...31).union(days(2025, 8, 1...1)))
     /// 22 July to 22 August and 26 August to 3 November, minus the
-    /// Ieper dates: 99 dates. The weekend in Athens and everything
+    /// Lantern Bay dates: 99 dates. The weekend in Placeville and everything
     /// from the final return on are neither staying nor away.
     static let staying = days(2025, 7, 22...29).union(days(2025, 8, 2...19))
         .union(days(2025, 8, 20...22)).union(days(2025, 8, 26...31).union(days(2025, 9, 1...19)))
@@ -90,34 +89,34 @@ enum SemesterFixture {
     @discardableResult
     static func seed(_ container: ModelContainer) throws -> UUID {
         let context = ModelContext(container)
-        let home = Home(label: "Home", latitude: athens.lat, longitude: athens.lon,
+        let home = Home(label: "Home", latitude: placeville.lat, longitude: placeville.lon,
                         radiusKm: 25, startedAt: at(2020, 1, 1))
         home.isoCountryCode = "GR"
         context.insert(home)
         let base = TemporaryHome(
-            label: "Erasmus", latitude: brussels.lat, longitude: brussels.lon,
+            label: "Semester", latitude: elara.lat, longitude: elara.lon,
             startedAt: at(2025, 7, 21, 0), endedAt: at(2025, 11, 8, 23))
-        base.isoCountryCode = "BE"
+        base.isoCountryCode = "FR"
         context.insert(base)
 
-        let romeTrip = trip(context, from: at(2025, 1, 18, 9), to: at(2025, 1, 21, 17), codes: "IT")
-        stay(context, .destination, at: rome, iso: "IT",
-             from: at(2025, 1, 18, 9), to: at(2025, 1, 21, 17), trip: romeTrip)
+        let marenzaTrip = trip(context, from: at(2025, 1, 18, 9), to: at(2025, 1, 21, 17), codes: "IT")
+        stay(context, .destination, at: marenza, iso: "IT",
+             from: at(2025, 1, 18, 9), to: at(2025, 1, 21, 17), trip: marenzaTrip)
 
-        stay(context, .home, at: athens, iso: "GR", from: at(2025, 7, 9, 10), to: at(2025, 7, 20, 20))
-        stay(context, .home, at: brussels, iso: "BE", from: at(2025, 7, 22, 10), to: at(2025, 7, 29, 18), by: base.id)
-        let ieperTrip = trip(context, from: at(2025, 7, 30, 9), to: at(2025, 8, 1, 17), codes: "BE")
-        stay(context, .destination, at: ieper, iso: "BE",
+        stay(context, .home, at: placeville, iso: "GR", from: at(2025, 7, 9, 10), to: at(2025, 7, 20, 20))
+        stay(context, .home, at: elara, iso: "FR", from: at(2025, 7, 22, 10), to: at(2025, 7, 29, 18), by: base.id)
+        let ieperTrip = trip(context, from: at(2025, 7, 30, 9), to: at(2025, 8, 1, 17), codes: "FR")
+        stay(context, .destination, at: lanternBay, iso: "FR",
              from: at(2025, 7, 30, 9), to: at(2025, 8, 1, 17), trip: ieperTrip)
-        stay(context, .home, at: brussels, iso: "BE", from: at(2025, 8, 1, 21), to: at(2025, 8, 22, 8), by: base.id)
+        stay(context, .home, at: elara, iso: "FR", from: at(2025, 8, 1, 21), to: at(2025, 8, 22, 8), by: base.id)
         // One live fix at home: a boundary only because a visit backs it.
-        let weekendHome = stay(context, .home, at: athens, iso: "GR",
+        let weekendHome = stay(context, .home, at: placeville, iso: "GR",
                                from: at(2025, 8, 23, 12), to: at(2025, 8, 25, 12), pings: 1)
         context.insert(Visit(
             arrivalDate: at(2025, 8, 23, 12), departureDate: at(2025, 8, 25, 12),
-            latitude: athens.lat, longitude: athens.lon, stayID: weekendHome.id))
-        stay(context, .home, at: brussels, iso: "BE", from: at(2025, 8, 26, 20), to: at(2025, 11, 3, 8), by: base.id)
-        stay(context, .home, at: athens, iso: "GR", from: at(2025, 11, 4, 12), to: at(2025, 11, 19, 12))
+            latitude: placeville.lat, longitude: placeville.lon, stayID: weekendHome.id))
+        stay(context, .home, at: elara, iso: "FR", from: at(2025, 8, 26, 20), to: at(2025, 11, 3, 8), by: base.id)
+        stay(context, .home, at: placeville, iso: "GR", from: at(2025, 11, 4, 12), to: at(2025, 11, 19, 12))
         try context.save()
         return base.id
     }
@@ -131,10 +130,10 @@ struct TemporaryHomeLedgerTests {
 
     private typealias Fixture = SemesterFixture
     private let utc = SemesterFixture.utc
-    private let athens = SemesterFixture.athens
-    private let brussels = SemesterFixture.brussels
-    private let ieper = SemesterFixture.ieper
-    private let dendermonde = (lat: 51.0289, lon: 4.1006)
+    private let placeville = SemesterFixture.placeville
+    private let elara = SemesterFixture.elara
+    private let lanternBay = SemesterFixture.lanternBay
+    private let mirrow = (lat: 46.679, lon: 2.271)
     private let losAngeles = (lat: 34.0522, lon: -118.2437)
 
     private func at(_ year: Int, _ month: Int, _ day: Int, _ hour: Int = 12) -> Date {
@@ -147,8 +146,8 @@ struct TemporaryHomeLedgerTests {
 
     private func realHome() -> HomeAnchor {
         HomeAnchor(
-            id: UUID(), kind: .home, label: "", latitude: athens.lat, longitude: athens.lon,
-            radiusKm: 25, locality: "Athens", isoCountryCode: "GR",
+            id: UUID(), kind: .home, label: "", latitude: placeville.lat, longitude: placeville.lon,
+            radiusKm: 25, locality: "Placeville", isoCountryCode: "GR",
             startedAt: at(2020, 1, 1), endedAt: nil)
     }
 
@@ -189,11 +188,11 @@ struct TemporaryHomeLedgerTests {
 
     @Test("a side trip inside a run at the base: away is one continuous range, staying leaves the trip's dates out, travelling is unchanged")
     func sideTripInsideARun() {
-        let base = temporaryHome(at: brussels, from: at(2025, 7, 21, 0), to: at(2025, 9, 19, 23))
+        let base = temporaryHome(at: elara, from: at(2025, 7, 21, 0), to: at(2025, 9, 19, 23))
         let stays = [
-            stay(.home, at: brussels, from: at(2025, 7, 22, 10), to: at(2025, 7, 29, 18), owner: base),
-            stay(.destination, at: ieper, from: at(2025, 7, 30, 9), to: at(2025, 8, 1, 17)),
-            stay(.home, at: brussels, from: at(2025, 8, 1, 21), to: at(2025, 8, 9, 8), owner: base),
+            stay(.home, at: elara, from: at(2025, 7, 22, 10), to: at(2025, 7, 29, 18), owner: base),
+            stay(.destination, at: lanternBay, from: at(2025, 7, 30, 9), to: at(2025, 8, 1, 17)),
+            stay(.home, at: elara, from: at(2025, 8, 1, 21), to: at(2025, 8, 9, 8), owner: base),
         ]
         let trip = days(2025, 7, 30...31).union(days(2025, 8, 1...1))
         // Input order must not matter.
@@ -210,11 +209,11 @@ struct TemporaryHomeLedgerTests {
 
     @Test("a qualifying visit to the real home splits the run, and the days at home are neither staying nor away")
     func visitHomeSplitsTheRun() {
-        let base = temporaryHome(at: brussels, from: at(2025, 7, 21, 0), to: at(2025, 9, 19, 23))
+        let base = temporaryHome(at: elara, from: at(2025, 7, 21, 0), to: at(2025, 9, 19, 23))
         let stays = [
-            stay(.home, at: brussels, from: at(2025, 7, 22, 10), to: at(2025, 7, 29, 18), owner: base),
-            stay(.home, at: athens, from: at(2025, 7, 31, 12), to: at(2025, 8, 2, 12)),
-            stay(.home, at: brussels, from: at(2025, 8, 3, 20), to: at(2025, 8, 9, 8), owner: base),
+            stay(.home, at: elara, from: at(2025, 7, 22, 10), to: at(2025, 7, 29, 18), owner: base),
+            stay(.home, at: placeville, from: at(2025, 7, 31, 12), to: at(2025, 8, 2, 12)),
+            stay(.home, at: elara, from: at(2025, 8, 3, 20), to: at(2025, 8, 9, 8), owner: base),
         ]
         let result = ledger(anchors: [realHome(), base], stays: stays, now: at(2025, 10, 20))
 
@@ -232,12 +231,12 @@ struct TemporaryHomeLedgerTests {
 
     @Test("a single live fix at the real home does not split the run, and the same stay backed by a visit does")
     func singlePingHomeNeedsAVisitToSplit() {
-        let base = temporaryHome(at: brussels, from: at(2025, 7, 21, 0), to: at(2025, 9, 19, 23))
-        let weekendHome = stay(.home, at: athens, from: at(2025, 7, 31, 12), to: at(2025, 8, 2, 12), pings: 1)
+        let base = temporaryHome(at: elara, from: at(2025, 7, 21, 0), to: at(2025, 9, 19, 23))
+        let weekendHome = stay(.home, at: placeville, from: at(2025, 7, 31, 12), to: at(2025, 8, 2, 12), pings: 1)
         let stays = [
-            stay(.home, at: brussels, from: at(2025, 7, 22, 10), to: at(2025, 7, 29, 18), owner: base),
+            stay(.home, at: elara, from: at(2025, 7, 22, 10), to: at(2025, 7, 29, 18), owner: base),
             weekendHome,
-            stay(.home, at: brussels, from: at(2025, 8, 3, 20), to: at(2025, 8, 9, 8), owner: base),
+            stay(.home, at: elara, from: at(2025, 8, 3, 20), to: at(2025, 8, 9, 8), owner: base),
         ]
         let anchors = [realHome(), base]
 
@@ -254,10 +253,10 @@ struct TemporaryHomeLedgerTests {
     @Test("after the final return home with no later stay at the base, the span ends at the last stay before it and does not grow as time passes")
     func finalReturnDoesNotGrowWithNow() {
         // Open-ended, so the temporary home is still active on both dates.
-        let base = temporaryHome(at: brussels, from: at(2025, 7, 21, 0))
+        let base = temporaryHome(at: elara, from: at(2025, 7, 21, 0))
         let stays = [
-            stay(.home, at: brussels, from: at(2025, 7, 22, 10), to: at(2025, 8, 9, 8), owner: base),
-            stay(.home, at: athens, from: at(2025, 8, 10, 10), to: at(2025, 8, 14, 10)),
+            stay(.home, at: elara, from: at(2025, 7, 22, 10), to: at(2025, 8, 9, 8), owner: base),
+            stay(.home, at: placeville, from: at(2025, 8, 10, 10), to: at(2025, 8, 14, 10)),
         ]
         let anchors = [realHome(), base]
 
@@ -271,21 +270,21 @@ struct TemporaryHomeLedgerTests {
     @Test("with the latest stay at the base, an active temporary home counts through now, and one with an end in the past stops at that end")
     func openTailRunsToNowOrToTheEnd() {
         func latest(at owner: HomeAnchor) -> TemporaryHomeLedger.StaySample {
-            stay(.home, at: brussels, from: at(2025, 7, 22, 10), to: at(2025, 8, 9, 18), owner: owner)
+            stay(.home, at: elara, from: at(2025, 7, 22, 10), to: at(2025, 8, 9, 18), owner: owner)
         }
         let now = at(2025, 8, 14)
 
-        let active = temporaryHome(at: brussels, from: at(2025, 7, 21, 0))
+        let active = temporaryHome(at: elara, from: at(2025, 7, 21, 0))
         let open = ledger(anchors: [realHome(), active], stays: [latest(at: active)], now: now)
         #expect(open.away == days(2025, 7, 22...31).union(days(2025, 8, 1...14)))
         #expect(open.spansByHome[active.id]?.last?.end == now)
 
         // An end date still ahead keeps the temporary home active today.
-        let endsLater = temporaryHome(at: brussels, from: at(2025, 7, 21, 0), to: at(2025, 8, 17, 23))
+        let endsLater = temporaryHome(at: elara, from: at(2025, 7, 21, 0), to: at(2025, 8, 17, 23))
         #expect(ledger(anchors: [realHome(), endsLater], stays: [latest(at: endsLater)], now: now).away
                 == days(2025, 7, 22...31).union(days(2025, 8, 1...14)))
 
-        let ended = temporaryHome(at: brussels, from: at(2025, 7, 21, 0), to: at(2025, 8, 4, 23))
+        let ended = temporaryHome(at: elara, from: at(2025, 7, 21, 0), to: at(2025, 8, 4, 23))
         let closed = ledger(anchors: [realHome(), ended], stays: [latest(at: ended)], now: now)
         #expect(closed.away == days(2025, 7, 22...31).union(days(2025, 8, 1...4)))
         #expect(closed.spansByHome[ended.id]?.last?.end == at(2025, 8, 4, 23))
@@ -293,7 +292,7 @@ struct TemporaryHomeLedgerTests {
 
     @Test("a declaration with no stay at it counts no days, as after Delete All Data")
     func declarationWithoutEvidenceYieldsNothing() {
-        let base = temporaryHome(at: brussels, from: at(2025, 7, 21, 0))
+        let base = temporaryHome(at: elara, from: at(2025, 7, 21, 0))
         let trip = days(2025, 7, 30...31).union(days(2025, 8, 1...1))
         let anchors = [realHome(), base]
 
@@ -301,8 +300,8 @@ struct TemporaryHomeLedgerTests {
                 == nothing(travelling: trip))
         // Stays inside the dates, none of them a home stay at the base.
         let elsewhere = [
-            stay(.destination, at: ieper, from: at(2025, 7, 30, 9), to: at(2025, 8, 1, 17)),
-            stay(.unclassified, at: brussels, from: at(2025, 8, 2, 9), to: at(2025, 8, 3, 9)),
+            stay(.destination, at: lanternBay, from: at(2025, 7, 30, 9), to: at(2025, 8, 1, 17)),
+            stay(.unclassified, at: elara, from: at(2025, 8, 2, 9), to: at(2025, 8, 3, 9)),
         ]
         #expect(ledger(travelling: trip, anchors: anchors, stays: elsewhere, now: at(2025, 10, 20))
                 == nothing(travelling: trip))
@@ -310,34 +309,34 @@ struct TemporaryHomeLedgerTests {
 
     @Test("a start date in the future counts nothing, and after it nothing counts until a stay at the base exists inside the dates")
     func futureStartNeedsStaysInsideTheDates() {
-        let base = temporaryHome(at: brussels, from: at(2025, 8, 20, 0))
+        let base = temporaryHome(at: elara, from: at(2025, 8, 20, 0))
         let anchors = [realHome(), base]
-        // Already in Brussels before the declared start.
-        let early = stay(.destination, at: brussels, from: at(2025, 8, 9, 10), to: at(2025, 8, 17, 18))
+        // Already in Port Elara before the declared start.
+        let early = stay(.destination, at: elara, from: at(2025, 8, 9, 10), to: at(2025, 8, 17, 18))
 
         #expect(ledger(anchors: anchors, stays: [early], now: at(2025, 8, 18)) == nothing())
         #expect(ledger(anchors: anchors, stays: [early], now: at(2025, 8, 22)) == nothing())
 
-        let first = stay(.home, at: brussels, from: at(2025, 8, 23, 9), to: at(2025, 8, 24, 18), owner: base)
+        let first = stay(.home, at: elara, from: at(2025, 8, 23, 9), to: at(2025, 8, 24, 18), owner: base)
         #expect(ledger(anchors: anchors, stays: [early, first], now: at(2025, 8, 29)).away
                 == days(2025, 8, 23...29))
     }
 
     @Test("two temporary homes with overlapping dates count every date once and give each date to one of them; the second one's stays end the first one's residence")
     func overlappingTemporaryHomes() {
-        let first = temporaryHome(at: brussels, from: at(2025, 7, 21, 0), to: at(2025, 8, 19, 23))
-        let second = temporaryHome(at: dendermonde, from: at(2025, 7, 30, 0), to: at(2025, 9, 8, 23))
+        let first = temporaryHome(at: elara, from: at(2025, 7, 21, 0), to: at(2025, 8, 19, 23))
+        let second = temporaryHome(at: mirrow, from: at(2025, 7, 30, 0), to: at(2025, 9, 8, 23))
         let stays = [
-            stay(.home, at: brussels, from: at(2025, 7, 22, 10), to: at(2025, 8, 1, 18), owner: first),
-            stay(.home, at: dendermonde, from: at(2025, 8, 2, 9), to: at(2025, 8, 14, 18), owner: second),
-            stay(.home, at: dendermonde, from: at(2025, 8, 21, 9), to: at(2025, 8, 29, 18), owner: second),
+            stay(.home, at: elara, from: at(2025, 7, 22, 10), to: at(2025, 8, 1, 18), owner: first),
+            stay(.home, at: mirrow, from: at(2025, 8, 2, 9), to: at(2025, 8, 14, 18), owner: second),
+            stay(.home, at: mirrow, from: at(2025, 8, 21, 9), to: at(2025, 8, 29, 18), owner: second),
         ]
         // The later-started home is listed first: assignment order comes from the dates.
         let result = ledger(anchors: [second, realHome(), first], stays: stays, now: at(2025, 10, 20))
 
-        // Brussels' run ends where the first Dendermonde stay begins (a home
-        // stay at another temporary home is a barrier, so Dendermonde's days are
-        // no longer Brussels residence); Dendermonde's covers 2 to 29 August.
+        // Port Elara's run ends where the first Mirrow stay begins (a home
+        // stay at another temporary home is a barrier, so Mirrow's days are
+        // no longer Port Elara residence); Mirrow's covers 2 to 29 August.
         let all = days(2025, 7, 22...31).union(days(2025, 8, 1...19)).union(days(2025, 8, 20...29))
         #expect(result.staying == all)
         #expect(result.away == all)
@@ -352,10 +351,10 @@ struct TemporaryHomeLedgerTests {
 
     @Test("a span across New Year puts each date in its own year")
     func newYearBucketsByLabelYear() {
-        let base = temporaryHome(at: brussels, from: at(2025, 12, 20, 0), to: at(2026, 1, 31, 23))
+        let base = temporaryHome(at: elara, from: at(2025, 12, 20, 0), to: at(2026, 1, 31, 23))
         let result = ledger(
             anchors: [realHome(), base],
-            stays: [stay(.home, at: brussels, from: at(2025, 12, 28, 10), to: at(2026, 1, 3, 18), owner: base)],
+            stays: [stay(.home, at: elara, from: at(2025, 12, 28, 10), to: at(2026, 1, 3, 18), owner: base)],
             now: at(2026, 3, 1))
 
         #expect(result.away == days(2025, 12, 28...31).union(days(2026, 1, 1...3)))
@@ -379,14 +378,14 @@ struct TemporaryHomeLedgerTests {
 
     @Test("the stay that ends last supplies the zone of the last day, not the stay that started last")
     func latestEndSuppliesTheLastZone() {
-        let base = temporaryHome(at: brussels, from: at(2025, 4, 8, 0), to: at(2025, 5, 19, 23))
+        let base = temporaryHome(at: elara, from: at(2025, 4, 8, 0), to: at(2025, 5, 19, 23))
         let stays = [
-            stay(.home, at: brussels, from: at(2025, 4, 20, 8), to: at(2025, 4, 20, 9), zone: "UTC", owner: base),
+            stay(.home, at: elara, from: at(2025, 4, 20, 8), to: at(2025, 4, 20, 9), zone: "UTC", owner: base),
             // Ends last: 12:00 UTC on 24 April is already 25 April on Kiritimati.
-            stay(.home, at: brussels, from: at(2025, 4, 20, 10), to: at(2025, 4, 24, 12),
+            stay(.home, at: elara, from: at(2025, 4, 20, 10), to: at(2025, 4, 24, 12),
                  zone: "Pacific/Kiritimati", owner: base),
             // Starts last, where that instant would still be 24 April.
-            stay(.home, at: brussels, from: at(2025, 4, 21, 10), to: at(2025, 4, 22, 10),
+            stay(.home, at: elara, from: at(2025, 4, 21, 10), to: at(2025, 4, 22, 10),
                  zone: "Pacific/Pago_Pago", owner: base),
         ]
         let result = ledger(anchors: [realHome(), base], stays: stays, now: at(2025, 6, 20))
@@ -397,38 +396,12 @@ struct TemporaryHomeLedgerTests {
             firstZone: "UTC", lastZone: "Pacific/Kiritimati")])
     }
 
-    @Test("two rows of one stay (same id, start and end) that carry different zones give the same days whichever comes first")
-    func sameIDStayTwinsAreOrderIndependent() {
-        let base = temporaryHome(at: losAngeles, from: at(2024, 12, 20, 0), to: at(2025, 1, 31, 23))
-        let id = UUID()
-        func twin(zone: String) -> TemporaryHomeLedger.StaySample {
-            TemporaryHomeLedger.StaySample(
-                id: id, start: at(2025, 1, 1, 6), end: at(2025, 1, 2, 7),
-                latitude: losAngeles.lat, longitude: losAngeles.lon,
-                categoryRaw: StayCategory.home.rawValue, sourceRaw: DataSource.liveSLC.rawValue,
-                pingCount: 4, timeZoneIdentifier: zone, temporaryHomeID: base.id)
-        }
-        let twins = [twin(zone: "UTC"), twin(zone: "America/Los_Angeles")]
-        let anchors = [realHome(), base]
-
-        let forward = ledger(anchors: anchors, stays: twins, now: at(2025, 3, 1))
-        let reversed = ledger(anchors: anchors, stays: Array(twins.reversed()), now: at(2025, 3, 1))
-        #expect(forward == reversed)
-        // The smaller zone identifier supplies both boundaries. 06:00 UTC on
-        // 1 January is still 31 December in Los Angeles, and 07:00 UTC on
-        // 2 January is 23:00 on 1 January there.
-        #expect(forward.away == days(2024, 12, 31...31).union(days(2025, 1, 1...1)))
-        #expect(forward.spansByHome[base.id] == [TemporaryHomeLedger.Span(
-            start: at(2025, 1, 1, 6), end: at(2025, 1, 2, 7),
-            firstZone: "America/Los_Angeles", lastZone: "America/Los_Angeles")])
-    }
-
     @Test("with no temporary home, days away are exactly the trip dates")
     func noTemporaryHomeReturnsTravelling() {
         let trip = days(2025, 7, 30...31).union(days(2025, 8, 1...1))
         let stays = [
-            stay(.home, at: athens, from: at(2025, 7, 22, 10), to: at(2025, 7, 29, 18)),
-            stay(.destination, at: ieper, from: at(2025, 7, 30, 9), to: at(2025, 8, 1, 17)),
+            stay(.home, at: placeville, from: at(2025, 7, 22, 10), to: at(2025, 7, 29, 18)),
+            stay(.destination, at: lanternBay, from: at(2025, 7, 30, 9), to: at(2025, 8, 1, 17)),
         ]
         #expect(ledger(travelling: trip, anchors: [realHome()], stays: stays, now: at(2025, 10, 20))
                 == nothing(travelling: trip))
@@ -482,25 +455,6 @@ struct TemporaryHomeLedgerTests {
         ])
     }
 
-    @Test("same-id twin rows of one temporary home count its days once")
-    func twinRowsCountOnce() throws {
-        let container = try TestSupport.makeInMemoryContainer()
-        let baseID = try Fixture.seed(container)
-        let context = ModelContext(container)
-        let twin = TemporaryHome(
-            label: "Erasmus", latitude: brussels.lat, longitude: brussels.lon,
-            startedAt: at(2025, 7, 21, 0), endedAt: at(2025, 11, 8, 23))
-        twin.id = baseID
-        context.insert(twin)
-        try context.save()
-
-        let result = try TemporaryHomeLedger.result(
-            travelling: Fixture.travelling, container: container, now: Fixture.now,
-            fallbackZone: utc, checkCancellation: {})
-        #expect(result.away == Fixture.away)
-        #expect(result.stayingByHome == [baseID: Fixture.staying])
-    }
-
     #if DEBUG
     private func recordingReads() -> (
         log: OSAllocatedUnfairLock<[TemporaryHomeLedger.Read]>,
@@ -514,10 +468,10 @@ struct TemporaryHomeLedgerTests {
     func noTemporaryHomeReadsOnlyTemporaryHomes() throws {
         let container = try TestSupport.makeInMemoryContainer()
         let context = ModelContext(container)
-        let home = Home(label: "Home", latitude: athens.lat, longitude: athens.lon,
+        let home = Home(label: "Home", latitude: placeville.lat, longitude: placeville.lon,
                         radiusKm: 25, startedAt: at(2020, 1, 1))
         context.insert(home)
-        let homeStay = Fixture.stay(context, .home, at: athens, iso: "GR",
+        let homeStay = Fixture.stay(context, .home, at: placeville, iso: "GR",
                                     from: at(2025, 7, 22, 10), to: at(2025, 7, 29, 18), pings: 1)
         context.insert(Visit(arrivalDate: homeStay.startTime, stayID: homeStay.id))
         try context.save()
@@ -581,76 +535,53 @@ struct TemporaryHomeLedgerTests {
     }
 }
 
-extension TemporaryHomeLedgerTests {
-    @Test("two rows of one stay that differ in category, a home copy at the real home and a destination copy, give the same days whichever comes first")
-    func mixedCategoryStayTwinsAreOrderIndependent() {
-        let base = temporaryHome(at: brussels, from: at(2025, 7, 21, 0), to: at(2025, 9, 19, 23))
-        let evidence = stay(.home, at: brussels, from: at(2025, 7, 22, 10), to: at(2025, 7, 29, 18), owner: base)
-        let id = UUID()
-        func twin(_ category: StayCategory) -> TemporaryHomeLedger.StaySample {
-            TemporaryHomeLedger.StaySample(
-                id: id, start: at(2025, 7, 31, 12), end: at(2025, 8, 2, 12),
-                latitude: athens.lat, longitude: athens.lon,
-                categoryRaw: category.rawValue, sourceRaw: DataSource.liveSLC.rawValue,
-                pingCount: 4, timeZoneIdentifier: "UTC")
-        }
-        let anchors = [realHome(), base]
-        let trip = days(2025, 7, 31...31).union(days(2025, 8, 1...2))
-        let forward = ledger(travelling: trip, anchors: anchors,
-                             stays: [evidence, twin(.destination), twin(.home)], now: at(2025, 10, 20))
-        let reversed = ledger(travelling: trip, anchors: anchors,
-                              stays: [evidence, twin(.home), twin(.destination)], now: at(2025, 10, 20))
-        #expect(forward == reversed)
-    }
-}
-
 // MARK: - Recorded ownership and where residence resumes
 
 extension TemporaryHomeLedgerTests {
 
-    private var vienna: (lat: Double, lon: Double) { (48.2021, 16.3263) }
-    private var rome: (lat: Double, lon: Double) { (41.8934, 12.4346) }
+    private var eastmark: (lat: Double, lon: Double) { (43.94, 13.574) }
+    private var marenza: (lat: Double, lon: Double) { (37.584, 10.091) }
 
     private func span(_ start: Date, _ end: Date) -> TemporaryHomeLedger.Span {
         TemporaryHomeLedger.Span(start: start, end: end, firstZone: "UTC", lastZone: "UTC")
     }
 
-    @Test("Brussels, then Vienna, then a Rome trip, then Brussels again: the second Brussels run starts at the flight straight back there, not in Rome")
+    @Test("Port Elara, then Eastmark, then a Marenza trip, then Port Elara again: the second Port Elara run starts at the flight straight back there, not in Marenza")
     func residenceResumesAtTheFirstOwnStayAfterABarrier() {
-        let first = temporaryHome(at: brussels, from: at(2025, 7, 21, 0))
-        let second = temporaryHome(at: vienna, from: at(2025, 9, 19, 0))
-        let zaventem = (lat: 50.9010, lon: 4.4844)
+        let first = temporaryHome(at: elara, from: at(2025, 7, 21, 0))
+        let second = temporaryHome(at: eastmark, from: at(2025, 9, 19, 0))
+        let elaraAirport = (lat: 46.551, lon: 2.623)
         let stays = [
-            stay(.home, at: brussels, from: at(2025, 7, 22, 10), to: at(2025, 9, 19, 8), owner: first),
-            stay(.home, at: vienna, from: at(2025, 9, 19, 20), to: at(2025, 10, 9, 8), owner: second),
-            stay(.destination, at: rome, from: at(2025, 10, 10, 9), to: at(2025, 10, 12, 17)),
-            // Rome to Brussels a day later: the leg that leads straight to the base.
-            stay(.transit, at: zaventem, from: at(2025, 10, 13, 15), to: at(2025, 10, 13, 17)),
-            stay(.home, at: brussels, from: at(2025, 10, 13, 20), to: at(2025, 10, 29, 8), owner: first),
+            stay(.home, at: elara, from: at(2025, 7, 22, 10), to: at(2025, 9, 19, 8), owner: first),
+            stay(.home, at: eastmark, from: at(2025, 9, 19, 20), to: at(2025, 10, 9, 8), owner: second),
+            stay(.destination, at: marenza, from: at(2025, 10, 10, 9), to: at(2025, 10, 12, 17)),
+            // Marenza to Port Elara a day later: the leg that leads straight to the base.
+            stay(.transit, at: elaraAirport, from: at(2025, 10, 13, 15), to: at(2025, 10, 13, 17)),
+            stay(.home, at: elara, from: at(2025, 10, 13, 20), to: at(2025, 10, 29, 8), owner: first),
         ]
-        let romeDays = days(2025, 10, 10...12)
+        let marenzaDays = days(2025, 10, 10...12)
         let now = at(2025, 10, 29, 18)
-        let result = ledger(travelling: romeDays, anchors: [realHome(), first, second], stays: stays, now: now)
+        let result = ledger(travelling: marenzaDays, anchors: [realHome(), first, second], stays: stays, now: now)
 
         #expect(result.spansByHome[first.id] == [
             span(at(2025, 7, 22, 10), at(2025, 9, 19, 8)),
             span(at(2025, 10, 13, 15), now),
         ])
-        // Vienna's run ends at the stay back in Brussels; the Rome days stay trip days.
+        // Eastmark's run ends at the stay back in Port Elara; the Marenza days stay trip days.
         #expect(result.spansByHome[second.id] == [span(at(2025, 9, 19, 20), at(2025, 10, 13, 17))])
         #expect(result.away == days(2025, 7, 22...31).union(days(2025, 8, 1...19)).union(days(2025, 8, 20...31).union(days(2025, 9, 1...19)))
                 .union(days(2025, 9, 20...30).union(days(2025, 10, 1...19))).union(days(2025, 10, 20...29)))
-        #expect(result.travelling == romeDays)
+        #expect(result.travelling == marenzaDays)
     }
 
     @Test("a home stay at the temporary home's centre that records no temporary home is the real Home's: it ends the run and is no evidence")
     func unrecordedHomeStayAtTheBaseIsTheRealHomes() {
-        let base = temporaryHome(at: brussels, from: at(2025, 7, 21, 0), to: at(2025, 9, 19, 23))
-        let realAtBase = stay(.home, at: brussels, from: at(2025, 7, 31, 12), to: at(2025, 8, 2, 12))
+        let base = temporaryHome(at: elara, from: at(2025, 7, 21, 0), to: at(2025, 9, 19, 23))
+        let realAtBase = stay(.home, at: elara, from: at(2025, 7, 31, 12), to: at(2025, 8, 2, 12))
         let stays = [
-            stay(.home, at: brussels, from: at(2025, 7, 22, 10), to: at(2025, 7, 29, 18), owner: base),
+            stay(.home, at: elara, from: at(2025, 7, 22, 10), to: at(2025, 7, 29, 18), owner: base),
             realAtBase,
-            stay(.home, at: brussels, from: at(2025, 8, 3, 20), to: at(2025, 8, 9, 8), owner: base),
+            stay(.home, at: elara, from: at(2025, 8, 3, 20), to: at(2025, 8, 9, 8), owner: base),
         ]
         let result = ledger(anchors: [realHome(), base], stays: stays, now: at(2025, 10, 20))
         #expect(result.spansByHome[base.id] == [
@@ -662,21 +593,21 @@ extension TemporaryHomeLedgerTests {
 
     @Test("a stay that records a temporary home not in the store ends nothing and is no evidence; one that records a removed temporary home ends the run")
     func unsyncedAndRemovedOwners() {
-        let base = temporaryHome(at: brussels, from: at(2025, 7, 21, 0), to: at(2025, 9, 19, 23))
-        let removed = temporaryHome(at: brussels, from: at(2025, 7, 21, 0))
+        let base = temporaryHome(at: elara, from: at(2025, 7, 21, 0), to: at(2025, 9, 19, 23))
+        let removed = temporaryHome(at: elara, from: at(2025, 7, 21, 0))
         func middle(owner: HomeAnchor) -> TemporaryHomeLedger.StaySample {
-            stay(.home, at: brussels, from: at(2025, 7, 31, 12), to: at(2025, 8, 2, 12), owner: owner)
+            stay(.home, at: elara, from: at(2025, 7, 31, 12), to: at(2025, 8, 2, 12), owner: owner)
         }
         func stays(_ middle: TemporaryHomeLedger.StaySample) -> [TemporaryHomeLedger.StaySample] {
             [
-                stay(.home, at: brussels, from: at(2025, 7, 22, 10), to: at(2025, 7, 29, 18), owner: base),
+                stay(.home, at: elara, from: at(2025, 7, 22, 10), to: at(2025, 7, 29, 18), owner: base),
                 middle,
-                stay(.home, at: brussels, from: at(2025, 8, 3, 20), to: at(2025, 8, 9, 8), owner: base),
+                stay(.home, at: elara, from: at(2025, 8, 3, 20), to: at(2025, 8, 9, 8), owner: base),
             ]
         }
 
         // Its row has not synced: the run goes on through it.
-        let unsynced = middle(owner: temporaryHome(at: brussels, from: at(2025, 7, 21, 0)))
+        let unsynced = middle(owner: temporaryHome(at: elara, from: at(2025, 7, 21, 0)))
         let open = ledger(anchors: [realHome(), base], stays: stays(unsynced), now: at(2025, 10, 20))
         #expect(open.spansByHome[base.id] == [span(at(2025, 7, 22, 10), at(2025, 8, 9, 8))])
         #expect(ledger(anchors: [realHome(), base], stays: [unsynced], now: at(2025, 10, 20)) == nothing())

@@ -12,29 +12,8 @@
 //
 
 import Foundation
-import SwiftData
 import Testing
-import os
 @testable import TravelLog
-
-// MARK: - MULTI-004 support
-
-/// Application Support redirected to a test directory, for the restore marker.
-private final class P08SupportDirectory: FileManager {
-    let directory: URL
-
-    init(directory: URL) {
-        self.directory = directory
-        super.init()
-    }
-
-    override func urls(
-        for directory: FileManager.SearchPathDirectory,
-        in domainMask: FileManager.SearchPathDomainMask
-    ) -> [URL] {
-        [self.directory]
-    }
-}
 
 // MARK: - Suite
 
@@ -284,68 +263,6 @@ struct P08RegressionTests {
 
     // MARK: - FU-3
 
-    @Test("a copy of a placed ping that arrives in a later run is settled, not placed again")
-    func lateTwinOfPlacedPingIsSettled() async throws {
-        let container = try TestSupport.makeInMemoryContainer()
-        let context = ModelContext(container)
-        let first = insertPing(context, at: at(0), source: .photoImport, processed: false)
-        let second = insertPing(context, at: at(0.5), metersEast: 800, source: .photoImport, processed: false)
-        try context.save()
-        let clusterer = StayClusterer(modelContainer: container)
-        #expect(await clusterer.clusterUnprocessedPings() == 1)
-        let placed = try #require(try stays(container).first)
-        let centroid = (placed.centroidLatitude, placed.centroidLongitude)
-
-        // Delayed hydration delivers unprocessed copies of both: the later one
-        // would append to the stay again, the earlier one start a historical stay.
-        insertPing(context, at: at(0.5), metersEast: 800, id: second.id, source: .photoImport, processed: false)
-        insertPing(context, at: at(0), id: first.id, source: .photoImport, processed: false)
-        try context.save()
-        #expect(await clusterer.clusterUnprocessedPings() == 0)
-
-        let all = try stays(container)
-        #expect(all.count == 1)
-        let stay = try #require(all.first)
-        #expect(stay.pingIDs == [first.id, second.id])
-        #expect(stay.pingCount == 2)
-        #expect(stay.centroidLatitude == centroid.0)
-        #expect(stay.centroidLongitude == centroid.1)
-        let pings = try ModelContext(container).fetch(FetchDescriptor<LocationPing>())
-        #expect(pings.count == 4, "every physical copy stays")
-        #expect(pings.allSatisfy { $0.isProcessed })
-    }
-
-    @Test("a late copy and a current ping read only the stays around each, not the history between them")
-    func lateTwinReadsOnlyItsNeighbourhood() async throws {
-        let container = try TestSupport.makeInMemoryContainer()
-        let context = ModelContext(container)
-        let host = insertStay(context, start: at(10), end: at(11), pingTimes: [at(10.5)])
-        let placedID = try #require(host.pingIDs.first)
-        // The history between the copy and today.
-        for day in 2...9 {
-            insertStay(context, start: at(10, day: Double(day)), end: at(11, day: Double(day)),
-                       pingTimes: [at(10.5, day: Double(day))])
-        }
-        // Delayed hydration delivers a copy of the placed ping; a live ping arrives today.
-        insertPing(context, at: at(10.5), id: placedID, source: .photoImport, processed: false)
-        insertPing(context, at: at(10, day: 20), processed: false)
-        let hostID = host.id
-        try context.save()
-
-        let pages = OSAllocatedUnfairLock(initialState: [Int]())
-        let created = await StayClusterer.ReadTestHook.$memberPageRead.withValue({ count in
-            pages.withLock { $0.append(count) }
-        }) {
-            await StayClusterer(modelContainer: container).clusterUnprocessedPings()
-        }
-
-        #expect(created == 1, "the copy is settled and the live ping starts today's stay")
-        #expect(pages.withLock { $0 } == [1, 0],
-                "membership reads covered more than the copy's and the live ping's own neighbourhoods")
-        #expect(try stay(hostID, in: container).pingIDs == [placedID])
-        #expect(try ModelContext(container).fetch(FetchDescriptor<LocationPing>()).allSatisfy { $0.isProcessed })
-    }
-
     @Test("membership neighbourhoods join only cohorts whose gap-threshold spans touch")
     func memberReadWindowsSplitDistantCohorts() {
         let margin = StayClusterer.timeGapThresholdSeconds
@@ -356,40 +273,6 @@ struct P08RegressionTests {
         #expect(windows.first?.upper == at(14))
         #expect(windows.last?.lower == at(-4, day: 5))
         #expect(windows.last?.upper == at(4, day: 5))
-    }
-
-    // MARK: - MULTI-004
-
-    @Test("an import opened before launch consumes a restore is judged and recorded under a fresh identity")
-    func pendingRestoreRotatesFenceIdentity() throws {
-        let directory = FileManager.default.temporaryDirectory
-            .appendingPathComponent("P08RegressionTests-\(UUID().uuidString)", isDirectory: true)
-        defer { try? FileManager.default.removeItem(at: directory) }
-        let fileManager = P08SupportDirectory(directory: directory)
-        let suite = "P08RegressionTests.\(UUID().uuidString)"
-        defer { UserDefaults.standard.removePersistentDomain(forName: suite) }
-        let defaults = try #require(UserDefaults(suiteName: suite))
-
-        // The backup carries the original's identity and the sentinel flag,
-        // but not the excluded marker; the original imported F after it.
-        let original = ImportFence.deviceID(defaults: defaults)
-        defaults.set(true, forKey: RestoreSentinel.flagKey)
-        let fingerprint = ImportFence.fingerprint(of: Data("p08-file".utf8))
-        let delivered = [ImportFence.Record(fingerprint: fingerprint, deviceID: original, date: Self.base)]
-        #expect(RestoreSentinel.isRestorePending(defaults: defaults, fileManager: fileManager))
-
-        // F is opened before the delayed launch work consumes the restore.
-        let judged = ImportFence.confirmedDeviceID(defaults: defaults, fileManager: fileManager)
-        #expect(judged != original)
-        #expect(ImportFence.isCrossDeviceRepeat(records: delivered, fingerprint: fingerprint, deviceID: judged))
-
-        // Once the restore is consumed the identity holds from launch to launch.
-        #expect(RestoreSentinel.consumeRestoreDetection(defaults: defaults, fileManager: fileManager))
-        let settled = ImportFence.confirmedDeviceID(defaults: defaults, fileManager: fileManager)
-        #expect(settled != original)
-        #expect(ImportFence.confirmedDeviceID(defaults: defaults, fileManager: fileManager) == settled)
-        #expect(!RestoreSentinel.consumeRestoreDetection(defaults: defaults, fileManager: fileManager))
-        #expect(ImportFence.confirmedDeviceID(defaults: defaults, fileManager: fileManager) == settled)
     }
 
     // MARK: - PERM-001
@@ -415,74 +298,6 @@ struct P08RegressionTests {
         // A confirmed account with a known identity replaces the tag.
         RememberedCountriesStorage.writeMirrorAccount(b, to: defaults)
         #expect(defaults.data(forKey: RememberedCountriesStorage.appGroupMirrorAccountKey) == b)
-    }
-
-    // MARK: - P05-1 union export summary
-
-    /// One Trip UUID held by two copies, neither holding every stay, with a
-    /// Home whose place one of the destinations is named after.
-    private func insertUnionTwins(_ context: ModelContext) -> UUID {
-        let home = Home(label: "Home", latitude: Self.latitude, longitude: Self.longitude,
-                        startedAt: at(0, day: -400))
-        home.locality = "Homeville"
-        home.isoCountryCode = "IT"
-        context.insert(home)
-        let tripID = UUID()
-        func twin(_ places: [(hour: Double, locality: String, iso: String)]) {
-            let trip = Trip(startDate: at(places[0].hour), source: .liveSLC)
-            trip.id = tripID
-            trip.endDate = at((places.last?.hour ?? 0) + 2)
-            trip.isComplete = true
-            context.insert(trip)
-            for (index, place) in places.enumerated() {
-                let stay = insertStay(context, start: at(place.hour), end: at(place.hour + 2),
-                                      metersEast: 100_000 + place.hour * 1_000)
-                stay.category = .destination
-                stay.locality = place.locality
-                stay.isoCountryCode = place.iso
-                stay.trip = trip
-                stay.orderInTrip = index
-            }
-        }
-        twin([(6, "Other Town", "FR")])
-        twin([(0, "Homeville", "IT"), (2, "Fictional Town", "IT")])
-        return tripID
-    }
-
-    @Test("an export of same-id copies names their union against the Homes, so a reader keeping whole trips' summaries restores the names")
-    func unionExportCarriesHomeAwareSummary() async throws {
-        let source = try TestSupport.makeInMemoryContainer()
-        let context = ModelContext(source)
-        let tripID = insertUnionTwins(context)
-        try context.save()
-
-        let snapshots = try await ExportSnapshotter(modelContainer: source).snapshotTrips()
-        let entry = try #require(snapshots.first { $0.id == tripID })
-        #expect(entry.stays.count == 3)
-        #expect(entry.destinationSummary == "Fictional Town, Other Town")
-
-        let data = try await ExportSnapshotter(modelContainer: source).exportData()
-        let restored = try TestSupport.makeInMemoryContainer()
-        let outcome = await TripDataImporter(modelContainer: restored)
-            .importTrips(from: try TripDataImporter.parse(data))
-        #expect(!outcome.saveFailed)
-        let trip = try #require(try ModelContext(restored).fetch(FetchDescriptor<Trip>()).first)
-        #expect(trip.destinationSummary == "Fictional Town, Other Town")
-    }
-
-    @Test("an export whose union summary cannot read the Homes writes nothing")
-    func unionExportRefusesUnreadableHomes() async throws {
-        let source = try TestSupport.makeInMemoryContainer()
-        let context = ModelContext(source)
-        _ = insertUnionTwins(context)
-        try context.save()
-
-        let snapshotter = ExportSnapshotter(modelContainer: source)
-        await #expect(throws: (any Error).self) {
-            try await TripTitleStore.HomePlaceIndex.$failFetchForTesting.withValue(true) {
-                try await snapshotter.snapshotTrips()
-            }
-        }
     }
 
     // MARK: - P05-2 union restore summary

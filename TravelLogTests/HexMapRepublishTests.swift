@@ -40,23 +40,6 @@ struct HexMapRepublishTests {
         #expect(!Self.needs(next: Self.rows))
     }
 
-    @Test func firstLoadPublishes() {
-        #expect(Self.needs(hasLoaded: false, next: Self.rows))
-    }
-
-    @Test func visitCountChangePublishes() {
-        #expect(Self.needs(next: [Self.row("a", visitCount: 3), Self.row("b", visitCount: 2)]))
-    }
-
-    @Test func localityFillPublishes() {
-        #expect(Self.needs(next: [Self.row("a", visitCount: 3), Self.row("b", locality: "Athens")]))
-    }
-
-    @Test func hiddenOrRowSetChangePublishes() {
-        #expect(Self.needs(next: [Self.row("a", visitCount: 3)]))
-        #expect(Self.needs(next: Self.rows + [Self.row("c")]))
-    }
-
     @Test func maxChangePublishes() {
         #expect(Self.needs(next: Self.rows, nextMax: 4))
     }

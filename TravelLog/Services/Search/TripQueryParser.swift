@@ -3289,6 +3289,18 @@ nonisolated enum TripQueryParser {
     }
 
     private static let lexicons = OSAllocatedUnfairLock(initialState: [String: Lexicon]())
+    /// The vocabulary ships with the app, so its words' search forms persist
+    /// across launches: one memo for the process, read on the first lexicon
+    /// build (`prewarm`, off the main thread) and saved after each.
+    private static let shippedVocabularyForms: ShippedNameTransformCache? =
+        ShippedNameTransformCache.defaultURL("query-vocabulary-forms").map {
+            ShippedNameTransformCache(
+                fileURL: $0,
+                environment: ShippedNameTransformCache.environment(transform: "query-vocabulary-forms", source: nil))
+        }
+    /// `shippedVocabularyForms` while `makeLexicon` runs (`lexicon(for:)`);
+    /// nil elsewhere, so a user's text never reaches it.
+    @TaskLocal private static var vocabularyForms: ShippedNameTransformCache?
 
     /// The vocabulary languages a query is read in, most trusted first: the
     /// app language, then the user's other preferred languages in order
@@ -3354,17 +3366,33 @@ nonisolated enum TripQueryParser {
         for tag in tags.dropFirst() {
             language = language.merged(with: TripQueryVocabulary.secondary(tag))
         }
-        let built = makeLexicon(language)
+        let built = $vocabularyForms.withValue(shippedVocabularyForms) { makeLexicon(language) }
+        shippedVocabularyForms?.saveIfNeeded()
         lexicons.withLock { $0[key] = built }
         return built
     }
+
+    #if DEBUG
+    /// Builds each tag's lexicon (`lexicon(for: [tag])`'s vocabulary) through
+    /// a persistent memo at `cacheURL`, then saves it; the memo's misses.
+    static func buildLexiconsForTesting(tags: [String], cacheURL: URL) -> Int {
+        let cache = ShippedNameTransformCache(
+            fileURL: cacheURL,
+            environment: ShippedNameTransformCache.environment(transform: "query-vocabulary-forms", source: nil))
+        for tag in tags {
+            _ = $vocabularyForms.withValue(cache) { makeLexicon(TripQueryVocabulary.active(languageTag: tag)) }
+        }
+        cache.saveIfNeeded()
+        return cache.misses
+    }
+    #endif
 
     /// Key sequences of one vocabulary word or phrase: the native form; for
     /// a Han or kana word the segmenter splits, also the whole word (alone
     /// `まで` segments as ま / で, inside `までの旅行` it stays whole); plus
     /// the Latin forms of 4+ characters when `latin` is set.
     private static func keySequences(_ phrase: String, latin: Bool) -> [[String]] {
-        let forms = TripSearch.normalizedSearchForms(fold(phrase))
+        let forms = TripSearch.normalizedSearchForms(fold(phrase), shipped: vocabularyForms)
         guard let native = forms.first else { return [] }
         var result = [unitKeys(native)]
         if let whole = wholeHanWord(native), result[0] != [whole] { result.append([whole]) }
@@ -3502,7 +3530,8 @@ nonisolated enum TripQueryParser {
         // Han bound words too (`之前去` segments as 之 / 前去).
         for pattern in years.flatMap(\.patterns) {
             for part in pattern.parts where part.unicodeScalars.contains(where: { $0.properties.isIdeographic }) {
-                guard let whole = wholeHanWord(TripSearch.normalizedSearchForms(fold(part)).first ?? ""),
+                guard let whole = wholeHanWord(
+                        TripSearch.normalizedSearchForms(fold(part), shipped: vocabularyForms).first ?? ""),
                       whole.count >= 2, !lexicon.protectedPhrases.contains(where: { $0.key == whole })
                 else { continue }
                 lexicon.protectedPhrases.append((fold(part), whole))

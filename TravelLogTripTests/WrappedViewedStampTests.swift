@@ -1,5 +1,4 @@
 import Foundation
-import SwiftData
 import Testing
 @testable import TravelLog
 
@@ -10,13 +9,11 @@ struct WrappedViewedStampTests {
         let container = try TestSupport.makeInMemoryContainer()
         let context = ModelContext(container)
         let unseen = YearWrapped(year: 2025)
-        let twin = YearWrapped(year: 2025)
-        twin.id = unseen.id
-        let viewed = YearWrapped(year: 2025)
+        let viewed = YearWrapped(year: 2023)
         let firstView = Date(timeIntervalSince1970: 1_700_000_000)
         viewed.viewedAt = firstView
         let otherYear = YearWrapped(year: 2024)
-        for row in [unseen, twin, viewed, otherYear] { context.insert(row) }
+        for row in [unseen, viewed, otherYear] { context.insert(row) }
         try context.save()
         let gate = PipelineGate(forTesting: ())
         let entered = AuditAsyncBarrier()
@@ -38,7 +35,7 @@ struct WrappedViewedStampTests {
         }
         await stampStarted.wait(until: 1)
         let before = try ModelContext(container).fetch(FetchDescriptor<YearWrapped>())
-        #expect(before.filter { $0.year == 2025 && $0.viewedAt == nil }.count == 2)
+        #expect(before.filter { $0.year == 2025 && $0.viewedAt == nil }.count == 1)
         operation.cancel()
         await release.arrive()
         await blocker.value

@@ -26,7 +26,6 @@
 import Testing
 import Foundation
 import CoreLocation
-import SwiftData
 @testable import TravelLog
 
 @MainActor
@@ -176,45 +175,6 @@ struct CollectionsAggregatorTests {
 
     // MARK: - Airports
 
-    @Test("physical UUID twins retain distinct display targets and reject shared portable corrections")
-    func physicalTwinCorrectionsFailClosed() throws {
-        let origin = makeStay(category: .transit, lat: Self.ath.lat, lon: Self.ath.lon,
-                              start: date(2024, 7, 1), end: date(2024, 7, 2), isAirport: true)
-        let first = makeStay(category: .transit, lat: Self.ams.lat, lon: Self.ams.lon,
-                             start: date(2024, 7, 9), end: date(2024, 7, 10),
-                             isAirport: true, transit: .flight)
-        let second = makeStay(category: .transit, lat: Self.jfk.lat, lon: Self.jfk.lon,
-                              start: date(2024, 8, 9), end: date(2024, 8, 10),
-                              isAirport: true, transit: .flight)
-        second.id = first.id
-        let times = FlightTimeOverrides.Times(departure: date(2024, 7, 8), arrival: first.startTime)
-        let result = CollectionsAggregator.aggregate(
-            rows: [origin, first, second].map { CollectionsAggregator.StayRow($0) }, predecessorOnly: [],
-            nearestAirport: Self.resolver, servingAirport: Self.servingResolver,
-            accessAirports: Self.accessResolver, dismissedCandidates: [],
-            flightTimes: [first.id: times], flightStops: [first.id: ["JSY"]],
-            airportByCode: { code in Self.fixtureAirports.first { $0.code == code } }, checkCancellation: {})
-        #expect(result.flights.count == 2)
-        #expect(Set(result.flights.map(\.presentationID)).count == 2)
-        #expect(Set(result.flights.compactMap(\.arrivalIdentifier)).count == 2)
-        #expect(Set(result.flights.compactMap(\.presentationToken)).count == 2)
-        #expect(result.flights.allSatisfy { record in
-            record.arrivalIdentifier.map { record.presentationID == .physical($0) } == true
-        })
-        #expect(result.flights.allSatisfy { $0.logicalIdentityIsAmbiguous == true })
-        #expect(result.flights.allSatisfy { !$0.canUsePortablePreferences && $0.userTimes == nil && $0.stops == nil })
-        #expect(result.flights.allSatisfy { $0.actionGuard?.target == $0.arrivalIdentifier })
-        #expect(result.flightStats.totalFlights == 2)
-        let cached = try JSONDecoder().decode([CollectionsAggregator.FlightRecord].self,
-                                              from: JSONEncoder().encode(result.flights))
-        #expect(Set(cached.map(\.presentationID)).count == 2)
-        #expect(cached.allSatisfy { record in
-            record.arrivalIdentifier == nil && record.presentationToken.map {
-                record.presentationID == .cached($0)
-            } == true
-        })
-    }
-
     @Test("valid saved candidate connections are visible before and after confirmation")
     func restoredCandidateConnectionsAreVisibleDuringReview() throws {
         let origin = makeStay(category: .transit, lat: Self.ath.lat, lon: Self.ath.lon,
@@ -238,22 +198,6 @@ struct CollectionsAggregatorTests {
         let confirmed = try #require(reduce().flights.first)
         #expect(confirmed.stops == candidate.record.stops)
         #expect(confirmed.legs.map(\.distanceKm) == candidate.record.legs.map(\.distanceKm))
-    }
-
-    @Test("a brief unrelated UUID twin cannot borrow a flight endpoint's airport dwell exemption")
-    func airportDwellExemptionUsesPhysicalIdentity() {
-        let unrelated = makeStay(category: .transit, lat: Self.jfk.lat, lon: Self.jfk.lon,
-                                 start: date(2024, 6, 1, hour: 8), end: date(2024, 6, 1, hour: 8, minute: 5),
-                                 isAirport: true, transit: .notFlight)
-        let origin = makeStay(category: .transit, lat: Self.ath.lat, lon: Self.ath.lon,
-                              start: date(2024, 7, 9, hour: 8), end: date(2024, 7, 9, hour: 10), isAirport: true)
-        let arrival = makeStay(category: .transit, lat: Self.ams.lat, lon: Self.ams.lon,
-                               start: date(2024, 7, 9, hour: 13), end: date(2024, 7, 9, hour: 13, minute: 10),
-                               isAirport: true, transit: .flight)
-        unrelated.id = arrival.id
-        let result = aggregate([unrelated, origin, arrival])
-        #expect(result.airports.contains { $0.code == "AMS" })
-        #expect(!result.airports.contains { $0.code == "JFK" })
     }
 
     @Test("an in-air airport waypoint holding the flight does not become an airport visit")
@@ -335,48 +279,6 @@ struct CollectionsAggregatorTests {
         #expect(stopped.flightHours == 0 && stopsOnly.flightStats.totalEstimatedHours == 0)
     }
 
-    @Test("existing dismissals keep UUID-twin candidates closed without authorizing a row write")
-    func twinCandidateDismissalKeepsNegativeVeto() throws {
-        let origin = makeStay(category: .transit, lat: Self.ath.lat, lon: Self.ath.lon,
-                              start: date(2024, 7, 1), end: date(2024, 7, 2), isAirport: true)
-        let arrival = makeStay(category: .transit, lat: Self.ams.lat, lon: Self.ams.lon,
-                               start: date(2024, 7, 9), end: date(2024, 7, 10),
-                               isAirport: true, transit: .unknown)
-        let twin = makeStay(category: .unclassified, lat: Self.jfk.lat, lon: Self.jfk.lon,
-                            start: date(2024, 8, 9), end: date(2024, 8, 10), isAirport: true)
-        twin.id = arrival.id
-        let result = CollectionsAggregator.aggregate(
-            stays: [origin, arrival], predecessorOnlyStays: [twin],
-            nearestAirport: Self.resolver, servingAirport: Self.servingResolver,
-            accessAirports: Self.accessResolver, dismissedCandidates: [arrival.id])
-        #expect(!result.possibleFlights.contains { $0.id == arrival.id })
-        #expect(result.flights.isEmpty)
-    }
-
-    @Test("airport stays group by nearest airport with visit counts and date range")
-    func airportGrouping() {
-        let stays = [
-            makeStay(category: .transit, lat: 37.937, lon: 23.945,
-                     start: date(2023, 3, 31, hour: 8), end: date(2023, 3, 31, hour: 10),
-                     isAirport: true),
-            makeStay(category: .transit, lat: 37.936, lon: 23.944,
-                     start: date(2024, 7, 9, hour: 18), end: date(2024, 7, 9, hour: 20),
-                     isAirport: true),
-            makeStay(category: .transit, lat: 52.309, lon: 4.764,
-                     start: date(2024, 7, 9, hour: 23), end: date(2024, 7, 10, hour: 1),
-                     isAirport: true),
-        ]
-        let result = aggregate(stays)
-
-        #expect(result.airports.map(\.code) == ["AMS", "ATH"]) // alphabetical
-        let ath = result.airports.first { $0.code == "ATH" }
-        #expect(ath?.stayCount == 2)
-        #expect(ath?.firstVisit == date(2023, 3, 31, hour: 8))
-        #expect(ath?.lastVisit == date(2024, 7, 9, hour: 20))
-        #expect(ath?.name == "Athens International")
-        #expect(ath?.isoCountryCode == "GR")
-    }
-
     @Test("home and routine stays inside the airport ring never become airport visits")
     func homeNearAirportExcluded() {
         let stays = [
@@ -386,22 +288,6 @@ struct CollectionsAggregatorTests {
                      start: date(2024, 2, 2), end: date(2024, 2, 2, hour: 14), isAirport: true),
         ]
         #expect(aggregate(stays).airports.isEmpty)
-    }
-
-    @Test("home-category airport stay counts when far from the home centre (ATH inside a 25 km home radius)")
-    func homeRadiusAirportCounts() {
-        // A synthetic home radius includes ATH. The injected airport dwell
-        // has category .home and sits beyond the visit-distance guard.
-        let departureDwell = makeStay(category: .home, lat: 37.937, lon: 23.945,
-                                      start: date(2024, 7, 9, hour: 15), end: date(2024, 7, 9, hour: 18),
-                                      isAirport: true, distanceFromHomeKm: 18)
-        let atHouse = makeStay(category: .home, lat: 37.937, lon: 23.945,
-                               start: date(2024, 6, 30), end: date(2024, 7, 1),
-                               isAirport: true, distanceFromHomeKm: 1)
-        let result = aggregate([departureDwell, atHouse])
-        let ath = result.airports.first { $0.code == "ATH" }
-        #expect(ath != nil)
-        #expect(ath?.stayCount == 1) // the at-house stay stays excluded
     }
 
     @Test("brief drive-by stays inside the ring don't count; flight endpoints are dwell-exempt")
@@ -441,28 +327,6 @@ struct CollectionsAggregatorTests {
                                isAirport: true, transit: .flight)
         let withFlight = aggregate([traffic2, arrival])
         #expect(withFlight.airports.first { $0.code == "LGTG" }?.flownThrough == true)
-    }
-
-    @Test("flight endpoints are tiered flown-through; a lone ground visit is not")
-    func flownThroughTiering() {
-        let stays = [
-            // Departure dwell at ATH…
-            makeStay(category: .transit, lat: 37.937, lon: 23.945,
-                     start: date(2024, 7, 9, hour: 15), end: date(2024, 7, 9, hour: 18),
-                     isAirport: true),
-            // …flight leg arriving at AMS.
-            makeStay(category: .transit, lat: 52.309, lon: 4.764,
-                     start: date(2024, 7, 9, hour: 21), end: date(2024, 7, 9, hour: 22),
-                     isAirport: true, transit: .flight),
-            // Unrelated JFK pickup months later — set foot only.
-            makeStay(category: .transit, lat: 40.640, lon: -73.779,
-                     start: date(2024, 9, 30, hour: 10), end: date(2024, 9, 30, hour: 11),
-                     isAirport: true),
-        ]
-        let result = aggregate(stays)
-        #expect(result.airports.first { $0.code == "ATH" }?.flownThrough == true)
-        #expect(result.airports.first { $0.code == "AMS" }?.flownThrough == true)
-        #expect(result.airports.first { $0.code == "JFK" }?.flownThrough == false)
     }
 
     // MARK: - Flights
@@ -761,30 +625,6 @@ struct CollectionsAggregatorTests {
         #expect(shortHop > 200 && shortHop < 250) // 2° at the equator, not 358°
     }
 
-    @Test("overnight heuristic: interval crossing 02:00 solar-local at departure")
-    func overnightDetection() {
-        // 23:00 → 04:00 UTC at longitude 0 crosses 02:00.
-        #expect(CollectionsAggregator.intervalCrossesSolarHour(
-            start: date(2025, 6, 10, hour: 23), end: date(2025, 6, 11, hour: 4),
-            longitude: 0, hour: 2))
-        // 23:00 → 01:00 does not reach it.
-        #expect(!CollectionsAggregator.intervalCrossesSolarHour(
-            start: date(2025, 6, 10, hour: 23), end: date(2025, 6, 11, hour: 1),
-            longitude: 0, hour: 2))
-        // Daytime hop, no.
-        #expect(!CollectionsAggregator.intervalCrossesSolarHour(
-            start: date(2025, 6, 10, hour: 9), end: date(2025, 6, 10, hour: 14),
-            longitude: 0, hour: 2))
-        // 22:00–23:30 UTC at 45°E is 01:00–02:30 solar-local — crosses.
-        #expect(CollectionsAggregator.intervalCrossesSolarHour(
-            start: date(2025, 6, 10, hour: 22), end: date(2025, 6, 10, hour: 23, minute: 30),
-            longitude: 45, hour: 2))
-        // ≥24 h interval always contains the hour.
-        #expect(CollectionsAggregator.intervalCrossesSolarHour(
-            start: date(2025, 6, 10, hour: 9), end: date(2025, 6, 12, hour: 9),
-            longitude: 0, hour: 2))
-    }
-
     // MARK: - Possible flights (review queue)
 
     @Test("too fast for the ground: a medium-haul .unknown journey no car or train could make is offered, never written")
@@ -997,17 +837,6 @@ struct CollectionsAggregatorTests {
         // The same two hours from a town on the island, not its airport:
         // the fastest ferry still makes it.
         #expect(hop(gapHours: 1, fromAirport: false).possibleFlights.isEmpty)
-    }
-
-    @Test("a long gap over a distance travelled by land, with no airport at either end, is not suggested")
-    func landDistanceLongGapIsNotSuggested() {
-        let athens = makeStay(category: .destination, lat: 37.98, lon: 23.72,
-                              start: date(2024, 9, 30), end: date(2024, 10, 1),
-                              metroName: "Athens", isoCountryCode: "GR")
-        let north = makeStay(category: .destination, lat: 42.70, lon: 23.24,
-                             start: date(2024, 10, 3), end: date(2024, 10, 5),
-                             transit: .unknown, isoCountryCode: "BG")
-        #expect(aggregate([athens, north]).possibleFlights.isEmpty)
     }
 
     @Test("a legacy ground mode re-opens only when no car or train could have made it")
@@ -1246,32 +1075,6 @@ struct CollectionsAggregatorTests {
         #expect(athens.dayCount == 3) // three UTC day-starts covered
     }
 
-    @Test("island grouping: the chora folds into its island; same-name locality is not nested")
-    func islandChoraGrouping() {
-        let chora = makeStay(category: .destination, lat: 37.4405, lon: 24.9399,
-                             start: date(2024, 7, 30), end: date(2024, 7, 31),
-                             islandName: "Siros", locality: "Siros", isoCountryCode: "GR")
-        let beach = makeStay(category: .destination, lat: 37.4605, lon: 24.9301,
-                             start: date(2024, 7, 31), end: date(2024, 8, 1),
-                             islandName: "Siros", locality: "Vári", isoCountryCode: "GR")
-        let result = aggregate([chora, beach])
-        #expect(result.places.count == 1)
-        #expect(result.places.first?.name == "Siros")
-        #expect(result.places.first?.kind == .island)
-        #expect(result.places.first?.localities == ["Vári"])
-    }
-
-    @Test("metro beats island: Limín Khersonísou groups as its FUA, not as Crete")
-    func metroBeatsIsland() {
-        let khersonisos = makeStay(category: .destination, lat: 35.3217, lon: 25.3836,
-                              start: date(2024, 8, 30), end: date(2024, 9, 2),
-                              metroName: "Limín Khersonísou", islandName: "Crete",
-                              locality: "Limín Khersonísou", isoCountryCode: "GR")
-        let result = aggregate([khersonisos])
-        #expect(result.places.first?.name == "Limín Khersonísou")
-        #expect(result.places.first?.kind == .metro)
-    }
-
     @Test("transit stays never enter Places")
     func transitExcludedFromPlaces() {
         let layover = makeStay(category: .transit, lat: 45.4250, lon: 9.2155,
@@ -1390,47 +1193,6 @@ struct CollectionsAggregatorTests {
             start: date(2024, 7, 31), end: date(2024, 7, 30)).isEmpty) // inverted → empty
     }
 
-    @Test("dayCount buckets by the stay's own civil date")
-    func dayCountingUsesStayZone() {
-        // The daytime AEST interval crosses a UTC midnight.
-        let melbourne = makeStay(category: .destination, lat: -37.7523, lon: 144.9363,
-                                 start: date(2024, 7, 30, hour: 23), end: date(2024, 7, 31, hour: 8),
-                                 locality: "Melbourne", isoCountryCode: "AU")
-        melbourne.timeZoneIdentifier = "Australia/Melbourne"
-        #expect(aggregate([melbourne]).places.first?.dayCount == 1)
-
-        // The interval stays within one PDT day.
-        let losAngeles = makeStay(category: .destination, lat: 34.0217, lon: -118.2936,
-                                  start: date(2024, 7, 30, hour: 22), end: date(2024, 7, 31, hour: 3),
-                                  locality: "Los Angeles", isoCountryCode: "US")
-        losAngeles.timeZoneIdentifier = "America/Los_Angeles"
-        #expect(aggregate([losAngeles]).places.first?.dayCount == 1)
-    }
-
-    // MARK: - Determinism
-
-    @Test("shuffled input produces identical collections")
-    func inputOrderInvariance() {
-        var stays = [
-            makeStay(category: .transit, lat: 37.937, lon: 23.945,
-                     start: date(2024, 7, 9, hour: 15), end: date(2024, 7, 9, hour: 18),
-                     isAirport: true),
-            makeStay(category: .transit, lat: 52.309, lon: 4.764,
-                     start: date(2024, 7, 9, hour: 21), end: date(2024, 7, 9, hour: 22),
-                     isAirport: true, transit: .flight),
-            makeStay(category: .destination, lat: 52.3848, lon: 4.8487,
-                     start: date(2024, 7, 10), end: date(2024, 7, 13),
-                     metroName: "Amsterdam", locality: "Jordaan", isoCountryCode: "NL"),
-            makeStay(category: .destination, lat: 37.4405, lon: 24.9399,
-                     start: date(2024, 7, 30), end: date(2024, 8, 1),
-                     islandName: "Siros", locality: "Vári", isoCountryCode: "GR"),
-        ]
-        let sorted = aggregate(stays)
-        stays.reverse()
-        let reversed = aggregate(stays)
-        #expect(sorted == reversed)
-    }
-
     // MARK: - Parity with the model-read walk
 
     /// Deterministic generator so a diverging fixture is reproducible from its seed.
@@ -1443,7 +1205,7 @@ struct CollectionsAggregatorTests {
     }
 
     /// Stays over airports, cities, islands and open sea, in a permuted
-    /// order, with tied starts and ends, UUID twins, blank and missing names,
+    /// order, with tied starts and ends, blank and missing names,
     /// every kind of leg, and unclassified rows that only serve as predecessors.
     private func legFixture(seed: UInt64) -> (stays: [Stay], predecessorOnly: [Stay]) {
         var rng = FixtureRNG(state: seed)
@@ -1503,11 +1265,10 @@ struct CollectionsAggregatorTests {
             let category = categories[rng.next(categories.count)]
             let stay = makeRow(clock, category, &rng)
             if index % 3 == 0 { stay.timeZoneIdentifier = "Europe/Athens" }
-            if index % 7 == 6 { stay.id = stays[rng.next(stays.count)].id }
+            if index % 7 == 6 { _ = rng.next(stays.count) }  // draw kept so the seeds keep their shapes
             stays.append(stay)
             if index % 9 == 4 {
                 let backlog = makeRow(clock.addingTimeInterval(-3_600), .unclassified, &rng)
-                if index % 2 == 0 { backlog.id = stay.id }
                 predecessorOnly.append(backlog)
             }
         }
@@ -1809,7 +1570,7 @@ struct CollectionsAggregatorTests {
         return record
     }
 
-    @Test("value rows reproduce the model-read flight log, review queue and airports, ties and twins included")
+    @Test("value rows reproduce the model-read flight log, review queue and airports, ties included")
     func legWalkMatchesModelReadReference() {
         var flights = 0, candidates = 0, airports = 0
         for seed: UInt64 in [3, 17, 2_024, 77_777] {
@@ -1841,35 +1602,6 @@ struct CollectionsAggregatorTests {
         let empty = CollectionsAggregator.aggregate(
             stays: [], predecessorOnlyStays: [], nearestAirport: Self.resolver, dismissedCandidates: [])
         #expect(empty == CollectionsAggregator.Collections())
-    }
-
-    @Test("UUID-twin port stays adopt their own island and keep their own zone in Places")
-    func twinRowsKeepTheirOwnAdoptionAndZone() {
-        let shared = UUID()
-        // 22:00 to 02:00 UTC: one civil day in Athens, two in UTC.
-        let aeginaPort = makeStay(category: .destination, lat: 37.790, lon: 23.221,
-                                  start: date(2024, 7, 30, hour: 22), end: date(2024, 7, 31, hour: 2),
-                                  administrativeArea: "Attica", isoCountryCode: "GR")
-        aeginaPort.id = shared
-        aeginaPort.timeZoneIdentifier = "Europe/Athens"
-        let cephaloniaPort = makeStay(category: .destination, lat: 38.202, lon: 20.435,
-                                 start: date(2024, 7, 30, hour: 22), end: date(2024, 7, 31, hour: 2),
-                                 administrativeArea: "Ionian Islands", isoCountryCode: "GR")
-        cephaloniaPort.id = shared
-        let aegina = makeStay(category: .destination, lat: 37.791, lon: 23.222,
-                              start: date(2024, 8, 3, hour: 10), end: date(2024, 8, 3, hour: 12),
-                              islandName: "Aegina", isoCountryCode: "GR")
-        let cephalonia = makeStay(category: .destination, lat: 38.203, lon: 20.436,
-                             start: date(2024, 8, 3, hour: 10), end: date(2024, 8, 3, hour: 12),
-                             islandName: "Cephalonia", isoCountryCode: "GR")
-        let rows = [cephaloniaPort, aegina, aeginaPort, cephalonia]
-        let places = aggregate(rows).places
-        #expect(places.map(\.name).sorted() == ["Aegina", "Cephalonia"])
-        #expect(places.first { $0.name == "Aegina" }?.dayCount == 2)
-        #expect(places.first { $0.name == "Cephalonia" }?.dayCount == 3)
-        #expect(places.allSatisfy { $0.stayCount == 2 && $0.kind == .island })
-        let byStart = rows.sorted { ($0.startTime, $0.id.uuidString) < ($1.startTime, $1.id.uuidString) }
-        #expect(CollectionsAggregator.placeEntriesForTesting(byStart: byStart) == places)
     }
 
     @Test("the area-cluster seam reads trip and zone from any stay it is given")

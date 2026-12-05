@@ -6,12 +6,10 @@
 //
 
 import UIKit
-import SwiftData
 import BackgroundTasks
 import UserNotifications
 import WidgetKit
 import CoreLocation
-import CoreData
 import os.log
 
 /// Handles app lifecycle events critical for background location tracking.
@@ -107,11 +105,10 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
             .clearThenRegenerateAllTitlesForCalendarWipe(
                 finishRevocationAfterClear: finishCalendarDataRevocation)
         guard titleResult.cleared, titleResult.revocationFinished else { return }
+        // The gated title and plan writes above publish their changes; the
+        // widget snapshot writer rewrites what the widgets show from them.
         _ = await tripTitleLocalizationService
             .generateLocalizedTitlesStage(maxTripsPerCall: nil)
-        await MainActor.run {
-            WidgetCenter.shared.reloadAllTimelines()
-        }
     }
 
     func application(
@@ -129,10 +126,6 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
            AppLanguagePreference.mirrorCurrentToAppGroup(defaults: appGroupDefaults) {
             WidgetCenter.shared.reloadAllTimelines()
         }
-
-        #if DEBUG
-        Self.logMigrationDiagnostic()
-        #endif
 
         // Register the background refresh task. Must happen BEFORE returning
         // from didFinishLaunchingWithOptions - iOS requirement.
@@ -178,59 +171,6 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
             await Self.calendarEnricher.startObservingStoreChanges()
         }
 
-        // Register for remote notifications so CloudKit can notify us
-        // when changes arrive from other devices.
-        if UserDefaults.standard.bool(forKey: Self.iCloudSyncEnabledKey) {
-            application.registerForRemoteNotifications()
-        }
-
-        // A silent push schedules CloudKit import; it does not delimit it.
-        // Re-run the one V16 convergence pass after Core Data confirms a
-        // successful import has actually finished. The shared coalescer lets
-        // this authoritative pass supersede pending speculative push work.
-        NotificationCenter.default.addObserver(
-            forName: NSPersistentCloudKitContainer.eventChangedNotification,
-            object: nil,
-            queue: nil
-        ) { notification in
-            guard let event = notification.userInfo?[
-                NSPersistentCloudKitContainer.eventNotificationUserInfoKey
-            ] as? NSPersistentCloudKitContainer.Event else { return }
-
-            // An import posts once when it starts (no end date) and once when
-            // it ends; one-shot backfill latches defer while one is running
-            // and while the latest import to start is not the last success.
-            // The flag clears after the stamps below, on every exit path.
-            if event.type == .import, event.endDate == nil {
-                Self.cloudImportInFlight.withLock { $0 = true }
-                Self.lastCloudImportStartedAt.withLock { $0 = event.startDate }
-            }
-            defer {
-                if event.type == .import, event.endDate != nil {
-                    Self.cloudImportInFlight.withLock { $0 = false }
-                }
-            }
-
-            Self.applyCloudKitSyncDiagnostic(event)
-
-            guard Self.shouldRunPostCloudImportMaintenance(
-                eventType: event.type,
-                endDate: event.endDate,
-                succeeded: event.succeeded,
-                iCloudEnabled: UserDefaults.standard.bool(
-                    forKey: Self.iCloudSyncEnabledKey)) else { return }
-
-            // Only a completed import is stamped here; the push stamp stays in the
-            // push handler so a newer push can mark a further import as pending.
-            UserDefaults.standard.set(event.endDate ?? Date.now, forKey: Self.lastSuccessfulCloudImportAtKey)
-            UserDefaults.standard.set(event.startDate, forKey: Self.lastSuccessfulCloudImportStartedAtKey)
-            Task.detached(priority: .utility) {
-                await Self.remotePushCoalescer.schedule(authoritative: true) {
-                    await Self.runPostCloudImportMaintenance()
-                }
-            }
-        }
-
         // Wire up the location service → ping recorder pipeline.
         // This must happen on EVERY launch (normal or background relaunch).
         //
@@ -242,8 +182,9 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
         // async but non-critical - worst case, the first hex visit after relaunch
         // always increments the count (minor inaccuracy vs. losing a location).
         connectLocationPipeline()
-        // Fix this launch's sync mode before Settings can change the preference.
-        _ = Self.storeSyncsWithCloudThisLaunch
+        // Before a push or background task can arrive. The controller starts
+        // the engine (and registers for its pushes) when the switch is on.
+        Self.configureCloudSync()
 
         // Set notification delegate so banners display even when the app is foregrounded.
         UNUserNotificationCenter.current().delegate = self
@@ -274,13 +215,16 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
                 // local-only stores: one HexVisit-only gate unit, marker set
                 // when the pass completes. The in-memory fallback container
                 // (persistent store failed to open) must not run it: an empty
-                // pass there would mark the real store repaired forever.
-                if !Self.modelContainer.configurations.contains(where: \.isStoredInMemoryOnly) {
+                // pass there would mark the real store repaired forever. The
+                // store no longer names CloudKit in its configuration, so the
+                // sync check is made here (rows may still be arriving).
+                if !Self.modelContainer.configurations.contains(where: \.isStoredInMemoryOnly),
+                   !Self.containerMaySyncWithCloud(Self.modelContainer) {
                     await PhotoImportPingDeduplicator.repairMissingHexVisitsOnce(
                         modelContainer: Self.modelContainer)
                 }
                 // Even without iCloud: onboarding replay can duplicate places locally.
-                await Self.deduplicateWrappedAndPlaces()
+                await Self.deduplicatePlaces()
                 let homeTitlesInvalidated =
                     await Self.reconcileActiveHomeTitleFingerprint() ?? 0
                 if homeTitlesInvalidated > 0 {
@@ -338,9 +282,12 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
                 await Self.rearmRestoreSensitiveLatches(invalidateSpotlight: {
                     await SpotlightIndexer.shared.invalidateDonationToken()
                 })
-                // The first syncing launch after a local-only or unrecorded one
-                // re-arms the dataset repairs below for the history CloudKit brings in.
-                Self.rearmDatasetRepairsOnCloudTransition()
+                // A launch with the switch off records local-only running; with
+                // it on, the engine's start re-arms the dataset repairs below
+                // for the history iCloud brings in (`configureCloudSync`).
+                if !UserDefaults.standard.bool(forKey: Self.iCloudSyncEnabledKey) {
+                    Self.rearmDatasetRepairsOnCloudTransition(syncsWithCloud: false)
+                }
 
                 // Finish Home / routine coverage reconciliations a kill or
                 // failure left owed, in Settings' order (reconcile, titles, heal).
@@ -472,26 +419,78 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
         return true
     }
 
-    nonisolated func application(
+    // MARK: - CloudKit import events
+
+    /// A CloudKit import (a sync engine fetch) started. One-shot backfill
+    /// latches defer while one is running and while the latest import to
+    /// start is not the last success. Called through `configureCloudSync`.
+    nonisolated static func cloudImportStarted(at startDate: Date) {
+        cloudImportInFlight.withLock { $0 = true }
+        lastCloudImportStartedAt.withLock { $0 = startDate }
+    }
+
+    /// A CloudKit import ended. A silent push schedules an import; it does not
+    /// delimit it. Re-run the one V16 convergence pass after a successful
+    /// import has actually finished. The shared coalescer lets this
+    /// authoritative pass supersede pending speculative push work. The
+    /// in-flight flag clears on every exit path, after `CloudSyncController`
+    /// stamped the completed import (`CloudImportStamps`).
+    /// The pass reads which rows came from iCloud in the store's change log
+    /// (origin remote). Called through `configureCloudSync`.
+    nonisolated static func cloudImportFinished(
+        start: Date, end: Date, succeeded: Bool, error: Error?
+    ) {
+        defer { cloudImportInFlight.withLock { $0 = false } }
+
+        applyCloudKitSyncDiagnostic(
+            eventType: .import, endDate: end, succeeded: succeeded, error: error)
+
+        guard shouldRunPostCloudImportMaintenance(
+            eventType: .import,
+            endDate: end,
+            succeeded: succeeded,
+            iCloudEnabled: UserDefaults.standard.bool(
+                forKey: iCloudSyncEnabledKey)) else { return }
+
+        Task.detached(priority: .utility) {
+            await Self.remotePushCoalescer.schedule(authoritative: true) {
+                await Self.runPostCloudImportMaintenance()
+            }
+        }
+    }
+
+    /// A CloudKit export (a sync engine send) ended: records the Settings
+    /// sync diagnostic. Called through `configureCloudSync`.
+    nonisolated static func cloudExportFinished(at end: Date, succeeded: Bool, error: Error?) {
+        applyCloudKitSyncDiagnostic(
+            eventType: .export, endDate: end, succeeded: succeeded, error: error)
+    }
+
+    /// On the main actor: the controller that routes the push lives there.
+    func application(
         _ application: UIApplication,
         didReceiveRemoteNotification userInfo: [AnyHashable: Any]
     ) async -> UIBackgroundFetchResult {
-        // CloudKit pushes request automatic import; maintenance deduplicates and refreshes caches.
+        // A sync zone push: the engine fetches now, within this window. The
+        // controller stamps the push first (a push newer than the last
+        // completed import means another import is pending, so one-shot
+        // backfill latches defer), and the completed fetch schedules the
+        // authoritative post-import pass, which the pass below then joins.
+        let fetched = await CloudSyncController.shared.handleRemoteNotification(userInfo)
+
+        // Maintenance deduplicates and refreshes caches.
         // Order: deduplicate, invalidate per-trip caches, then rebuild cloud-to-local translation
         // so invalidation cannot wipe the rebuilt cross-device hide/pin mappings.
-        // Stamp EVERY push before coalescing: a push newer than the last completed import
-        // means another import is pending, so one-shot backfill latches defer.
-        UserDefaults.standard.set(Date.now, forKey: Self.lastRemoteImportAtKey)
 
         // Coalesce push bursts into one trailing maintenance pass.
         // Await it within the background fetch window; a push superseded by a newer push
-        // returns `.newData`, one superseded by completed-import maintenance waits for it.
+        // returns, one superseded by completed-import maintenance waits for it.
         await Self.remotePushCoalescer.schedule {
             let iCloudEnabled = UserDefaults.standard.bool(forKey: Self.iCloudSyncEnabledKey)
 
             if iCloudEnabled {
                 await Self.deduplicateSyncedRows()
-                await Self.deduplicateWrappedAndPlaces()
+                await Self.deduplicatePlaces()
                 let homeTitlesInvalidated =
                     await Self.reconcileActiveHomeTitleFingerprint() ?? 0
                 // Heal synced home corrections AFTER PlacesDeduplicator re-points overrides;
@@ -533,65 +532,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
             await StoreChangeTracker.shared.bump(.all)
         }
 
-        return .newData
-    }
-
-    // MARK: - Background new-hex widget reload throttle
-
-    /// Minimum spacing between widget reloads triggered by background SLC
-    /// batches that entered a new hex. A drive enters a new cell every few
-    /// minutes; unthrottled, that spent WidgetKit's daily budget mid-trip.
-    /// The next new-hex wake after the interval, or any foreground batch,
-    /// reloads.
-    nonisolated static let hexWidgetReloadMinInterval: TimeInterval = 15 * 60
-
-    nonisolated private static let hexWidgetReloadLast =
-        OSAllocatedUnfairLock<Date?>(initialState: nil)
-
-    /// A new hex whose reload the slot suppressed. The next saved batch
-    /// repays it: a foreground batch at once, a background one when the slot
-    /// is due, so the last hex of a drive is not stranded until the widget's
-    /// own refresh.
-    nonisolated static let hexWidgetReloadPending =
-        OSAllocatedUnfairLock<Bool>(initialState: false)
-
-    /// Pure reload decision for a saved live batch (test seam). Returns
-    /// whether to reload now and whether a reload stays owed.
-    nonisolated static func hexWidgetReloadDecision(
-        insertedNewHex: Bool, pending: Bool, batchIsSLC: Bool, claimSlot: () -> Bool
-    ) -> (reload: Bool, pending: Bool) {
-        guard insertedNewHex || pending else { return (false, false) }
-        if !batchIsSLC || claimSlot() { return (true, false) }
-        return (false, true)
-    }
-
-    /// True when enough time has passed since the last background new-hex
-    /// reload; claims the slot atomically.
-    nonisolated static func claimHexWidgetReloadSlot(now: Date = .now) -> Bool {
-        hexWidgetReloadLast.withLock { last in
-            guard Self.widgetReloadDue(last: last, now: now,
-                                       minInterval: hexWidgetReloadMinInterval) else {
-                return false
-            }
-            last = now
-            return true
-        }
-    }
-
-    #if DEBUG
-    /// Test-only: the slot is process-global, so tests reset it first.
-    nonisolated static func resetWidgetReloadSlotsForTesting() {
-        hexWidgetReloadLast.withLock { $0 = nil }
-        hexWidgetReloadPending.withLock { $0 = false }
-    }
-    #endif
-
-    /// Pure throttle rule (test seam).
-    nonisolated static func widgetReloadDue(
-        last: Date?, now: Date, minInterval: TimeInterval
-    ) -> Bool {
-        guard let last else { return true }
-        return now.timeIntervalSince(last) >= minInterval
+        return fetched ? .newData : .noData
     }
 
     // MARK: - Location Pipeline

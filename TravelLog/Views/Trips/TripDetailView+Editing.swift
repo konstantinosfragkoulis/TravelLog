@@ -8,11 +8,9 @@
 import AppIntents
 import SwiftUI
 import TipKit
-import SwiftData
 import MapKit
 import Photos
 import UIKit
-import WidgetKit
 import os.log
 
 private let logger = Logger(subsystem: "com.travellog.app", category: "TripDetailView")
@@ -95,9 +93,6 @@ extension TripDetailView {
             logger.error("Trip rename save failed: \(error.localizedDescription)")
             return false
         }
-        // CurrentTripWidget renders displayName/countryFlags — the exact
-        // fields just mutated, so every trip-mutating path reloads.
-        WidgetCenter.shared.reloadAllTimelines()
         return true
     }
 
@@ -190,7 +185,6 @@ extension TripDetailView {
             logger.error("Trip category change save failed: \(error.localizedDescription)")
             return false
         }
-        WidgetCenter.shared.reloadAllTimelines()
         return true
     }
 
@@ -324,7 +318,6 @@ extension TripDetailView {
             return nil
         }
         SplitTripTip().invalidate(reason: .actionPerformed)
-        WidgetCenter.shared.reloadAllTimelines()
         return TripGapActions.TripRef(id: newTrip.id, identifier: newTrip.persistentModelID)
     }
 

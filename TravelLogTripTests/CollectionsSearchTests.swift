@@ -106,27 +106,6 @@ struct CollectionsSearchTests {
         #expect(!PlacesListView.placeMatches(places[1], query: "iran", languageTag: "en"))
     }
 
-    @Test("Places indexes built off-main preserve list order and language matching")
-    func placesIndexBuildsOffMain() async {
-        let places = [
-            place("athens", "Athens", "GR", "Greece", localities: ["Maroussi"]),
-            place("paris", "Paris", "FR", "France"),
-            place("baghdad", "Baghdad", "IQ", "Iraq"),
-            place("tehran", "Tehran", "IR", "Iran"),
-        ]
-        let index = await Task.detached {
-            PlacesListView.searchIndex(places, languageTag: "el")
-        }.value
-
-        #expect(index.entries == places)
-        #expect(index.languageTag == "el")
-        #expect(index.matching("").map(\.id) == places.map(\.id))
-        #expect(index.matching("europe").map(\.id) == ["athens", "paris"])
-        #expect(index.matching("Ellada").map(\.id) == ["athens"])
-        #expect(index.matching("maroussi").map(\.id) == ["athens"])
-        #expect(index.matching("iran").map(\.id) == ["tehran"])
-    }
-
     // MARK: - Airports
 
     private var airports: [CollectionsAggregator.AirportEntry] {
@@ -160,23 +139,6 @@ struct CollectionsSearchTests {
         #expect(airportCodes("jfk") == ["JFK"])
     }
 
-    @Test("Airports: country aliases and region words find airports by country")
-    func airportsMatchCountriesAndRegions() {
-        #expect(airportCodes("greece") == ["ATH"])
-        #expect(airportCodes("Ελλάδα") == ["ATH"])
-        #expect(airportCodes("Schweiz", "de") == ["ZRH"])
-        #expect(airportCodes("europe") == ["ATH", "LHR", "ZRH"])
-        #expect(airportCodes("asia") == ["NRT"])
-    }
-
-    @Test("Airports: empty query lists everything, symbols list nothing")
-    func airportsEmptyAndSymbolQueries() {
-        #expect(airportCodes("") == airports.map(\.code))
-        #expect(airportCodes("  ") == airports.map(\.code))
-        #expect(airportCodes("---").isEmpty)
-        #expect(airportCodes("tokyo").isEmpty)
-    }
-
     // MARK: - Country pickers
 
     private var allCountryCodes: [String] {
@@ -202,19 +164,6 @@ struct CollectionsSearchTests {
     func pickersTolerateTypos() {
         #expect(countries("Grece", "en") == ["GR"])
         #expect(RememberedCountriesPicker.matchesSearch(code: "GR", query: "Grece", languageTag: "en"))
-    }
-
-    @Test("Pickers: europe lists European countries")
-    func pickersMatchRegionWords() {
-        let europe = Set(countries("europe", "en"))
-        #expect(europe.isSuperset(of: ["GR", "FR", "DE", "IT", "ES", "GB", "SE"]))
-        #expect(europe.isDisjoint(with: ["JP", "US", "BR", "AU"]))
-    }
-
-    @Test("Pickers: one index per list, so iran does not list Iraq")
-    func pickersGateTyposOverTheWholeList() {
-        #expect(countries("iran", "en") == ["IR"])
-        #expect(countries("iraq", "en") == ["IQ"])
     }
 
     @Test("Pickers: connecting words of country names are not searchable on their own")

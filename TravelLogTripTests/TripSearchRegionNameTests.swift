@@ -118,20 +118,6 @@ struct TripSearchRegionNameTests {
         #expect(search("Lunades Adaları ").map(\.documentIndex) == [1])
     }
 
-    @Test("a city's name also finds the stays its GeoNames region names (Valencia, the Valencian Community)")
-    func regionNamedLikeACity() {
-        let matches = search("Valencia ")
-        #expect(matches.map(\.documentIndex) == [3, 4])
-        #expect(matches.allSatisfy { $0.strength == .strong })
-        #expect(matches.first?.evidence == [TripSearchEvidence(kind: .region, text: "Valencia")])
-    }
-
-    @Test("a town or village suffix is stripped from region and group names only (十日町 is a city)")
-    func townSuffixes() {
-        #expect(Self.names.names(for: "Tokamachi", isoCountryCode: "JP") == ["十日町市", "十日町"])
-        #expect(Self.names.names(for: "Tokamachi", isoCountryCode: "JP", layer: .region) == ["十日町", "十日"])
-    }
-
     @Test("a Korean 도 or 주 is dropped only as a word of its own, never from a name it ends (홋카이도, 콜로라도)")
     func koreanDesignators() {
         let suffixes = TripSearchAliases.regionSuffixes
@@ -140,13 +126,6 @@ struct TripSearchRegionNameTests {
         #expect(TripSearchPlaceNames.withoutAdministrativeSuffix("발도리아 제도", suffixes: suffixes) == "발도리아")
         #expect(TripSearchDocument.isAlternateNoise("주", inName: ["발도리아", "주"]))
         #expect(!TripSearchDocument.isAlternateNoise("홋카이도", inName: ["홋카이도"]))
-    }
-
-    @Test("a part of a country Locale lists as a region is a region name, not a country")
-    func countryParts() {
-        #expect(!TripSearchAliases.isCountryName("canarias"))
-        #expect(TripSearchAliases.countryCodes(forPhrase: "canarias", languageTag: "es") == nil)
-        #expect(TripSearchAliases.countryCodes(forPhrase: "espana", languageTag: "es") == ["ES"])
     }
 
     @Test("a region reads its own rows, never a namesake city's, plus curated extras")

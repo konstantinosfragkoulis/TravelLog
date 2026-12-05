@@ -14,7 +14,6 @@
 //
 
 import Foundation
-import SwiftData
 import UIKit
 
 enum TripShareStaging {
@@ -129,7 +128,7 @@ enum TripShareStaging {
         var images: [(name: String, data: Data)] = []
         if options.overviewImage {
             if options.images == .summary && file.trips.count > 1 {
-                if let png = TripShareCardRenderer.image(.summary(file.trips))?.pngData() {
+                if let image = TripShareCardRenderer.image(.summary(file.trips)), let png = await pngData(image) {
                     images.append((baseName + ".png", png))
                 }
             } else {
@@ -139,7 +138,8 @@ enum TripShareStaging {
                     if content == nil {
                         content = await TripShareCardRenderer.content(for: trip, exclusions: prepared.exclusions)
                     }
-                    guard let content, let png = TripShareCardRenderer.image(content)?.pngData() else { continue }
+                    guard let content, let image = TripShareCardRenderer.image(content),
+                          let png = await pngData(image) else { continue }
                     var name = fileName(trip.displayTitle())
                     var suffix = 2
                     while !usedNames.insert(name).inserted { name = "\(fileName(trip.displayTitle())) \(suffix)"; suffix += 1 }
@@ -167,6 +167,12 @@ enum TripShareStaging {
         }.value
         guard let written else { throw .writeFailed }
         return Staged(directory: directory, items: written, omitted: prepared.omitted)
+    }
+
+    /// `image.pngData()`, the same bytes, off the main actor: a card takes
+    /// about 50 ms to encode.
+    nonisolated static func pngData(_ image: UIImage) async -> Data? {
+        await Task.detached(priority: .userInitiated) { image.pngData() }.value
     }
 
     /// Stages `prepared`, then reads the trips and home areas again with

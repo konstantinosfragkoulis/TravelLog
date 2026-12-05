@@ -7,10 +7,11 @@
 //  The acceptance checks cover insufficient returns, the corridor dwell
 //  floor, and baseline gate parity (HomeShapeReplayTests owns that).
 //
-//  The fixture is external and read-only. It uses the same environment
+//  The fixture is an external, read-only v15 backup, restored into a fresh
+//  in-memory store (`RealFixtureBackup`). It uses the same environment
 //  gating as HomeShapeReplayTests:
 //
-//      TEST_RUNNER_TRAVELLOG_REAL_FIXTURE=/path/to/TravelLog.store \
+//      TEST_RUNNER_TRAVELLOG_REAL_FIXTURE=/path/to/backup.json \
 //      xcodebuild test -only-testing:TravelLogHomeTests/HomeOrbitReplayTests \
 //        -parallel-testing-enabled NO
 //
@@ -21,7 +22,6 @@
 
 import Foundation
 import CoreLocation
-import SwiftData
 import Testing
 @testable import TravelLog
 
@@ -29,12 +29,7 @@ import Testing
 @Suite("Home-orbit replay", .serialized)
 struct HomeOrbitReplayTests {
 
-    nonisolated private static var fixtureURL: URL? {
-        guard let raw = ProcessInfo.processInfo.environment["TRAVELLOG_REAL_FIXTURE"],
-              !raw.isEmpty else { return nil }
-        let url = URL(fileURLWithPath: raw)
-        return FileManager.default.fileExists(atPath: url.path) ? url : nil
-    }
+    nonisolated private static var fixtureURL: URL? { RealFixtureBackup.url }
 
     private struct FixtureExpectations: Decodable {
         let homeOrbitMaxReturns: Int
@@ -48,19 +43,6 @@ struct HomeOrbitReplayTests {
               !path.isEmpty else { return nil }
         return try JSONDecoder().decode(FixtureExpectations.self,
             from: Data(contentsOf: URL(fileURLWithPath: path)))
-    }
-
-    private func openFixture(label: String) throws -> (ModelContainer, URL) {
-        let fixture = try #require(Self.fixtureURL, "TRAVELLOG_REAL_FIXTURE unset")
-        let schema = Schema(versionedSchema: TravelLogSchemaV14.self)
-        let configuration = ModelConfiguration(
-            "\(label)-\(UUID().uuidString)", schema: schema,
-            isStoredInMemoryOnly: false, cloudKitDatabase: .none)
-        try TestSupport.copyStoreFamily(from: fixture, to: configuration.url)
-        let container = try ModelContainer(for: schema,
-                                           migrationPlan: TravelLogMigrationPlan.self,
-                                           configurations: [configuration])
-        return (container, configuration.url)
     }
 
     private func observations(from stays: [Stay]) -> [HomeOrbit.StayObservation] {
@@ -82,8 +64,7 @@ struct HomeOrbitReplayTests {
         "Point TRAVELLOG_REAL_FIXTURE at a replay fixture to run the replay"
     ))
     func orbitParityOnReplayFixture() async throws {
-        let (container, storeURL) = try openFixture(label: "HomeOrbitReplay")
-        defer { TestSupport.removeStoreFamily(at: storeURL) }
+        let container = try await RealFixtureBackup.restore()
         let context = ModelContext(container)
         let expectations = try fixtureExpectations()
         let corridorAnchor = expectations.map {

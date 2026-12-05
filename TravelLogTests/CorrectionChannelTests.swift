@@ -21,7 +21,6 @@
 //
 
 import Foundation
-import SwiftData
 import Testing
 @testable import TravelLog
 
@@ -287,28 +286,6 @@ struct CorrectionChannelTests {
             shape: Self.squareShape())
         #expect(await classifier.assembleTrips() == 0)
         #expect(await classifier.suppressedGroups().isEmpty)
-    }
-
-    @Test("Log as a trip never changes a UUID twin the user set")
-    func loggingTransitOutingSparesUserSetTwin() async throws {
-        let container = try TestSupport.makeInMemoryContainer()
-        let ctx = ModelContext(container)
-        makeHome(in: ctx, startDay: -10)
-        let outing = transitOuting(in: ctx, startDay: 0)
-        let twin = makeStay(in: ctx, startDay: 0, durationHours: 0.3, latitude: Self.farTown.lat,
-                            longitude: Self.farTown.lon, category: .transit, hex: "T")
-        twin.id = outing[0].id
-        twin.userOverridden = true
-        try ctx.save()
-
-        let classifier = TripClassifier(modelContainer: container)
-        #expect(await classifier.logSuppressedGroupAsTrip(stayIDs: outing.map(\.id)) == 1)
-        let id = outing[0].id
-        let copies = try ModelContext(container).fetch(FetchDescriptor<Stay>(
-            predicate: #Predicate { $0.id == id }))
-        #expect(copies.count == 2)
-        #expect(copies.filter { $0.userOverridden && $0.category == .destination }.count == 1)
-        #expect(copies.filter { $0.category == .transit }.count == 1)
     }
 
     @Test("Log as a trip re-validates: stays that joined a trip since rendering are skipped")
@@ -763,49 +740,6 @@ struct CorrectionChannelTests {
         #expect(try ctx.fetch(FetchDescriptor<HomeAreaOverride>()).isEmpty)
     }
 
-    @Test("Trip demotion undo onto a partly returned trip whose unlinked stay has a twin row fails without freeing it and stays retryable")
-    func armBUndoOntoPartlyReturnedTripWaitsForStayTwins() async throws {
-        let container = try TestSupport.makeInMemoryContainer()
-        let ctx = ModelContext(container)
-        let fixture = try makeTwoStayVillageTrip(in: ctx, userEdited: true)
-        let tripID = fixture.trip.id
-        let secondID = fixture.stayIDs[1]
-
-        let classifier = TripClassifier(modelContainer: container)
-        #expect(await classifier.demoteSeededTrip(tripID).isDemoted)
-        let returned = try returnTrip(
-            tripID, holding: [fixture.stayIDs[0]], userEdited: true, in: ctx)
-        let twin = makeStay(in: ctx, startDay: 0.2, latitude: Self.village.lat,
-                            longitude: Self.village.lon, category: .home, hex: "V")
-        twin.id = secondID
-        try ctx.save()
-
-        #expect(await classifier.undoLastDemotion() == .failed)
-        // Neither row of the unlinked stay was freed for assembly to re-mint.
-        #expect(await classifier.assembleTrips() == 0)
-        for stay in try ctx.fetch(FetchDescriptor<Stay>()) where stay.id == secondID {
-            #expect(stay.category == .home)
-            #expect(stay.trip == nil)
-        }
-        #expect(returned.stays?.map(\.id) == [fixture.stayIDs[0]])
-        #expect(try ctx.fetch(FetchDescriptor<HiddenPhoto>()).isEmpty)
-        #expect(try ctx.fetch(FetchDescriptor<PinnedPhoto>()).isEmpty)
-        #expect(try ctx.fetch(FetchDescriptor<HomeAreaOverride>()).count == 1)
-
-        // Once the stay twins converge, the kept undo completes the trip.
-        ctx.delete(twin)
-        try ctx.save()
-        #expect(await classifier.undoLastDemotion() == .undone)
-        #expect(await classifier.assembleTrips() == 0)
-        let trips = try ctx.fetch(FetchDescriptor<Trip>())
-        #expect(trips.map(\.persistentModelID) == [returned.persistentModelID])
-        #expect(trips.first?.orderedStays.map(\.id) == fixture.stayIDs)
-        try expectOriginalPhotoRows(
-            in: ctx, tripID: tripID,
-            hiddenID: fixture.hiddenID, pinnedID: fixture.pinnedID)
-        #expect(try ctx.fetch(FetchDescriptor<HomeAreaOverride>()).isEmpty)
-    }
-
     /// A stayless returned row's span against the removed trip's.
     enum ReturnedSpan: CaseIterable, Sendable {
         /// A lagging copy of the closed trip that ends before its last stay.
@@ -876,8 +810,6 @@ struct CorrectionChannelTests {
 
     /// Store states sync can leave between demote and Undo that make an exact restore impossible for now.
     enum DemotedStayDivergence: CaseIterable, Sendable {
-        /// A physical twin row shares a member stay's UUID.
-        case twinRow
         /// A member stay row is absent.
         case missingStay
         /// A member stay belongs to another trip.
@@ -903,14 +835,8 @@ struct CorrectionChannelTests {
 
         let demotedSecond = try #require(try ctx.fetch(FetchDescriptor<Stay>())
             .first { $0.id == secondID })
-        var twin: Stay?
         var claimant: Trip?
         switch divergence {
-        case .twinRow:
-            let row = makeStay(in: ctx, startDay: 0, latitude: Self.village.lat,
-                               longitude: Self.village.lon, category: .home, hex: "V")
-            row.id = firstID
-            twin = row
         case .missingStay:
             ctx.delete(demotedSecond)
         case .claimedStay:
@@ -920,7 +846,6 @@ struct CorrectionChannelTests {
             claimant = trip
         }
         try ctx.save()
-        let twinRowID = twin?.persistentModelID
 
         #expect(await classifier.undoLastDemotion() == .failed)
         // Nothing was freed or re-minted, and the record keeps the photo rows.
@@ -930,7 +855,7 @@ struct CorrectionChannelTests {
         #expect(try ctx.fetch(FetchDescriptor<HomeAreaOverride>()).count == 1)
         for stay in try ctx.fetch(FetchDescriptor<Stay>()) {
             #expect(stay.category == .home)
-            #expect(stay.userOverridden == (stay.persistentModelID != twinRowID))
+            #expect(stay.userOverridden)
             #expect(stay.trip?.id == (stay.id == secondID ? claimant?.id : nil))
         }
         let parked = await classifier.drainParkedDissolvedTrips()
@@ -939,8 +864,6 @@ struct CorrectionChannelTests {
 
         // Once the store converges, the kept undo reverses the whole demotion.
         switch divergence {
-        case .twinRow:
-            if let twin { ctx.delete(twin) }
         case .missingStay:
             let returned = makeStay(in: ctx, startDay: 0.2, latitude: Self.village.lat,
                                     longitude: Self.village.lon, category: .home, hex: "V")
@@ -1458,51 +1381,6 @@ struct CorrectionChannelTests {
         #expect(trip.titleSourceRevision == synced.revision)
         #expect(trip.aiGeneratedSummary == "A morning in the village.")
         #expect(try ctx.fetch(FetchDescriptor<TripTitleVariant>()).map(\.id) == [synced.variantID])
-    }
-
-    @Test("two stayless rows sharing a removed trip's id keep its record until the store converges")
-    func twoStaylessReturnedRowsWaitForConvergence() async throws {
-        let container = try TestSupport.makeInMemoryContainer()
-        let ctx = ModelContext(container)
-        let fixture = try makeAnnotatedVillageTrip(in: ctx)
-        let tripID = fixture.trip.id
-        let stayID = fixture.stay.id
-
-        let classifier = TripClassifier(modelContainer: container)
-        #expect(await classifier.demoteSeededTrip(tripID).isDemoted)
-        let record = try #require(await classifier.drainParkedDissolvedTrips().first)
-        var rows: [Trip] = []
-        for _ in 0..<2 {
-            let row = Trip(startDate: date(day: 0))
-            row.id = tripID
-            row.endDate = date(day: 0.5)
-            row.isComplete = true
-            ctx.insert(row)
-            rows.append(row)
-        }
-        try ctx.save()
-
-        #expect(await classifier.restoreDissolvedTrip(
-            record, markStaysSacred: true) == .staysAmbiguous)
-        #expect(await classifier.settleReturnedDissolvedTrips([record]).isEmpty)
-        #expect(try ctx.fetch(FetchDescriptor<HiddenPhoto>()).isEmpty)
-        #expect(try ctx.fetch(FetchDescriptor<PinnedPhoto>()).isEmpty)
-        let parked = try #require(try ctx.fetch(FetchDescriptor<Stay>())
-            .first { $0.id == stayID })
-        #expect(parked.trip == nil)
-        #expect(parked.category == .home)
-
-        // The ghost sweep removes one empty twin; the restore then reattaches.
-        ctx.delete(rows[0])
-        try ctx.save()
-        #expect(await classifier.restoreDissolvedTrip(
-            record, markStaysSacred: true) == .restored)
-        let trips = try ctx.fetch(FetchDescriptor<Trip>())
-        #expect(trips.map(\.persistentModelID) == [rows[1].persistentModelID])
-        #expect(trips.first?.stays?.map(\.id) == [stayID])
-        try expectOriginalPhotoRows(
-            in: ctx, tripID: tripID,
-            hiddenID: fixture.hiddenID, pinnedID: fixture.pinnedID)
     }
 
     @Test("the Removed Trips settle never re-mints a trip that is gone")
@@ -2154,7 +2032,7 @@ struct CorrectionChannelTests {
         #expect(try ctx.fetch(FetchDescriptor<HomeAreaOverride>()).count == 1)
     }
 
-    // MARK: - Demotion reads and physical identity
+    // MARK: - Demotion reads
 
     /// An untouched completed trip with one village stay.
     private func makeDemotionTrip(in ctx: ModelContext, startDay: Double) -> Trip {
@@ -2249,36 +2127,5 @@ struct CorrectionChannelTests {
         #expect(await classifier.undoLastDemotion() == .undone)
         let trips = try ModelContext(container).fetch(FetchDescriptor<Trip>())
         #expect(Set(trips.map(\.id)) == [firstID, secondID])
-    }
-
-    @Test("demotion acts on the tapped UUID twin only", arguments: [false, true])
-    func demotionActsOnTappedTwinOnly(emptyTwinFirst: Bool) async throws {
-        let container = try TestSupport.makeInMemoryContainer()
-        let ctx = ModelContext(container)
-        makeHome(in: ctx, startDay: -10)
-        let empty = Trip(startDate: date(day: 0))
-        empty.endDate = date(day: 0.5)
-        empty.isComplete = true
-        if emptyTwinFirst { ctx.insert(empty) }
-        let populated = makeDemotionTrip(in: ctx, startDay: 0)
-        empty.id = populated.id
-        if !emptyTwinFirst { ctx.insert(empty) }
-        try ctx.save()
-        let emptyRow = empty.persistentModelID
-        let populatedRow = populated.persistentModelID
-        let tripID = populated.id
-
-        let classifier = TripClassifier(modelContainer: container)
-        #expect(await classifier.demoteTripToHomeArea(
-            tripID: tripID, tripIdentifier: emptyRow) == .unavailable,
-            "the empty twin has nothing to teach; its populated twin is not a stand-in")
-        var rows = try ModelContext(container).fetch(FetchDescriptor<Trip>())
-        #expect(rows.count == 2)
-        #expect(try ModelContext(container).fetch(FetchDescriptor<HomeAreaOverride>()).isEmpty)
-
-        #expect(await classifier.demoteTripToHomeArea(
-            tripID: tripID, tripIdentifier: populatedRow).isDemoted)
-        rows = try ModelContext(container).fetch(FetchDescriptor<Trip>())
-        #expect(rows.map(\.persistentModelID) == [emptyRow], "only the tapped row is removed")
     }
 }

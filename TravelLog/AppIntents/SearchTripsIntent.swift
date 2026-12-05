@@ -10,7 +10,6 @@
 
 import AppIntents
 import Foundation
-import SwiftData
 import SwiftUI
 
 // MainActor-isolated (target default): `@Parameter` is a mutable stored
@@ -110,8 +109,7 @@ nonisolated enum TripIntentSearch {
     /// `ModelContext` (`TripSearchDocument.make(from:)` reads stored and
     /// `nonisolated` members only). Siri queries are complete sentences, so
     /// the last word is never a trailing partial. Siri has no sort: strong,
-    /// then similar, then partial, newest first within each; duplicate
-    /// `Trip.id` rows (CloudKit twins) collapse to the first. An empty or
+    /// then similar, then partial, newest first within each. An empty or
     /// whitespace query returns []. A failed trip or Home read throws.
     static func localMatches(
         query: String,
@@ -186,16 +184,14 @@ nonisolated enum TripIntentSearch {
         let ordered = matches.enumerated()
             .sorted { ($0.element.strength, $0.offset) < ($1.element.strength, $1.offset) }
             .map(\.element)
-        // Collapse duplicate ids (CloudKit-synced duplicate rows) to the best
-        // ranked one. Each result names the row it matched, so opening it
-        // opens that row, never a twin with another name or stays.
+        // One result per trip id, the best ranked.
         var seen = Set<UUID>()
         return ordered.compactMap { match in
             let trip = trips[match.documentIndex]
             guard seen.insert(trip.id).inserted else { return nil }
             return RankedMatch(
                 entity: TripEntityFetcher.entity(
-                    from: trip, id: TripEntityID(tripID: trip.id, row: trip.persistentModelID),
+                    from: trip, id: TripEntityID(tripID: trip.id),
                     languageTag: languageTag),
                 strength: match.strength
             )

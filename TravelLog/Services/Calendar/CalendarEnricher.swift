@@ -6,10 +6,8 @@
 @preconcurrency import EventKit
 import Foundation
 import CryptoKit
-import SwiftData
 import CoreLocation
 import WeatherKit
-import WidgetKit
 import os.log
 
 /// Owns the app's single `EKEventStore` (Apple's guidance: one per app) and
@@ -37,8 +35,15 @@ import os.log
 /// can scan it for keywords, but it must NEVER be persisted — not on
 /// `PlannedTrip`, not in a prompt log, nowhere. Attendees/organizer are not
 /// even snapshotted.
-@ModelActor
-actor CalendarEnricher {
+actor CalendarEnricher: ModelActor {
+    nonisolated let modelContainer: ModelContainer
+    let modelContext: ModelContext
+
+    init(modelContainer: ModelContainer) {
+        self.modelContainer = modelContainer
+        modelContext = ModelContext(modelContainer)
+    }
+
     let logger = Logger(subsystem: "com.travellog.app", category: "CalendarEnricher")
 
     /// The one `EKEventStore`. Created eagerly with the actor (cheap before
@@ -321,15 +326,6 @@ actor CalendarEnricher {
             guard expectedEpoch == calendarDataEpoch else { return }
             await refreshForecastsIfNeeded(
                 now: now, expectedEpoch: expectedEpoch)
-            // Keep the Upcoming Trip widget in step with fresh detections — but
-            // only when this cycle actually persisted something: a reload spawns
-            // the widget extension, and foreground scans fire on every
-            // scenePhase transition, which made no-change scans burn WidgetKit
-            // budget for nothing. (The BG path is covered by the refresh
-            // handler's existing reloadAll.)
-            if scanCycleMadeChanges {
-                WidgetCenter.shared.reloadTimelines(ofKind: "UpcomingTripWidget")
-            }
         } while needsRescan
         if everyReconcileApplied {
             recordCompletedScan(at: .now)
@@ -549,9 +545,6 @@ actor CalendarEnricher {
 
         guard result.succeeded else { return }
         defaults.set(true, forKey: Self.revocationCleanupCompletedKey)
-        if result.deletedCount > 0 {
-            WidgetCenter.shared.reloadTimelines(ofKind: "UpcomingTripWidget")
-        }
     }
 
     /// Starts a Calendar privacy revocation before any store/cache phase.

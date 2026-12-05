@@ -12,7 +12,6 @@
 
 import Foundation
 import os
-import SwiftData
 import Testing
 @testable import TravelLog
 
@@ -315,40 +314,5 @@ struct StayLocalityFallbackLatchTests {
 
         await MapKitLocalityCache.shared.clearCache()
         _ = await MapKitLocalityCache.shared.consumeDropCount()
-    }
-
-    @Test("physical twins sharing a UUID each take the name for their own centroid")
-    func twinsTakeTheirOwnNames() async throws {
-        let container = try TestSupport.makeInMemoryContainer()
-        let ctx = ModelContext(container)
-        let start = Date(timeIntervalSinceReferenceDate: 695 * 86_400)
-        let shared = UUID()
-        for (latitude, longitude) in [(37.9838, 23.7275), (37.9281, 23.7631)] {
-            let stay = Stay(
-                startTime: start, endTime: start.addingTimeInterval(3600),
-                centroidLatitude: latitude, centroidLongitude: longitude,
-                h3IndexRes6: "hexA", pingCount: 1, distanceFromHomeKm: 10, pingIDs: [])
-            stay.id = shared
-            stay.country = "Greece"
-            ctx.insert(stay)
-        }
-        try ctx.save()
-
-        let offline = Self.named(nil)
-        let result = await GeocodeResolver.TestHook.$resolve.withValue({ _, _ in offline }) {
-            await MapKitLocalityCache.TestHook.$enrich.withValue({ _, latitude, _, _ in
-                Self.named(latitude < 37.95 ? "South Town" : "North Town")
-            }) {
-                await AppDelegate.backfillStayLocalityFallback(modelContainer: container)
-            }
-        }
-        #expect(result.saved)
-        #expect(result.filled == 2)
-        #expect(result.deferred == 0)
-        let stays = try ModelContext(container).fetch(FetchDescriptor<Stay>())
-        #expect(stays.count == 2)
-        for stay in stays {
-            #expect(stay.locality == (stay.centroidLatitude < 37.95 ? "South Town" : "North Town"))
-        }
     }
 }

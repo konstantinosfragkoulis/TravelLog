@@ -7,7 +7,6 @@
 
 
 import Foundation
-import SwiftData
 import CoreLocation
 
 /// Represents a home location.
@@ -17,32 +16,31 @@ import CoreLocation
 ///
 /// When a user relocates, the previous Home's `endedAt` is set and a new Home is created.
 /// Past trips are evaluated against whichever Home was active at the time of the trip.
-@Model
-final class Home {
+final class Home: PersistentModel {
 
-    var id: UUID = UUID()
+    @Field var id: UUID = UUID()
 
     /// User-facing label, e.g. "Athens Home" or "London Flat".
-    var label: String = ""
+    @Field var label: String = ""
 
-    var latitude: Double = 0
-    var longitude: Double = 0
+    @Field var latitude: Double = 0
+    @Field var longitude: Double = 0
 
     /// Radius in kilometers. Any stay within this radius is classified as "home".
     /// Default 25 km - covers a typical metropolitan area. See also `RoutinePlace.radiusMeters` (meters).
-    var radiusKm: Double = 25
+    @Field var radiusKm: Double = 25
 
     /// Reverse-geocoded metadata for display purposes.
-    var locality: String?
-    var administrativeArea: String?
-    var country: String?
-    var isoCountryCode: String?
+    @Field var locality: String? = nil
+    @Field var administrativeArea: String? = nil
+    @Field var country: String? = nil
+    @Field var isoCountryCode: String? = nil
 
     /// When the user started living here.
-    var startedAt: Date = Date.now
+    @Field var startedAt: Date = Date.now
 
     /// When the user moved away. Nil means this is the current home.
-    var endedAt: Date?
+    @Field var endedAt: Date? = nil
 
     /// Convenience flag derived from `endedAt`.
     var isCurrent: Bool {
@@ -86,4 +84,26 @@ final class Home {
     func contains(_ coordinate: CLLocationCoordinate2D) -> Bool {
         distanceKm(to: coordinate) <= radiusKm
     }
+
+    // MARK: - Store
+
+    private(set) var persistentBackingData = ModelBacking()
+
+    init(backing: ModelBacking) { persistentBackingData = backing }
+
+    static let table = ModelTable<Home>(
+        entity: "Home", table: "home",
+        columns: [
+            .field("id", \.id, get: { $0._id.stored }, set: { $0._id.stored = $1 }),
+            .field("label", \.label, get: { $0._label.stored }, set: { $0._label.stored = $1 }),
+            .field("latitude", \.latitude, get: { $0._latitude.stored }, set: { $0._latitude.stored = $1 }),
+            .field("longitude", \.longitude, get: { $0._longitude.stored }, set: { $0._longitude.stored = $1 }),
+            .field("radius_km", \.radiusKm, get: { $0._radiusKm.stored }, set: { $0._radiusKm.stored = $1 }),
+            .field("locality", \.locality, get: { $0._locality.stored }, set: { $0._locality.stored = $1 }),
+            .field("administrative_area", \.administrativeArea, get: { $0._administrativeArea.stored }, set: { $0._administrativeArea.stored = $1 }),
+            .field("country", \.country, get: { $0._country.stored }, set: { $0._country.stored = $1 }),
+            .field("iso_country_code", \.isoCountryCode, get: { $0._isoCountryCode.stored }, set: { $0._isoCountryCode.stored = $1 }),
+            .field("started_at", \.startedAt, get: { $0._startedAt.stored }, set: { $0._startedAt.stored = $1 }),
+            .field("ended_at", \.endedAt, get: { $0._endedAt.stored }, set: { $0._endedAt.stored = $1 }),
+        ])
 }

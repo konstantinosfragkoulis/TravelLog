@@ -8,7 +8,6 @@
 //
 
 import SwiftUI
-import SwiftData
 import UIKit
 import UniformTypeIdentifiers
 import os
@@ -311,18 +310,14 @@ private struct ImportExportAlerts: ViewModifier {
                 if let pending = model.pendingTripImport {
                     model.pendingTripImport = nil
                     Task {
-                        await model.performTripImport(
-                            payload: pending.payload, fingerprint: pending.fingerprint
-                        )
+                        await model.performTripImport(payload: pending.payload)
                     }
                 }
             }
             Button("Cancel", role: .cancel) { model.pendingTripImport = nil }
         } message: {
             if let pending = model.pendingTripImport {
-                Text(model.tripImportConfirmationText(
-                    for: pending.preview, crossDeviceRepeat: pending.crossDeviceRepeat
-                ))
+                Text(model.tripImportConfirmationText(for: pending.preview))
             }
         }
         .alert("Import Complete", isPresented: Binding<Bool>(

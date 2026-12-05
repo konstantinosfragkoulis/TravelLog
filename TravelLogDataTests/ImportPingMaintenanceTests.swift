@@ -29,7 +29,6 @@
 
 import Testing
 import Foundation
-import SwiftData
 import CoreLocation
 @testable import TravelLog
 
@@ -149,7 +148,7 @@ struct ImportPingMaintenanceTests {
     }
 
     private func repairContainer(cloud: Bool = false) throws -> ModelContainer {
-        let schema = Schema(versionedSchema: CurrentTravelLogSchema.self)
+        let schema = TestSupport.schema
         let configuration = ModelConfiguration(schema: schema, url: TestSupport.temporaryStoreURL(),
             cloudKitDatabase: cloud ? .private("iCloud.com.kfragkoulis.TravelLog") : .none)
         return try ModelContainer(for: schema, configurations: [configuration])
@@ -675,121 +674,9 @@ struct ImportPingMaintenanceTests {
         #expect(survivorsA.first == a0.id)
     }
 
-    /// Two devices restoring one backup each hold both rows, in opposite local
-    /// order: a pass on either must delete neither, so their deletions can
-    /// never add up to every copy. Repeat passes stay idempotent.
-    @Test("equal-rank UUID twins both stay, with their stay membership", arguments: [false, true])
-    func uuidTwinsPreserveMembership(reverseInsertion: Bool) async throws {
-        let container = try TestSupport.makeInMemoryContainer()
-        let ctx = ModelContext(container)
-        let first = makePing(at: t(15_000))
-        let second = makePing(at: t(15_000))
-        second.id = first.id
-        let id = first.id
-        for ping in reverseInsertion ? [second, first] : [first, second] {
-            ctx.insert(ping)
-        }
-        let stay = Stay(
-            startTime: t(15_000), endTime: t(16_000),
-            centroidLatitude: Self.baseLat, centroidLongitude: Self.baseLon,
-            h3IndexRes6: "861f8d4ffffffff", pingCount: 1,
-            distanceFromHomeKm: 4, pingIDs: [id])
-        ctx.insert(stay)
-        try ctx.save()
-        let physicalIDs = Set(try fetchImports(container).map(\.persistentModelID))
-        #expect(physicalIDs.count == 2)
-
-        for _ in 0..<2 {
-            #expect(await PhotoImportPingDeduplicator.deduplicateAll(
-                modelContainer: container, bypassSingleFlightForTesting: true))
-            let rows = try fetchImports(container)
-            #expect(Set(rows.map(\.persistentModelID)) == physicalIDs)
-            #expect(rows.allSatisfy { $0.id == id })
-            let stays = try ModelContext(container).fetch(FetchDescriptor<Stay>())
-            #expect(stays.count == 1)
-            #expect(stays.first?.pingIDs == [id])
-            #expect(stays.first?.pingCount == 1)
-        }
-    }
-
-    /// A strictly later copy of a UUID is still a duplicate every device
-    /// ranks the same way: it goes, and its retained twin keeps the stay.
-    /// An equal-rank twin of the keeper stays beside it.
-    @Test("a strictly later UUID copy goes while equal-rank twins of the keeper stay")
-    func strictlyRankedTwinIsDeleted() async throws {
-        let container = try TestSupport.makeInMemoryContainer()
-        let ctx = ModelContext(container)
-        // The keeper's UUID sorts first among the equal timestamps.
-        let keeperID = try #require(UUID(uuidString: "00000000-0000-0000-0000-000000000001"))
-        let keeper = makePing(at: t(17_000)); keeper.id = keeperID
-        let keeperTwin = makePing(at: t(17_000)); keeperTwin.id = keeperID
-        let later = makePing(at: t(17_001)); later.id = keeperID
-        let otherUUID = makePing(at: t(17_000))
-        otherUUID.id = try #require(UUID(uuidString: "FFFFFFFF-0000-0000-0000-000000000001"))
-        for ping in [later, otherUUID, keeperTwin, keeper] { ctx.insert(ping) }
-        let stay = Stay(
-            startTime: t(17_000), endTime: t(17_100),
-            centroidLatitude: Self.baseLat, centroidLongitude: Self.baseLon,
-            h3IndexRes6: "861f8d4ffffffff", pingCount: 2,
-            distanceFromHomeKm: 4, pingIDs: [keeper.id, otherUUID.id])
-        ctx.insert(stay)
-        try ctx.save()
-        let kept = Set([keeper.persistentModelID, keeperTwin.persistentModelID])
-
-        #expect(await PhotoImportPingDeduplicator.deduplicateAll(
-            modelContainer: container, bypassSingleFlightForTesting: true))
-
-        let rows = try fetchImports(container)
-        #expect(Set(rows.map(\.persistentModelID)) == kept)
-        let stays = try ModelContext(container).fetch(FetchDescriptor<Stay>())
-        #expect(stays.first?.pingIDs == [keeperID])
-        #expect(stays.first?.pingCount == 1)
-    }
-
-    @Test("large dedup pass preserves UUID twins across retained-copy lookup chunks")
-    func largeDuplicatePassPreservesTwinMembership() async throws {
-        let container = try TestSupport.makeInMemoryContainer()
-        let ctx = ModelContext(container)
-        let pairCount = 1_001
-        var expectedIDs: [UUID] = []
-        for index in 0..<pairCount {
-            let id = try #require(UUID(uuidString: String(
-                format: "00000000-0000-0000-0000-%012d", index + 1)))
-            expectedIDs.append(id)
-            // Separate groups beyond the dedup window to keep the scan small.
-            // The later copy is a strictly ranked duplicate of its UUID.
-            let time = t(50_000 + Double(index) * 180)
-            let first = makePing(at: time)
-            let second = makePing(at: time.addingTimeInterval(1))
-            first.id = id
-            second.id = id
-            ctx.insert(first)
-            ctx.insert(second)
-        }
-        let stay = Stay(
-            startTime: t(50_000), endTime: t(50_000 + Double(pairCount) * 180),
-            centroidLatitude: Self.baseLat, centroidLongitude: Self.baseLon,
-            h3IndexRes6: "861f8d4ffffffff", pingCount: pairCount,
-            distanceFromHomeKm: 4, pingIDs: expectedIDs)
-        ctx.insert(stay)
-        try ctx.save()
-        #expect(try fetchImports(container).count == pairCount * 2)
-
-        await PhotoImportPingDeduplicator.deduplicateAll(
-            modelContainer: container, bypassSingleFlightForTesting: true)
-
-        let rows = try fetchImports(container)
-        #expect(rows.count == pairCount)
-        #expect(Set(rows.map(\.id)) == Set(expectedIDs))
-        let stays = try ModelContext(container).fetch(FetchDescriptor<Stay>())
-        #expect(stays.count == 1)
-        #expect(stays.first?.pingIDs == expectedIDs)
-        #expect(stays.first?.pingCount == pairCount)
-    }
-
     // MARK: - Phase B title lifecycle
 
-    @Test("closed Visit evidence preserves empty-ping stays and UUID twins; a failed backing read rolls back",
+    @Test("closed Visit evidence preserves an empty-ping stay; a failed backing read rolls back",
           arguments: [false, true])
     func closedVisitPreservesStay(readFails: Bool) async throws {
         let container = try TestSupport.makeInMemoryContainer()
@@ -814,13 +701,6 @@ struct ImportPingMaintenanceTests {
         stay.locality = "Athens"
         context.insert(stay)
         stay.trip = trip
-        let twin = Stay(
-            startTime: stay.startTime, endTime: stay.endTime,
-            centroidLatitude: Self.baseLat, centroidLongitude: Self.baseLon,
-            h3IndexRes6: stay.h3IndexRes6, pingCount: 1,
-            distanceFromHomeKm: 4, pingIDs: [duplicate.id])
-        twin.id = stay.id
-        context.insert(twin)
         let visit = Visit(arrivalDate: stay.startTime, departureDate: stay.endTime,
             latitude: Self.baseLat, longitude: Self.baseLon,
             horizontalAccuracy: 10, stayID: stay.id, isProcessed: true)
@@ -842,7 +722,7 @@ struct ImportPingMaintenanceTests {
         #expect(pings.count == (readFails ? 2 : 1))
         #expect(pings.contains { $0.id == duplicateID } == readFails)
         let stays = try fresh.fetch(FetchDescriptor<Stay>())
-        #expect(stays.count == 2)
+        #expect(stays.count == 1)
         #expect(stays.allSatisfy { $0.id == stayID })
         #expect(stays.allSatisfy { $0.pingIDs == (readFails ? [duplicateID] : []) })
         #expect(stays.allSatisfy { $0.pingCount == (readFails ? 1 : 0) })
@@ -1257,8 +1137,7 @@ struct ImportPingMaintenanceTests {
         return stay
     }
 
-    /// Covers ties, UUID twins (row twins, later copies, a live copy outside
-    /// the import predicate), mixed source windows and chains. `processed`
+    /// Covers ties, mixed source windows and chains. `processed`
     /// picks which read Phase B reconciles from: the orphan sweep's (true) or
     /// its own (false). Untouched stay fields guard the membership-only read.
     @Test("the field-copy pass deletes and reconciles exactly what the model-reading scan did",
@@ -1289,18 +1168,7 @@ struct ImportPingMaintenanceTests {
                     lon: lonOffsetEastMeters(meters.randomElement(using: &rng)!),
                     source: sources.randomElement(using: &rng)!))
             }
-            let twinOf = drawn[Int.random(in: 0..<8, using: &rng)]
-            let twin = makePing(at: twinOf.timestamp, lat: twinOf.latitude,
-                lon: twinOf.longitude, source: twinOf.source)
-            twin.id = twinOf.id
-            let laterOf = drawn[Int.random(in: 0..<8, using: &rng)]
-            let later = makePing(at: laterOf.timestamp.addingTimeInterval(5), lat: laterOf.latitude,
-                lon: laterOf.longitude, source: laterOf.source)
-            later.id = laterOf.id
-            let liveOf = drawn[Int.random(in: 0..<8, using: &rng)]
-            let live = makePing(at: liveOf.timestamp, lat: 39.6628, lon: 20.8612, source: .liveSLC)
-            live.id = liveOf.id
-            pings += drawn + [twin, later, live]
+            pings += drawn
             let trip = insertTrip(from: base - 500, to: base + 900, in: ctx)
             trips.append(trip)
             stays.append(insertStay(at: base - 300, pingIDs: drawn.prefix(4).map(\.id) + [UUID()],
@@ -1332,19 +1200,9 @@ struct ImportPingMaintenanceTests {
         let emptiedLead = insertStay(at: 59_500, pingIDs: [duplicate.id], trip: repairedTrip, order: 0, in: ctx)
         let partialStay = insertStay(at: 60_000, pingIDs: [kept.id, duplicate.id],
             trip: repairedTrip, order: 1, in: ctx)
-        // A live row keeps a deleted import row's UUID alive.
-        let first = makePing(at: t(70_000)); first.id = fixedID("00000000", 3)
-        let second = makePing(at: t(70_000)); second.id = fixedID("FFFFFFFF", 3)
-        let liveTwin = makePing(at: t(70_000), source: .liveSLC); liveTwin.id = second.id
-        let liveTwinStay = insertStay(at: 70_000, pingIDs: [first.id, second.id], trip: nil, order: 0, in: ctx)
-        // Equal-rank row twins both stay, with the membership.
-        let rowTwinID = fixedID("00000000", 4)
-        let rowA = makePing(at: t(80_000)); rowA.id = rowTwinID
-        let rowB = makePing(at: t(80_000)); rowB.id = rowTwinID
-        let rowTwinStay = insertStay(at: 80_000, pingIDs: [rowTwinID], trip: nil, order: 0, in: ctx)
-        pings += [keeper, dropped, kept, duplicate, first, second, liveTwin, rowA, rowB]
+        pings += [keeper, dropped, kept, duplicate]
         trips += [emptiedTrip, carryTrip, repairedTrip]
-        stays += [emptiedStay, keeperStay, emptiedLead, partialStay, liveTwinStay, rowTwinStay]
+        stays += [emptiedStay, keeperStay, emptiedLead, partialStay]
         for ping in pings {
             ping.isProcessed = processed
             ctx.insert(ping)
@@ -1365,8 +1223,7 @@ struct ImportPingMaintenanceTests {
         let expectedRows = Set(before.map(\.persistentModelID)).subtracting(expectedDeleted)
         // Values only past this point: rows the pass deletes must not be read.
         let (emptiedStayID, emptiedTripID, partialStayID) = (emptiedStay.id, emptiedTrip.id, partialStay.id)
-        let (repairedTripID, liveTwinStayID, rowTwinStayID) = (repairedTrip.id, liveTwinStay.id, rowTwinStay.id)
-        let (keptID, firstID, secondID) = (kept.id, first.id, second.id)
+        let (repairedTripID, keptID) = (repairedTrip.id, kept.id)
 
         let completed = await PhotoImportPingDeduplicator.deduplicateAll(
             modelContainer: container, bypassSingleFlightForTesting: true, defaults: defaults)
@@ -1427,10 +1284,6 @@ struct ImportPingMaintenanceTests {
         #expect(afterTrips[emptiedTripID].map { ($0.stays ?? []).isEmpty } == true)
         #expect(afterStays[partialStayID]?.pingIDs == [keptID])
         #expect(afterTrips[repairedTripID]?.startDate == t(60_000))
-        #expect(afterStays[liveTwinStayID]?.pingIDs == [firstID, secondID])
-        #expect(after.filter { $0.id == secondID }.map(\.source) == [DataSource.liveSLC])
-        #expect(afterStays[rowTwinStayID]?.pingIDs == [rowTwinID])
-        #expect(after.filter { $0.id == rowTwinID }.count == 2)
     }
 
     @Test("duplicates beside an empty stay table: the duplicate goes, the sweep reports incomplete")

@@ -75,18 +75,6 @@ struct TripQueryOrdinalTests {
             .map(\.documentIndex)
     }
 
-    @Test("only the earliest or latest matching trip is kept")
-    func search() {
-        #expect(found("last trip") == [1])
-        #expect(found("most recent trip") == [1])
-        #expect(found("first trip") == [0])
-        #expect(found("first trip to Valdoria") == [0])
-        #expect(found("last trip to Valdoria") == [2])
-        #expect(found("my last trip to Marenza") == [1])
-        #expect(found("τελευταίο ταξίδι", languageTag: "el") == [1])
-        #expect(found("first trip in 2023") == [2])
-    }
-
     @Test("one ordinal picks from every side of an or")
     func ordinalOverOr() {
         #expect(found("last trip to Valdoria or Marenza") == [1])

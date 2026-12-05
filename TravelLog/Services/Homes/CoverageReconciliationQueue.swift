@@ -15,8 +15,6 @@
 import CryptoKit
 import Foundation
 import os.log
-import SwiftData
-import WidgetKit
 
 enum CoverageReconciliationQueue {
 
@@ -640,11 +638,9 @@ enum CoverageReconciliationQueue {
                     if homes { changes.insert(.home) }
                     if routinePlaces { changes.insert(.routinePlace) }
                     StoreChangeTracker.shared.bump(changes)
-                    WidgetCenter.shared.reloadAllTimelines()
                 },
                 publishTemporaryHomes: {
                     StoreChangeTracker.shared.bump([.temporaryHome, .stay, .trip])
-                    WidgetCenter.shared.reloadAllTimelines()
                 },
                 heal: { _ = await HomeAreaHealing.healIfNeeded() },
                 isPersistentStore: {

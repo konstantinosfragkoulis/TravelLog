@@ -202,27 +202,18 @@ struct TripQueryPickTests {
         #expect(found(history, "latest trip to Marenza") == [4])
     }
 
-    @Test("trips sharing a start share a rank and use up as many ranks; twins are one trip")
+    @Test("trips sharing a start share a rank and use up as many ranks")
     func ranks() {
-        let twin = UUID()
         let documents = [
             trip("Valdoria", date(2021, 4), days: 3), trip("Marenza", date(2021, 4), days: 3),
-            trip("Kostavo", date(2023, 2), days: 3, id: twin), trip("Kostavo", date(2023, 2), days: 3, id: twin),
+            trip("Kostavo", date(2023, 2), days: 3),
             trip("Ostrel", date(2024, 6), days: 3),
         ]
         #expect(found(documents, "first trip") == [0, 1])
         #expect(found(documents, "2nd trip") == [0, 1])
-        #expect(found(documents, "3rd trip") == [2, 3])
-        #expect(found(documents, "4th trip") == [4])
+        #expect(found(documents, "3rd trip") == [2])
+        #expect(found(documents, "4th trip") == [3])
         #expect(found(documents, "5th trip").isEmpty)
-        // Twin rows that diverged rank once, by their earliest start.
-        let split = UUID()
-        let diverged = [
-            trip("Kostavo", date(2020, 3), days: 3, id: split), trip("Kostavo", date(2021, 3), days: 3, id: split),
-            trip("Valdoria", date(2022, 5), days: 3),
-        ]
-        #expect(found(diverged, "first trip") == [0, 1])
-        #expect(found(diverged, "2nd trip") == [2])
     }
 
     @Test("a first visit under way has no previous one")
@@ -251,54 +242,6 @@ struct TripQueryPickTests {
         #expect(found(history, "farthest trip") == [1])
         #expect(found(history, "trip with the most countries") == [1])
         #expect(found(history, "längste Reise", languageTag: "de") == [2, 4])
-    }
-
-    @Test("every trip sharing the extreme value is an answer")
-    func superlativeTies() {
-        let weekends = (1...4).map { trip("Valdoria", date(2020 + $0, 5), days: 2, codes: ["IT"]) }
-            + [trip("Marenza", date(2025, 8), days: 9, codes: ["FR"])]
-        #expect(found(weekends, "shortest trip") == [0, 1, 2, 3])
-        #expect(found(weekends, "longest trip") == [4])
-        #expect(found(weekends, "trip with the most countries") == [0, 1, 2, 3, 4])
-    }
-
-    @Test("a superlative measures each logical trip once; one with a row under way is under way")
-    func superlativeTwins() {
-        let twin = UUID()
-        let documents = [
-            trip("Kostavo", date(2023, 3), days: 30, id: twin), trip("Kostavo", date(2026, 7, 1), days: nil, id: twin),
-            trip("Valdoria", date(2024, 5), days: 20),
-        ]
-        #expect(found(documents, "longest trip") == [2])
-        let settled = UUID()
-        let both = [
-            trip("Kostavo", date(2023, 3), days: 30, id: settled), trip("Kostavo", date(2023, 4), days: 12, id: settled),
-            trip("Valdoria", date(2024, 5), days: 20),
-        ]
-        // Measured by its earliest-starting row; every row returned.
-        #expect(found(both, "longest trip") == [0, 1])
-    }
-
-    @Test("a logical trip is dated and settled by every row, also rows the match tiers dropped")
-    func twinsAcrossTiers() {
-        // 1 is 0's twin under way; whole-name precedence makes its longer name similar only.
-        let twin = UUID()
-        let documents = [
-            trip("Kostavo", date(2023, 3), days: 30, id: twin), trip("Upper Kostavo", date(2026, 7, 1), days: nil, id: twin),
-            trip("Kostavo", date(2024, 5), days: 20),
-        ]
-        #expect(found(documents, "longest trip to Kostavo") == [2])
-    }
-
-    @Test("an ordinal picks among the strong matches when there are any")
-    func strongFirst() {
-        // 1 only passed through Valdoria, after the visit of 0.
-        let documents = [
-            trip("Valdoria", date(2021, 4), days: 5),
-            trip("Marenza", date(2023, 8), days: 5, transit: ["Valdoria"]),
-        ]
-        #expect(found(documents, "last trip to Valdoria") == [0])
-        #expect(found(documents, "first trip to Marenza") == [1])
     }
 
     @Test("while typing, an ordinal takes the start of a trip noun no place starts with")

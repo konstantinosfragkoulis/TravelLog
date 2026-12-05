@@ -4,21 +4,20 @@
 //
 
 import Foundation
-import SwiftData
 import CoreLocation
 import os.log
 
 /// Deduplicate photo, Timeline, and GPX pings arriving through CloudKit outside insert-time checks.
-/// CloudKit disallows unique constraints; import ownership gates cannot eliminate cross-device races.
-/// Exclude jsonImport: ImportFence warns on cross-device file reuse because identical-UUID Trip/Stay
-/// copies have no convergence-safe survivor ordering, and window dedup could collapse a short stay’s ping pair.
+/// Import ownership gates cannot eliminate cross-device races (two devices importing one library).
+/// Exclude jsonImport: a restore's pings keep their backup ids, so sync merges them, and window dedup
+/// could collapse a short stay’s ping pair.
 ///
 /// **Convergence property.** Both devices compute the same "to-delete"
 /// set OVER THE SAME ROW SET: the deterministic `(timestamp,
 /// id.uuidString)` sort + keep-first rule makes deletes idempotent
 /// across CloudKit once hydration has delivered the same rows to both
-/// sides — the same convergence rule as `PhotoAnnotationDeduplicator`
-/// and `PhotoImportStateDeduplicator`. The greedy WINDOW CHAINING is
+/// sides — the same convergence rule as `PhotoAnnotationDeduplicator`.
+/// The greedy WINDOW CHAINING is
 /// not subset-stable: a partially-hydrated
 /// device seeing only a chain's middle+late members can delete a row
 /// the full set would keep. Accepted: insert-time dedup (same window)
@@ -28,17 +27,14 @@ import os.log
 /// costs one redundant intra-cluster map dot — Phase B never deletes a
 /// stay unless ALL its pings were duplicates. A photo and a Timeline or GPX
 /// fix are never duplicates of each other: each is removed by a different
-/// action, so keeping one for both would let a photo discard take the other. Identical UUID/timestamp
-/// twins (independent restores of one backup) share one synced rank and are
-/// all kept: persistent row identity orders them only within this store, so
-/// two devices electing opposite survivors would together delete every copy.
+/// action, so keeping one for both would let a photo discard take the other.
 ///
 /// **Two-phase execution.** The local import loop mutates
 /// `Stay.pingIDsString` across gate units. Defer the WHOLE pass while a
 /// photo or external-history import is active locally; the next launch or
 /// remote notification retries against the intact rows. When idle:
-///   - **Phase A** — select and delete duplicate physical ping rows.
-///   - **Phase B** — remove only UUIDs with no retained physical copy from
+///   - **Phase A** — select and delete duplicate ping rows.
+///   - **Phase B** — remove the deleted UUIDs from
 ///     stays and recompute affected trip summaries. A completed trip this
 ///     empties hands its choices to its counterpart in the same save;
 ///     duplicates whose removal would empty one with no counterpart are kept.
@@ -121,6 +117,82 @@ nonisolated enum PhotoImportPingDeduplicator {
         var descriptor = FetchDescriptor<Stay>()
         descriptor.propertiesToFetch = [\.pingIDsString]
         return try context.fetch(descriptor).map { (stay: $0, pingIDs: $0.pingIDs) }
+    }
+
+    /// Every stay row's member pings as of a change token, kept between
+    /// sweeps of one container (`storedMemberships`).
+    private struct MembershipMemo {
+        weak var container: ModelContainer?
+        var token: StoreChangeToken
+        /// Stay row number -> its member ping UUIDs.
+        var rows: [Int64: [UUID]]
+    }
+
+    private static let membershipMemos = OSAllocatedUnfairLock(
+        initialState: [ObjectIdentifier: MembershipMemo]())
+
+    /// Every stored stay's member pings, by row, as `fetchMemberships` reads
+    /// them. A sweep keeps them, dated by the change token read before its
+    /// read; the next sweep of the same container reads only the stay rows
+    /// the change log lists since (inserted, deleted, or with a changed
+    /// `ping_ids_string`), again until it lists none, and every other row's
+    /// members are the ones it read before: every commit writes the log in
+    /// its own transaction, with the columns an update changed. A log that
+    /// cannot vouch for every change, a context with unsaved changes or
+    /// owed refreshes, or too many changed rows read every stay.
+    private static func storedMemberships(in context: ModelContext) throws -> [Int64: [UUID]] {
+        let container = context.container
+        let key = ObjectIdentifier(container)
+        let reusable = StoreReadReuse.reuses(.pingMemberships) && !context.hasChanges
+            && StoreReadReuse.settled(context)
+        let held = membershipMemos.withLock { memos -> MembershipMemo? in
+            memos = memos.filter { $0.value.container != nil }
+            guard let memo = memos[key], memo.container === container else { return nil }
+            return memo
+        }
+        if reusable, var memo = held, try refresh(&memo, in: context) {
+            let refreshed = memo
+            membershipMemos.withLock { $0[key] = refreshed }
+            StoreReadReuse.noteReused(.pingMemberships)
+            if StoreReadReuse.crossChecking {
+                var fresh: [Int64: [UUID]] = [:]
+                for stay in try fetchMemberships(in: context) { fresh[stay.stay.persistentModelID.rowID] = stay.pingIDs }
+                StoreReadReuse.noteCrossCheck(.pingMemberships, same: fresh == refreshed.rows)
+            }
+            return refreshed.rows
+        }
+        // Dated before the read, so a commit during it is read next time.
+        let token = reusable ? try? context.newestChangeToken() : nil
+        var rows: [Int64: [UUID]] = [:]
+        for stay in try fetchMemberships(in: context) { rows[stay.stay.persistentModelID.rowID] = stay.pingIDs }
+        let entry = token.map { MembershipMemo(container: container, token: $0, rows: rows) }
+        membershipMemos.withLock { $0[key] = entry }
+        return rows
+    }
+
+    /// `memo` brought up to the store; false when every stay must be read.
+    private static func refresh(_ memo: inout MembershipMemo, in context: ModelContext) throws -> Bool {
+        let stay = Schema.entityName(for: Stay.self)
+        let members = Stay.table.columnBit(for: \Stay.pingIDsString)
+        for _ in 0..<3 {
+            guard let records = StoreReadReuse.completeChanges(after: memo.token, in: context) else { return false }
+            memo.token = records.map(\.token).max() ?? memo.token
+            let changed = Array(Set(records.lazy.filter {
+                $0.identifier.entityName == stay && ($0.op != .update || $0.columns & members != 0)
+            }.map(\.identifier)))
+            if changed.isEmpty { return true }
+            guard changed.count * 2 <= memo.rows.count else { return false }
+            for row in changed { memo.rows[row.rowID] = nil }
+            for start in stride(from: 0, to: changed.count, by: 500) {
+                let chunk = Array(changed[start..<min(start + 500, changed.count)])
+                for stay in try context.fetch(FetchDescriptor<Stay>(predicate: #Predicate {
+                    chunk.contains($0.persistentModelID)
+                })) where !stay.isDeleted {
+                    memo.rows[stay.persistentModelID.rowID] = stay.pingIDs
+                }
+            }
+        }
+        return false
     }
 
     /// The deleted UUIDs to keep because removing them would empty a completed
@@ -279,16 +351,16 @@ nonisolated enum PhotoImportPingDeduplicator {
         // A fetch failure or an empty stay table alongside import pings is
         // mid-sync (or worse) — bail rather than judge every ping an orphan
         // (the annotation sweep's mass-delete guard, adapted).
-        let stays: [StayMembership]
+        let memberships: [Int64: [UUID]]
         do {
-            stays = try fetchMemberships(in: context)
+            memberships = try storedMemberships(in: context)
         } catch {
             logger.error("Orphan re-adoption: stay fetch failed: \(error.localizedDescription)")
             return false
         }
-        guard !stays.isEmpty else { return false }
+        guard !memberships.isEmpty else { return false }
         var referenced = Set<UUID>()
-        for stay in stays { referenced.formUnion(stay.pingIDs) }
+        for pingIDs in memberships.values { referenced.formUnion(pingIDs) }
 
         let firstObserved = (defaults.dictionary(forKey: orphanPingFirstObservedKey) as? [String: Double]) ?? [:]
         let nowEpoch = now.timeIntervalSince1970
@@ -332,7 +404,7 @@ nonisolated enum PhotoImportPingDeduplicator {
         defaultsSuiteName: String? = nil,
         gate: PipelineGate = .shared
     ) async {
-        guard modelContainer.configurations.allSatisfy({ $0.cloudKitContainerIdentifier == nil }) else { return }
+        guard !AppDelegate.containerMaySyncWithCloud(modelContainer) else { return }
         guard !Task.isCancelled else { return }
         let completed = (defaultsSuiteName.flatMap { UserDefaults(suiteName: $0) } ?? .standard)
             .bool(forKey: hexVisitRepairCompletedKey)
@@ -372,7 +444,7 @@ nonisolated enum PhotoImportPingDeduplicator {
         // A remote privacy deletion can deliver its hex tombstone before its
         // ping tombstones. Recreating that row during partial sync resurrects
         // deleted history, so automatic repair is only safe in a local store.
-        guard context.container.configurations.allSatisfy({ $0.cloudKitContainerIdentifier == nil }) else { return 0 }
+        guard !AppDelegate.containerMaySyncWithCloud(context.container) else { return 0 }
         try Task.checkCancellation()
         let existing = Set(try context.fetch(FetchDescriptor<HexVisit>()).map(\.h3Index))
         var byCell: [String: (first: Date, last: Date)] = [:]
@@ -529,18 +601,14 @@ nonisolated enum PhotoImportPingDeduplicator {
             return readoptCompleted
         }
 
-        // Logical ordering converges across devices; physical identity only
-        // fixes the local scan order of equal-rank twins, which the scan never
-        // deletes from each other. Model getters
-        // are costly, so the sort and the scan work on fields read once per
-        // ping; id and row identity are read only on ties, as before.
+        // Logical ordering converges across devices. Model getters are
+        // costly, so the sort and the scan work on fields read once per
+        // ping; the id is read only on ties.
         let sorted = allImportPings.map { ping in
             (ping: ping, timestamp: ping.timestamp, source: ping.source)
         }.sorted { a, b in
             if a.timestamp != b.timestamp { return a.timestamp < b.timestamp }
-            let aID = a.ping.id, bID = b.ping.id
-            if aID != bID { return aID.uuidString < bID.uuidString }
-            return a.ping.persistentModelID < b.ping.persistentModelID
+            return a.ping.id.uuidString < b.ping.id.uuidString
         }
 
         // Every pair's window is bounded by its candidate's source window.
@@ -570,12 +638,6 @@ nonisolated enum PhotoImportPingDeduplicator {
                     break
                 }
                 if deleting[j] { j += 1; continue }
-                // Equal synced rank: no device can choose between them the
-                // same way, so neither is a duplicate the other may delete.
-                if other.timestamp == candidate.timestamp, other.ping.id == candidate.ping.id {
-                    j += 1
-                    continue
-                }
                 // Nor is a pair across removal domains: a Timeline or GPX fix
                 // deleted for a photo's would go with Discard Imported Photos
                 // (`ImportDedupPolicy.mayCollapse`, as insert time admits it).
@@ -611,24 +673,12 @@ nonisolated enum PhotoImportPingDeduplicator {
             return readoptCompleted
         }
 
-        // Resolve logical deletions before mutating. A retained UUID twin,
-        // including one outside the import-source predicate, still represents
-        // the stay membership. Locally absent, unrelated UUIDs are untouched.
-        let pingsToDelete = Set(deletedRows.map { sorted[$0].ping.persistentModelID })
-        let deletedIDs = Array(Set(deletedRows.map { sorted[$0].ping.id }))
-        var deletedPingIDs = Set(deletedIDs)
+        // Resolve logical deletions before mutating. Locally absent,
+        // unrelated UUIDs are untouched.
+        var deletedPingIDs = Set(deletedRows.map { sorted[$0].ping.id })
         let allStays: [StayMembership]
         let visitBackedStayIDs: Set<UUID>
         do {
-            // Bound each IN predicate for large re-imported libraries.
-            for start in stride(from: 0, to: deletedIDs.count, by: 500) {
-                let chunk = Array(deletedIDs[start..<min(start + 500, deletedIDs.count)])
-                let twins = try context.fetch(FetchDescriptor<LocationPing>(
-                    predicate: #Predicate { chunk.contains($0.id) }))
-                for ping in twins where !pingsToDelete.contains(ping.persistentModelID) {
-                    deletedPingIDs.remove(ping.id)
-                }
-            }
             // Fresh read right before Phase B, as before: a sync may have landed since the sweep.
             allStays = try fetchMemberships(in: context)
             #if DEBUG
@@ -663,7 +713,7 @@ nonisolated enum PhotoImportPingDeduplicator {
         deletedPingIDs.subtract(retainedIDs)
         let stagedRows = deletedRows.filter { !retainedIDs.contains(sorted[$0].ping.id) }
 
-        // PHASE A — stage physical deletions. Phase B and these deletions
+        // PHASE A — stage the ping deletions. Phase B and these deletions
         // share the final save so neither can commit without the other.
         for row in stagedRows {
             context.delete(sorted[row].ping)

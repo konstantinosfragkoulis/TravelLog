@@ -33,6 +33,7 @@
 import Foundation
 import CoreLocation
 import OSLog
+import os
 
 /// A single airport entry. Decoded from the bundled JSON.
 ///
@@ -304,6 +305,11 @@ final class AirportDetector: @unchecked Sendable {
     nonisolated private let logger = Logger(subsystem: "com.travellog.app", category: "AirportDetector")
 
     nonisolated(unsafe) private var airportsByLat: [AirportRecord] = []
+    /// A grid over `airportsByLat`; nil until loaded, or when a record lies
+    /// off the map (every query then scans the latitude band).
+    nonisolated(unsafe) private var grid: AirportGrid?
+    /// Wide queries answered (indices into `airportsByLat`), by point.
+    nonisolated private let wideMemo = OSAllocatedUnfairLock(initialState: [WideQuery: [Int32]]())
     nonisolated(unsafe) private var airportsByCode: [String: AirportRecord] = [:]
     nonisolated(unsafe) private var didLoad = false
     nonisolated(unsafe) private var loadAttempts = 0
@@ -335,8 +341,10 @@ final class AirportDetector: @unchecked Sendable {
         }
         do {
             let data = try Data(contentsOf: url, options: .mappedIfSafe)
-            let loaded = try JSONDecoder().decode([AirportRecord].self, from: data)
+            let loaded = try AirportRecord.parseGeneratedList(data)
+                ?? JSONDecoder().decode([AirportRecord].self, from: data)
             airportsByLat = loaded.sorted { $0.lat < $1.lat }
+            grid = AirportGrid(airportsByLat)
             airportsByCode = Dictionary(loaded.map { ($0.code, $0) }, uniquingKeysWith: { first, _ in first })
             didLoad = true
             logger.info("Loaded \(self.airportsByLat.count) airports from bundle.")
@@ -359,12 +367,14 @@ final class AirportDetector: @unchecked Sendable {
         // COW makes the copy cheap.
         loadLock.lock()
         let airports = self.airportsByLat
+        let grid = self.grid
         loadLock.unlock()
         guard !airports.isEmpty else { return false }
         let band = latitudeBand(
             in: airports, latitude: coordinate.latitude,
             radiusMeters: radiusMeters ?? AirportRecord.maxRingMeters)
-        for airport in airports[band] {
+        for index in candidates(grid, band: band, coordinate, radiusMeters ?? AirportRecord.maxRingMeters) {
+            let airport = airports[index]
             let radius = radiusMeters ?? airport.ringMeters
             // Latitude-band prefilter: d² = dx² + dy² ≥ dy², so
             // a record whose latitude delta alone exceeds the radius can never
@@ -395,13 +405,19 @@ final class AirportDetector: @unchecked Sendable {
         loadIfNeeded()
         loadLock.lock()
         let airports = self.airportsByLat
+        let grid = self.grid
         loadLock.unlock()
         guard !airports.isEmpty else { return nil }
-        var best: (record: AirportRecord, distanceSq: Double)?
+        let query = WideQuery(.nearest, coordinate, radiusMeters: radiusMeters, scheduledOnly: scheduledOnly)
+        if let query, let cached = wideMemo.withLock({ $0[query] }) {
+            return cached.first.map { airports[Int($0)] }
+        }
+        var best: (record: AirportRecord, distanceSq: Double, index: Int)?
         let band = latitudeBand(
             in: airports, latitude: coordinate.latitude,
             radiusMeters: radiusMeters ?? AirportRecord.maxRingMeters)
-        for airport in airports[band] {
+        for index in candidates(grid, band: band, coordinate, radiusMeters ?? AirportRecord.maxRingMeters) {
+            let airport = airports[index]
             let radius = radiusMeters ?? airport.ringMeters
             // Same provably non-culling latitude-band prefilter as
             // `isNearAirport`.
@@ -415,12 +431,13 @@ final class AirportDetector: @unchecked Sendable {
             if let current = best {
                 if d < current.distanceSq
                     || (d == current.distanceSq && airport.code < current.record.code) {
-                    best = (airport, d)
+                    best = (airport, d, index)
                 }
             } else {
-                best = (airport, d)
+                best = (airport, d, index)
             }
         }
+        if let query, grid != nil { remember(query, best.map { [Int32($0.index)] } ?? []) }
         return best?.record
     }
 
@@ -433,21 +450,62 @@ final class AirportDetector: @unchecked Sendable {
         loadIfNeeded()
         loadLock.lock()
         let airports = self.airportsByLat
+        let grid = self.grid
         loadLock.unlock()
         guard !airports.isEmpty else { return [] }
+        let query = WideQuery(.all, coordinate, radiusMeters: radiusMeters, scheduledOnly: scheduledOnly)
+        if let query, let cached = wideMemo.withLock({ $0[query] }) {
+            return cached.map { airports[Int($0)] }
+        }
         let radiusSq = radiusMeters * radiusMeters
         var result: [AirportRecord] = []
-        for airport in airports[latitudeBand(in: airports, latitude: coordinate.latitude,
-                                             radiusMeters: radiusMeters)] {
+        var found: [Int32] = []
+        let band = latitudeBand(in: airports, latitude: coordinate.latitude, radiusMeters: radiusMeters)
+        for index in candidates(grid, band: band, coordinate, radiusMeters) {
+            let airport = airports[index]
             guard abs(airport.lat - coordinate.latitude) * 111_320 <= radiusMeters else { continue }
             if scheduledOnly, airport.svc == false { continue }
             let d = approxDistanceSquared(
                 lat1: coordinate.latitude, lon1: coordinate.longitude,
                 lat2: airport.lat, lon2: airport.lon
             )
-            if d <= radiusSq { result.append(airport) }
+            if d <= radiusSq {
+                result.append(airport)
+                found.append(Int32(index))
+            }
         }
+        if let query, grid != nil { remember(query, found) }
         return result
+    }
+
+    /// The positions to test, ascending: the latitude band's, narrowed by
+    /// the grid to the cells within reach (`AirportGrid.candidates`), so
+    /// the tests run on the same airports in the same order minus ones
+    /// they would all reject.
+    nonisolated private func candidates(
+        _ grid: AirportGrid?, band: Range<Int>, _ coordinate: CLLocationCoordinate2D, _ radiusMeters: Double
+    ) -> [Int] {
+        // A narrow band (a ring query) is cheaper to scan than to narrow.
+        guard band.count > Self.gridMinimumBand, let grid,
+              let near = grid.candidates(latitude: coordinate.latitude, longitude: coordinate.longitude,
+                                         radiusMeters: radiusMeters) else { return Array(band) }
+        return near.filter { band.contains($0) }
+    }
+
+    /// The latitude band size from which the grid narrows the scan.
+    nonisolated static let gridMinimumBand = 48
+
+    /// Answers kept for queries out to at least `WideQuery.minimumRadiusMeters`
+    /// (a place's serving and candidate airports, asked on every Stats
+    /// refresh); cleared whole past `wideMemoLimit`. The data never changes
+    /// once loaded, and only a loaded grid's answers are kept.
+    nonisolated static let wideMemoLimit = 20_000
+
+    nonisolated private func remember(_ query: WideQuery, _ indices: [Int32]) {
+        wideMemo.withLock { memo in
+            if memo.count >= Self.wideMemoLimit { memo.removeAll(keepingCapacity: true) }
+            memo[query] = indices
+        }
     }
 
     /// The bundled airport with this code, or nil. Powers the stops a user
@@ -530,6 +588,114 @@ final class AirportDetector: @unchecked Sendable {
         let dx = GeoMath.wrappedLongitudeDelta(lon1, lon2) * metersPerDegreeLon
         let dy = (lat1 - lat2) * metersPerDegreeLat
         return dx * dx + dy * dy
+    }
+}
+
+/// A query `AirportDetector` keeps the answer to: one out to at least
+/// `minimumRadiusMeters` (ring queries are cheap on the grid). Keyed by the
+/// exact bits of every input.
+nonisolated private struct WideQuery: Hashable {
+    enum Kind: Hashable { case nearest, all }
+    static let minimumRadiusMeters: Double = 20_000
+
+    let kind: Kind
+    let latitude: UInt64
+    let longitude: UInt64
+    let radius: UInt64
+    let scheduledOnly: Bool
+
+    nonisolated init?(_ kind: Kind, _ coordinate: CLLocationCoordinate2D, radiusMeters: Double?, scheduledOnly: Bool) {
+        guard let radiusMeters, radiusMeters >= Self.minimumRadiusMeters else { return nil }
+        self.kind = kind
+        latitude = coordinate.latitude.bitPattern
+        longitude = coordinate.longitude.bitPattern
+        radius = radiusMeters.bitPattern
+        self.scheduledOnly = scheduledOnly
+    }
+}
+
+/// The airports by one-degree cell (row-major from (-90, -180)), each cell's
+/// positions in `airportsByLat` ascending. `candidates` names, for a point
+/// and radius, a superset of the airports `AirportDetector`'s equirectangular
+/// distance can put in range: its latitude band's rows, and the columns
+/// within the radius at the band's widest-degree latitude, with margin.
+nonisolated struct AirportGrid: Sendable {
+    static let rows = 180
+    static let columns = 360
+
+    private let starts: [Int32]
+    private let positions: [Int32]
+
+    /// nil when a record lies off the map (non-finite, or outside ±90/±180):
+    /// such data keeps the plain band scan.
+    init?(_ airports: [AirportRecord]) {
+        var cells = [Int](repeating: 0, count: airports.count)
+        var counts = [Int32](repeating: 0, count: Self.rows * Self.columns + 1)
+        for (index, airport) in airports.enumerated() {
+            guard airport.lat.isFinite, airport.lon.isFinite, abs(airport.lat) <= 90, abs(airport.lon) <= 180
+            else { return nil }
+            let cell = Self.row(airport.lat) * Self.columns + Self.column(airport.lon)
+            cells[index] = cell
+            counts[cell + 1] += 1
+        }
+        for cell in 0..<(Self.rows * Self.columns) { counts[cell + 1] += counts[cell] }
+        var next = counts
+        var positions = [Int32](repeating: 0, count: airports.count)
+        for (index, cell) in cells.enumerated() {
+            positions[Int(next[cell])] = Int32(index)
+            next[cell] += 1
+        }
+        starts = counts
+        self.positions = positions
+    }
+
+    /// Clamped before conversion: a huge radius puts the band's edges far
+    /// past any `Int`.
+    static func row(_ latitude: Double) -> Int {
+        Int(min(max((latitude + 90).rounded(.down), 0), Double(rows - 1)))
+    }
+    static func column(_ longitude: Double) -> Int {
+        Int(min(max((longitude + 180).rounded(.down), 0), Double(columns - 1)))
+    }
+
+    /// Ascending positions of every airport that can lie within
+    /// `radiusMeters` of the point; nil for a point off the map.
+    func candidates(latitude: Double, longitude: Double, radiusMeters: Double) -> [Int]? {
+        guard latitude.isFinite, longitude.isFinite, abs(latitude) <= 90, abs(longitude) <= 180,
+              radiusMeters.isFinite, radiusMeters >= 0 else { return nil }
+        // The band `AirportDetector.latitudeBand` reads, as it computes it.
+        let latitudeDelta = radiusMeters / 111_320
+        let minimum = latitude - latitudeDelta
+        let maximum = latitude + latitudeDelta
+        let firstRow = Self.row(minimum), lastRow = Self.row(maximum)
+        // The distance's degree of longitude is shortest at the band's
+        // highest absolute latitude (the mean of the two points' lies within).
+        let widest = max(abs(minimum), abs(maximum))
+        var segments: [(Int, Int)] = []
+        if widest < 89 {
+            let halfWidth = radiusMeters / (111_320 * cos(widest * .pi / 180)) * 1.001 + 0.01
+            if halfWidth < 179 {
+                let low = longitude - halfWidth, high = longitude + halfWidth
+                if low < -180 {
+                    segments = [(0, Self.column(high)), (Self.column(low + 360), Self.columns - 1)]
+                } else if high > 180 {
+                    segments = [(Self.column(low), Self.columns - 1), (0, Self.column(high - 360))]
+                } else {
+                    segments = [(Self.column(low), Self.column(high))]
+                }
+            }
+        }
+        if segments.isEmpty { segments = [(0, Self.columns - 1)] }
+        var result: [Int] = []
+        for row in firstRow...lastRow {
+            for (first, last) in segments {
+                let lower = Int(starts[row * Self.columns + first])
+                let upper = Int(starts[row * Self.columns + last + 1])
+                for position in positions[lower..<upper] { result.append(Int(position)) }
+            }
+        }
+        result.sort()
+        return result
     }
 }
 

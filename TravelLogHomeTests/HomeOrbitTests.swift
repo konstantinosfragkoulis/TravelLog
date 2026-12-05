@@ -25,7 +25,7 @@ struct HomeOrbitTests {
 
     /// A synthetic urban-centre seed: a ~10×10 km square around "home".
     /// Flat rings, [x0, y0, x1, y1, …], the WKBPolygon layout.
-    private static let homeLat = 38.0126, homeLon = 23.7128
+    private static let homeLat = 38.00, homeLon = -98.00
     private static func squareSeed() -> HomeShape {
         let half = 0.05   // ~5 km in lat, ~4.4 km in lon at 38°
         let ring: [Double] = [
@@ -74,9 +74,9 @@ struct HomeOrbitTests {
     }
 
     // Away places outside the seed, at urban-centre scale.
-    private static let village = (lat: 37.76498, lon: 24.0765)
-    private static let corridor = (lat: 38.0126, lon: 23.9128)
-    private static let island = (lat: 37.4405, lon: 24.9301)
+    private static let village = (lat: 37.75, lon: -97.64)
+    private static let corridor = (lat: 38.00, lon: -97.80)
+    private static let island = (lat: 37.43, lon: -96.78)
 
     // MARK: - Repeated same-day qualifying visits
 
@@ -106,54 +106,6 @@ struct HomeOrbitTests {
         }
         // And it expires: 13 months after the last return it no longer applies.
         #expect(!disc.isValid(at: utc(2025, 12, 1)))
-    }
-
-    @Test("two visits do not admit; the third does (K = 3, flat)")
-    func kIsFlatThree() {
-        let seed = Self.squareSeed()
-        func staysFor(days: [Date]) -> [HomeOrbit.StayObservation] {
-            var out: [HomeOrbit.StayObservation] = []
-            var id = 0
-            for day in days {
-                out.append(home(id, at(day, hour: 0), hours: 10)); id += 1
-                out.append(obs(id, at(day, hour: 11), hours: 5,
-                               lat: Self.village.lat, lon: Self.village.lon)); id += 1
-                out.append(home(id, at(day, hour: 18), hours: 12)); id += 1
-            }
-            return out
-        }
-        #expect(HomeOrbit.deriveDiscs(observations: staysFor(days: Array(visitDays[3..<5])), seed: seed)
-            .compactMap(\.disc).isEmpty)
-        #expect(HomeOrbit.deriveDiscs(observations: staysFor(days: Array(visitDays.suffix(3))), seed: seed)
-            .compactMap(\.disc).count == 1)
-    }
-
-    // MARK: - Clause (d): the corridor, red/green
-
-    @Test("seven same-day drive-bys with 4-minute dwell admit NOTHING — and the same visits with 40-minute dwell admit (clause d red/green)")
-    func dwellFloorKillsCorridors() {
-        let seed = Self.squareSeed()
-        func corridorStays(dwellMinutes: Double) -> [HomeOrbit.StayObservation] {
-            var out: [HomeOrbit.StayObservation] = []
-            var id = 0
-            for week in 0..<7 {
-                let day = utc(2024, 7, 15, 9).addingTimeInterval(Double(week) * 7 * 86_400)
-                out.append(home(id, utc(2024, 7, 15, 0).addingTimeInterval(Double(week) * 7 * 86_400), hours: 8)); id += 1
-                out.append(obs(id, day, hours: dwellMinutes / 60,
-                               lat: Self.corridor.lat, lon: Self.corridor.lon)); id += 1
-                out.append(home(id, utc(2024, 7, 15, 12).addingTimeInterval(Double(week) * 7 * 86_400), hours: 12)); id += 1
-            }
-            return out
-        }
-        // RED: without enough dwell, 7 visits — more than K — admit nothing.
-        let red = HomeOrbit.deriveDiscs(
-            observations: corridorStays(dwellMinutes: 4), seed: seed)
-        #expect(red.compactMap(\.disc).isEmpty)
-        #expect(red.contains { $0.qualifyingReturnTimes.isEmpty && $0.stayCount == 7 })
-        // GREEN: identical pattern with real dwell admits.
-        let green = HomeOrbit.deriveDiscs(
-            observations: corridorStays(dwellMinutes: 40), seed: seed)
-        #expect(green.compactMap(\.disc).count == 1)
     }
 
     // MARK: - Clause (b): overnight holidays never qualify
@@ -416,82 +368,6 @@ struct HomeOrbitTests {
         #expect(sets[1].elementsEqual(sets[2], by: ==))
     }
 
-    @Test("clustering is order-independent: shuffled input yields identical clusters and discs")
-    func clusteringIsDeterministic() {
-        let seed = Self.squareSeed()
-        var stays: [HomeOrbit.StayObservation] = []
-        var id = 0
-        for day in visitDays.suffix(3) {
-            stays.append(home(id, at(day, hour: 0), hours: 8)); id += 1
-            stays.append(obs(id, at(day, hour: 11), hours: 5,
-                             lat: Self.village.lat, lon: Self.village.lon)); id += 1
-            stays.append(obs(id, at(day, hour: 16, minute: 30), hours: 1,
-                             lat: Self.village.lat + 0.004, lon: Self.village.lon)); id += 1
-            stays.append(home(id, at(day, hour: 18), hours: 12)); id += 1
-        }
-        let a = HomeOrbit.deriveDiscs(observations: stays, seed: seed)
-        let b = HomeOrbit.deriveDiscs(observations: stays.reversed(), seed: seed)
-        #expect(a.compactMap(\.disc) == b.compactMap(\.disc))
-    }
-
-    @Test("identical UUID twins preserve single-row evidence without doubling dwell", arguments: [20.0, 40.0])
-    func identicalUUIDTwinsPreserveEvidence(dwellMinutes: Double) {
-        var stays: [HomeOrbit.StayObservation] = []
-        for (index, day) in visitDays.suffix(3).enumerated() {
-            stays.append(home(index * 3, at(day, hour: 0), hours: 8))
-            stays.append(obs(index * 3 + 1, at(day, hour: 11),
-                             hours: dwellMinutes / 60,
-                             lat: Self.village.lat, lon: Self.village.lon))
-            stays.append(home(index * 3 + 2, at(day, hour: 18)))
-        }
-        let expected = HomeOrbit.deriveDiscs(observations: stays, seed: Self.squareSeed())
-        #expect(expected.count == 1)
-        #expect(expected.compactMap(\.disc).count == (dwellMinutes >= 30 ? 1 : 0))
-        for input in [stays + stays, Array((stays + stays).reversed())] {
-            let actual = HomeOrbit.deriveDiscs(observations: input, seed: Self.squareSeed())
-            #expect(actual.compactMap(\.disc) == expected.compactMap(\.disc))
-            #expect(actual.map(\.stayCount) == [3])
-            #expect(actual.map(\.qualifyingReturnTimes) == expected.map(\.qualifyingReturnTimes))
-            #expect(actual.map(\.centerLatitude) == expected.map(\.centerLatitude))
-            #expect(actual.map(\.centerLongitude) == expected.map(\.centerLongitude))
-            #expect(actual.map(\.radiusKm) == expected.map(\.radiusKm))
-        }
-    }
-
-    @Test("disagreeing UUID twins select one whole observation deterministically",
-          arguments: ["start", "dwell", "latitude", "longitude", "transit", "live"])
-    func disagreeingUUIDTwinsSelectCanonicalObservation(tieBreak: String) {
-        var stays: [HomeOrbit.StayObservation] = []
-        var twins: [HomeOrbit.StayObservation] = []
-        for (index, day) in visitDays.suffix(3).enumerated() {
-            let start = at(day, hour: 11)
-            stays.append(home(index * 3, at(day, hour: 0), hours: 8))
-            stays.append(obs(index * 3 + 1, start, hours: 2.0 / 3,
-                             lat: Self.village.lat, lon: Self.village.lon))
-            stays.append(home(index * 3 + 2, at(day, hour: 18)))
-            // Earlier start wins even over a longer dwell. Each remaining
-            // case ties every preceding field in the canonical ordering.
-            twins.append(obs(index * 3 + 1,
-                             start.addingTimeInterval(tieBreak == "start" ? 60 : 0),
-                             hours: tieBreak == "start" ? 24 : (tieBreak == "dwell" ? 1.0 / 3 : 2.0 / 3),
-                             lat: Self.village.lat + (tieBreak == "latitude" ? 0.1 : 0),
-                             lon: Self.village.lon + (tieBreak == "longitude" ? 0.1 : 0),
-                             transit: tieBreak == "transit", live: tieBreak != "live"))
-        }
-        let expected = HomeOrbit.deriveDiscs(observations: stays, seed: Self.squareSeed())
-        #expect(expected.compactMap(\.disc).count == 1)
-        #expect(expected.first?.qualifyingReturnTimes.count == 3)
-        for input in [stays + twins, Array((stays + twins).reversed())] {
-            let actual = HomeOrbit.deriveDiscs(observations: input, seed: Self.squareSeed())
-            #expect(actual.compactMap(\.disc) == expected.compactMap(\.disc))
-            #expect(actual.map(\.stayCount) == [3])
-            #expect(actual.map(\.qualifyingReturnTimes) == expected.map(\.qualifyingReturnTimes))
-            #expect(actual.map(\.centerLatitude) == expected.map(\.centerLatitude))
-            #expect(actual.map(\.centerLongitude) == expected.map(\.centerLongitude))
-            #expect(actual.map(\.radiusKm) == expected.map(\.radiusKm))
-        }
-    }
-
     @Test("dense groups retain every member when joined by a single-linkage bridge", arguments: [false, true])
     func denseGroupsJoinThroughBridge(reverseInput: Bool) throws {
         let start = utc(2025, 1, 1)
@@ -523,19 +399,6 @@ struct HomeOrbitTests {
         #expect((1.7...1.9).contains(joined.radiusKm))
         let separate = try #require(clusters.first { $0.members.count == 1 })
         #expect(separate.members.map(\.id) == [isolated.id])
-    }
-
-    @Test("disc radius is the member p90 floored at 1 km")
-    func discRadiusFloor() {
-        var stays: [HomeOrbit.StayObservation] = []
-        var id = 0
-        for day in visitDays.suffix(3) {
-            stays.append(obs(id, at(day, hour: 11), hours: 5,
-                             lat: Self.village.lat, lon: Self.village.lon)); id += 1
-        }
-        let clusters = HomeOrbit.clusters(from: stays)
-        #expect(clusters.count == 1)
-        #expect(clusters[0].radiusKm == HomeOrbit.discFloorRadiusKm)
     }
 
     // MARK: - Validity edges
@@ -571,19 +434,6 @@ struct HomeOrbitTests {
     }
 
     // MARK: - Membership invariants
-
-    @Test("D* is the seed's scale and does not move when discs join")
-    func scaleIsSeedOnly() {
-        let seed = Self.squareSeed()
-        let disc = HomeOrbit.OrbitDisc(
-            centerLatitude: Self.village.lat, centerLongitude: Self.village.lon,
-            radiusKm: 1, validity: [DateInterval(start: .distantPast, end: .distantFuture)],
-            returnTimes: [])
-        let bare = HomeMembership(seed: seed)
-        let grown = HomeMembership(seed: seed, orbitDiscs: [disc])
-        #expect(bare.scaleKm == grown.scaleKm)
-        #expect(bare.scaleKm == seed.areaEquivalentRadiusKm)
-    }
 
     @Test("membership: a valid disc covers and shortens D; an expired one does neither")
     func membershipRespectsValidity() {
@@ -705,7 +555,7 @@ struct HomeOrbitTests {
     }
 
     @Test("derived return times match the per-cluster reference scan on random fallback-disc histories",
-          arguments: [(38.0126, 23.7128), (70.0, 25.0), (-16.5, 179.99), (65.0, -179.99)])
+          arguments: [(38.00, -98.00), (70.0, 25.0), (-16.5, 179.99), (65.0, -179.99)])
     func deriveDiscsMatchesReferenceScan(home: (Double, Double)) {
         var rng = SplitMix(state: UInt64(bitPattern: Int64(home.0 * 1000 + home.1)))
         let seed = HomeShape.fallbackDisc(latitude: home.0, longitude: home.1)

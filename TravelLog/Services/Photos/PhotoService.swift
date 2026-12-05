@@ -1,7 +1,6 @@
 import Photos
 import UIKit
 import CoreLocation
-import SwiftData
 import os.log
 
 /// `@unchecked Sendable`: the only reference-type field is `[PHAsset]`, and
@@ -407,7 +406,7 @@ final class PhotoService: NSObject, PHPhotoLibraryChangeObserver {
         #endif
         if let inFlight = inFlightPhotoComputes[key] {
             let outcome = await inFlight.value
-            // The creator's row is not this caller's row (UUID twins); fence our own.
+            // The creator's trip may have been deleted since; fence our own.
             return Self.isLive(trip) ? outcome : .unavailable
         }
 
@@ -454,7 +453,7 @@ final class PhotoService: NSObject, PHPhotoLibraryChangeObserver {
 
             // Liveness before epoch or cache: a row deleted during the compute
             // neither caches nor recurses into its detached stays. Joiners with
-            // a live twin still get this snapshot of identical inputs; if it was
+            // a live trip still get this snapshot of identical inputs; if it was
             // superseded meanwhile, notify so they reload under a fresh epoch
             // key, because no recursion runs for them (the exhaustion policy).
             guard Self.isLive(trip) else {

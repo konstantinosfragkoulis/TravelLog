@@ -19,7 +19,6 @@
 
 import Testing
 import Foundation
-import SwiftData
 @testable import TravelLog
 
 @MainActor
@@ -161,26 +160,6 @@ struct TripSorterOrderTests {
         #expect(shortest.map(\.id) == [sameDay, overnight].map(\.id))
     }
 
-    @Test("duration sorts rank each UUID twin by its own length, whatever the input order")
-    func durationRanksUUIDTwinsByOwnLength() throws {
-        let container = try TestSupport.makeInMemoryContainer()
-        let ctx = ModelContext(container)
-        let oneDay = makeTrip(in: ctx, start: day(2024, 6, 1)); oneDay.endDate = day(2024, 6, 1)
-        let fiveDays = makeTrip(in: ctx, start: day(2024, 7, 1)); fiveDays.endDate = day(2024, 7, 5)
-        let tenDays = makeTrip(in: ctx, start: day(2024, 8, 1)); tenDays.endDate = day(2024, 8, 10)
-        tenDays.id = oneDay.id
-        #expect([oneDay, fiveDays, tenDays].map(\.durationDays) == [1, 5, 10])
-
-        let longest = [tenDays, fiveDays, oneDay].map(ObjectIdentifier.init)
-        let shortest = [oneDay, fiveDays, tenDays].map(ObjectIdentifier.init)
-        for input in [[oneDay, fiveDays, tenDays], [tenDays, fiveDays, oneDay]] {
-            let l = TripSorter.sort(input, by: .durationLongest, photoService: .shared)
-            #expect(l.map(ObjectIdentifier.init) == longest)
-            let s = TripSorter.sort(input, by: .durationShortest, photoService: .shared)
-            #expect(s.map(ObjectIdentifier.init) == shortest)
-        }
-    }
-
     // MARK: - Significance ("Biggest First")
 
     /// Attach a destination stay at `distanceKm` from home so
@@ -281,26 +260,6 @@ struct TripSorterOrderTests {
         #expect(expected > 0)
     }
 
-    @Test("significanceHighest ranks each UUID twin by its own score, whatever the input order")
-    func significanceRanksUUIDTwinsByOwnScore() throws {
-        let container = try TestSupport.makeInMemoryContainer()
-        let ctx = ModelContext(container)
-        let near = makeTrip(in: ctx, start: day(2025, 12, 15)); near.endDate = day(2025, 12, 15)
-        addStay(to: near, in: ctx, distanceKm: 50)
-        let middle = makeTrip(in: ctx, start: day(2025, 8, 14)); middle.endDate = day(2025, 8, 17)
-        addStay(to: middle, in: ctx, distanceKm: 300)
-        let far = makeTrip(in: ctx, start: day(2025, 6, 14)); far.endDate = day(2025, 6, 28)
-        addStay(to: far, in: ctx, distanceKm: 7800)
-        far.id = near.id
-        try ctx.save()
-
-        let expected = [far, middle, near].map(ObjectIdentifier.init)
-        for input in [[near, middle, far], [far, middle, near]] {
-            let result = TripSorter.sort(input, by: .significanceHighest, photoService: .shared)
-            #expect(result.map(ObjectIdentifier.init) == expected)
-        }
-    }
-
     // MARK: - Country count
 
     @Test("countryCountHighest orders by unique-code count")
@@ -338,22 +297,6 @@ struct TripSorterOrderTests {
         #expect(result.last?.id == single.id)
     }
 
-    @Test("countryCountHighest ranks each UUID twin by its own countries, whatever the input order")
-    func countryCountRanksUUIDTwinsByOwnCount() throws {
-        let container = try TestSupport.makeInMemoryContainer()
-        let ctx = ModelContext(container)
-        let one = makeTrip(in: ctx, start: day(2024, 1, 1)); one.countryCodes = "GR"
-        let two = makeTrip(in: ctx, start: day(2024, 2, 1)); two.countryCodes = "GR,IT"
-        let three = makeTrip(in: ctx, start: day(2024, 3, 1)); three.countryCodes = "GR,IT,FR"
-        three.id = one.id
-
-        let expected = [three, two, one].map(ObjectIdentifier.init)
-        for input in [[one, two, three], [three, two, one]] {
-            let result = TripSorter.sort(input, by: .countryCountHighest, photoService: .shared)
-            #expect(result.map(ObjectIdentifier.init) == expected)
-        }
-    }
-
     // MARK: - Name
 
     @Test("nameAZ uses localizedCaseInsensitiveCompare (athens < Berlin < oslo)")
@@ -377,23 +320,6 @@ struct TripSorterOrderTests {
 
         let result = TripSorter.sort([earlier, later], by: .nameAZ, photoService: .shared)
         #expect(result.map(\.id) == [later, earlier].map(\.id)) // startDate desc
-    }
-
-    @Test("nameAZ preserves physical UUID twins, repeated occurrences, and full ties")
-    func nameAZPreservesUUIDTwinsAndOccurrences() throws {
-        let container = try TestSupport.makeInMemoryContainer()
-        let context = ModelContext(container)
-        let start = Date(timeIntervalSinceReferenceDate: 0)
-        let alpha = makeTrip(in: context, start: start); alpha.customName = "Alpha"
-        let zulu = makeTrip(in: context, start: start); zulu.customName = "Zulu"
-        let tie = makeTrip(in: context, start: start); tie.customName = "alpha"
-        let laterID = makeTrip(in: context, start: start); laterID.customName = "Alpha"
-        let id = UUID(uuidString: "00000000-0000-0000-0000-000000000001")!
-        for trip in [alpha, zulu, tie] { trip.id = id }
-        laterID.id = UUID(uuidString: "00000000-0000-0000-0000-000000000002")!
-        let result = TripSorter.sort([zulu, tie, laterID, alpha, zulu], by: .nameAZ, photoService: .shared)
-        let expected = [tie, alpha, laterID, zulu, zulu]
-        #expect(result.map(ObjectIdentifier.init) == expected.map(ObjectIdentifier.init))
     }
 
     // MARK: - Photo count (all-uncached → tiebreaker only)

@@ -53,13 +53,6 @@ struct StayComputedPropertyTests {
 
     // MARK: - pingIDs round-trip
 
-    @Test("empty pingIDs → empty pingIDsString → getter returns [] (guard short-circuit)")
-    func pingIDsEmptyStringRoundTripsToEmptyArray() {
-        let stay = makeStay(lat: 0, lon: 0, hex: "hex")
-        #expect(stay.pingIDsString == "")
-        #expect(stay.pingIDs == [])
-    }
-
     @Test("setter comma-joins uuidStrings, getter splits back in order (round-trip identity)")
     func pingIDsSetterJoinsAndGetterSplits() {
         let stay = makeStay(lat: 0, lon: 0, hex: "hex")

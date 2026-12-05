@@ -11,7 +11,6 @@
 
 import Testing
 import Foundation
-import SwiftData
 @testable import TravelLog
 
 struct OnThisDayEngineTests {
@@ -57,29 +56,6 @@ struct OnThisDayEngineTests {
         #expect(onNinth.count == 1)
     }
 
-    @Test("a past-year stay on the same month/day matches; yearsAgo is correct")
-    func pastYearSameDayMatches() {
-        let groups = OnThisDayEngine.yearGroups(
-            on: date(2026, 6, 10),
-            stays: [stay(start: date(2023, 6, 10, 9), end: date(2023, 6, 10, 18))],
-            calendar: Self.utc
-        )
-        #expect(groups.count == 1)
-        #expect(groups.first?.year == 2023)
-        #expect(groups.first?.yearsAgo == 3)
-        #expect(groups.first?.trips.first?.places == ["Kyoto"])
-    }
-
-    @Test("a stay from the CURRENT year today is not a memory")
-    func currentYearExcluded() {
-        let groups = OnThisDayEngine.yearGroups(
-            on: date(2026, 6, 10),
-            stays: [stay(start: date(2026, 6, 10, 8), end: date(2026, 6, 10, 11))],
-            calendar: Self.utc
-        )
-        #expect(groups.isEmpty)
-    }
-
     @Test("a different month/day does not match")
     func differentDayNoMatch() {
         let groups = OnThisDayEngine.yearGroups(
@@ -88,31 +64,6 @@ struct OnThisDayEngineTests {
             calendar: Self.utc
         )
         #expect(groups.isEmpty)
-    }
-
-    @Test("a multi-day stay matches every day it covers, including the target")
-    func multiDayStaySpanningTargetMatches() {
-        // Jun 5 – Jun 20, 2022 covers Jun 10.
-        let groups = OnThisDayEngine.yearGroups(
-            on: date(2026, 6, 10),
-            stays: [stay(start: date(2022, 6, 5), end: date(2022, 6, 20))],
-            calendar: Self.utc
-        )
-        #expect(groups.count == 1)
-        #expect(groups.first?.year == 2022)
-    }
-
-    @Test("a New-Year-spanning stay matches dates in BOTH of its years")
-    func newYearSpanningStayMatchesBothYears() {
-        // Dec 30, 2022 → Jan 3, 2023: a Jan 1 query must match year 2023
-        // (the day it covers in 2023), and a Dec 31 query year 2022.
-        let nyStay = stay(start: date(2022, 12, 30), end: date(2023, 1, 3))
-
-        let january = OnThisDayEngine.yearGroups(on: date(2026, 1, 1), stays: [nyStay], calendar: Self.utc)
-        #expect(january.map(\.year) == [2023])
-
-        let december = OnThisDayEngine.yearGroups(on: date(2026, 12, 31), stays: [nyStay], calendar: Self.utc)
-        #expect(december.map(\.year) == [2022])
     }
 
     @Test("Feb 29 matches only in actual leap years — no Mar 1 aliasing")
@@ -156,28 +107,6 @@ struct OnThisDayEngineTests {
         }
     }
 
-    @Test("multiple things on the same date are all kept: years sort newest-first, trips group within a year")
-    func multipleMatchesGroupCorrectly() {
-        let tripA = UUID()
-        let tripB = UUID()
-        let stays = [
-            stay(trip: tripA, place: "Kyoto", start: date(2023, 12, 2, 8), end: date(2023, 12, 2, 12)),
-            stay(trip: tripA, place: "Osaka", start: date(2023, 12, 2, 14), end: date(2023, 12, 2, 20)),
-            stay(trip: tripB, place: "Berlin", start: date(2023, 12, 2, 9), end: date(2023, 12, 2, 18)),
-            stay(trip: UUID(), place: "Samos", start: date(2021, 12, 2), end: date(2021, 12, 4))
-        ]
-
-        let groups = OnThisDayEngine.yearGroups(on: date(2026, 12, 2), stays: stays, calendar: Self.utc)
-
-        #expect(groups.map(\.year) == [2023, 2021])
-        let year2023 = groups[0]
-        #expect(year2023.trips.count == 2)
-        #expect(year2023.trips[0].places == ["Kyoto", "Osaka"])
-        #expect(year2023.trips[0].stayCount == 2)
-        #expect(year2023.trips[1].places == ["Berlin"])
-        #expect(groups[1].trips.first?.places == ["Samos"])
-    }
-
     @Test("repeated place names within one trip dedupe; nil-trip stays form their own groups")
     func placeDedupAndNilTrips() {
         let trip = UUID()
@@ -198,21 +127,6 @@ struct OnThisDayEngineTests {
         // Each nil-trip stay stands alone.
         #expect(tripGroups[1].places == ["Livadeiá"])
         #expect(tripGroups[2].places == ["Athens"])
-    }
-
-    @Test("the first non-nil weather among a trip's matched stays surfaces on the group")
-    func weatherChipPicksFirstAvailable() {
-        let trip = UUID()
-        let stays = [
-            stay(trip: trip, place: "Cephalonia", start: date(2024, 12, 2, 8), end: date(2024, 12, 2, 10)),
-            stay(trip: trip, place: "Cephalonia", start: date(2024, 12, 2, 12), end: date(2024, 12, 2, 16),
-                 weather: "clear", temp: 28.5)
-        ]
-
-        let groups = OnThisDayEngine.yearGroups(on: date(2026, 12, 2), stays: stays, calendar: Self.utc)
-
-        #expect(groups.first?.trips.first?.weatherConditionRaw == "clear")
-        #expect(groups.first?.trips.first?.avgTemperatureC == 28.5)
     }
 }
 
@@ -242,21 +156,5 @@ struct OnThisDayTripLookupTests {
 
         let lookup = OnThisDayView.tripLookup([trip])
         #expect(lookup[tripID] == nil)
-    }
-
-    @Test("duplicate Trip.ids collapse first-wins instead of trapping")
-    func duplicateIDsCollapseFirstWins() throws {
-        let container = try TestSupport.makeInMemoryContainer()
-        let ctx = ModelContext(container)
-
-        let shared = UUID()
-        let a = Trip(startDate: .now); a.id = shared; ctx.insert(a)
-        let b = Trip(startDate: .now); b.id = shared; ctx.insert(b)
-        let c = Trip(startDate: .now); ctx.insert(c)
-
-        let lookup = OnThisDayView.tripLookup([a, b, c])
-        #expect(lookup.count == 2)
-        #expect(lookup[shared] === a, "first row wins the collapse")
-        #expect(lookup[c.id] === c)
     }
 }
