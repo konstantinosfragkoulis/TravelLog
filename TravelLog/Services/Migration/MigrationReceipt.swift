@@ -10,8 +10,8 @@
 //  identifiers. The one identifier is `runID`, a random per-run UUID the
 //  migration itself makes. Entity and column names are kept only when the
 //  store schema knows them, so a value can never smuggle user text into the
-//  report. The receipt outlives Delete All Data; the run folder (and with it
-//  the pre-update backup) does not.
+//  report. Delete All Data's retirement removes it together with the run
+//  folder (and with it the pre-update backup).
 //
 
 import CoreTransferable

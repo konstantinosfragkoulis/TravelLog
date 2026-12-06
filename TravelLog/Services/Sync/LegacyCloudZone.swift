@@ -8,8 +8,9 @@
 //  legacy store deleted, `CloudKitLegacyRecordIDResolver`): to prove a
 //  migration's coverage, to decide which account a migrated store belongs
 //  to, to warn about devices still on the old app and to hydrate a fresh
-//  install. Nothing ever deletes or writes the zone or its subscription:
-//  devices still on the old app sync through them.
+//  install. Nothing ever deletes the zone or writes its records (hydration's
+//  mirror may save the zone and subscription again, unchanged): devices
+//  still on the old app sync through them.
 //
 
 import CloudKit
