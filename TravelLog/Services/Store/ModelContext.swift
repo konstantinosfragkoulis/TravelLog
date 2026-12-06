@@ -213,7 +213,7 @@ nonisolated final class ModelContext {
     /// an object whose clean columns may be stale). The stored rows of all
     /// other objects already answer the query as their current values would.
     private func affectingCount(of entity: String, mask: UInt64) -> Int {
-        var count = inserted.count(of: entity) + deleted.count(of: entity) + followedRefs.count(of: entity)
+        let count = inserted.count(of: entity) + deleted.count(of: entity) + followedRefs.count(of: entity)
         guard updated.count(of: entity) > 0 else { return count }
         // Repeated queries between changes (a lookup loop) count once.
         let version = PendingVersion(updated: updated.version, owed: owedVersion)
