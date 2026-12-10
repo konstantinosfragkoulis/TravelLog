@@ -81,6 +81,18 @@ enum CountryPolygonProvider {
         return []
     }
 
+    /// Every country's polygons (the globe's borders and coasts).
+    static func allPolygons() async -> [CountryPolygon] {
+        while !Task.isCancelled {
+            guard let source = await sharedLoadTask().value else { continue }
+            switch source {
+            case .parsed(let all): return await polygons(for: Set(all.keys))
+            case .indexed(let index): return await polygons(for: index.codes)
+            }
+        }
+        return []
+    }
+
     /// Drop the memoized parse (index and decoded countries, or the whole-world
     /// dictionary) so it's reclaimed when the globe isn't on screen.
     /// Called when the app backgrounds. The next `polygons(for:)`

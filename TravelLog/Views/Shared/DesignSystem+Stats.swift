@@ -4,21 +4,21 @@
 //
 //  Stats-page pieces of the shared vocabulary: the section shell every
 //  Stats card wears (headline header above an `.appCard()`) and the
-//  globe's ocean stand-in.
+//  globe's background.
 //
 
 import SwiftUI
 import UIKit
 
 extension AppTheme {
-    /// The globe's loading stand-in, matching the imagery's dark ocean so
-    /// the swap reads as the globe resolving, top to bottom.
-    static let globeOcean = Color(UIColor { $0.userInterfaceStyle == .dark
-        ? UIColor(red: 0.07, green: 0.11, blue: 0.27, alpha: 1)
-        : UIColor(red: 0.09, green: 0.14, blue: 0.30, alpha: 1) })
-    static let globeOceanDeep = Color(UIColor { $0.userInterfaceStyle == .dark
-        ? UIColor(red: 0.02, green: 0.04, blue: 0.12, alpha: 1)
-        : UIColor(red: 0.03, green: 0.06, blue: 0.15, alpha: 1) })
+    /// The globe's background, top to bottom (`GlobePalette`): the renderer
+    /// draws it, and the SwiftUI stand-in shows it until the Earth is in.
+    static let globeBackgroundTop = globeColor(dark: GlobePalette.darkTop, light: GlobePalette.lightTop)
+    static let globeBackgroundBottom = globeColor(dark: GlobePalette.darkBottom, light: GlobePalette.lightBottom)
+
+    private static func globeColor(dark: UInt32, light: UInt32) -> Color {
+        Color(UIColor { $0.userInterfaceStyle == .dark ? UIColor(hex: dark) : UIColor(hex: light) })
+    }
 }
 
 // MARK: - Passport book (Midnight Cobalt)

@@ -95,6 +95,47 @@ private struct RowChevron: View {
     }
 }
 
+/// A pushed row inside a Stats card: the title in the accent and a
+/// chevron, as "Show All" draws it.
+struct StatsLinkRow<Destination: View>: View {
+    let title: String
+    @ViewBuilder let destination: () -> Destination
+
+    var body: some View {
+        NavigationLink {
+            destination()
+        } label: {
+            HStack {
+                Text(title)
+                    .font(.subheadline.weight(.medium))
+                    .foregroundStyle(AppTheme.accent)
+                Spacer()
+                RowChevron()
+            }
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+/// A Stats card on a page of its own, for the figures that wait for a tap.
+/// The card's own header names the page, so the bar carries no title.
+struct StatsDetailPage<Content: View>: View {
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 24) {
+                content
+            }
+            .padding(.horizontal, AppTheme.gutter)
+            .padding(.vertical, 16)
+        }
+        .background(Color(.systemGroupedBackground))
+        .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
 // MARK: - Countries
 
 /// One country entry of the Countries card and page: tracked (with its
@@ -245,31 +286,34 @@ struct StatsCountriesCard: View {
     /// toward the globe and the total at once, never creating trips.
     private let rememberedCountries = RememberedCountriesStorage.shared
 
+    /// One style and camera for the card's globe and its full-screen view.
+    @State private var showGlobe = true
+    @State private var camera: GlobeCamera?
+    @State private var isGlobeExpanded = false
+
     var body: some View {
         let remembered = rememberedCountries.codes
         let visited = trackedCodes.union(remembered)
+        // The count is the Passport card's; this card is the map and the list.
         StatsSection(title: String(localized: "stats.countries.see-all", defaultValue: "All Countries", comment: "Stats Countries card link to the page listing every country visited, with progress rings.")) {
-            if !visited.isEmpty {
-                Text(visited.count, format: .number)
-                    .monospacedDigit()
-            }
+            EmptyView()
         } content: {
             if visited.isEmpty {
                 // Nothing recorded yet: the one way to add countries stays here.
                 AddEarlierCountriesButton(trackedCodes: trackedCodes)
             } else {
-                GlobeView(visitedCountryCodes: visited, height: 220)
-
-                HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    Text(visited.count, format: .number)
-                        .font(AppTheme.stat(.title))
-                    Text(visited.count == 1
-                         ? String(localized: "stats.countries.count-caption.one", defaultValue: "country or territory", comment: "Caption after the number of countries visited, for one.")
-                         : String(localized: "stats.countries.count-caption.other", defaultValue: "countries and territories", comment: "Caption after the number of countries visited, for zero or several."))
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
+                GlobeView(
+                    visitedCountryCodes: visited,
+                    height: 220,
+                    showGlobe: $showGlobe,
+                    startCamera: camera,
+                    isSuspended: isGlobeExpanded,
+                    onExpand: { isGlobeExpanded = true },
+                    onCameraChange: { camera = $0 }
+                )
+                .fullScreenCover(isPresented: $isGlobeExpanded) {
+                    StatsGlobeFullScreenView(visited: visited, showGlobe: $showGlobe, camera: $camera)
                 }
-                .accessibilityElement(children: .combine)
 
                 Divider()
 
@@ -280,19 +324,89 @@ struct StatsCountriesCard: View {
 
                 Divider()
 
-                NavigationLink {
+                StatsLinkRow(title: String(localized: "stats.countries.show-all", defaultValue: "Show All", comment: "Stats All Countries card link to the page listing every country visited, with progress rings.")) {
                     StatsAllCountriesView(countryStats: countryStats, trackedCodes: trackedCodes)
-                } label: {
-                    HStack {
-                        Text(String(localized: "stats.countries.show-all", defaultValue: "Show All", comment: "Stats All Countries card link to the page listing every country visited, with progress rings."))
-                            .font(.subheadline.weight(.medium))
-                            .foregroundStyle(AppTheme.accent)
-                        Spacer()
-                        RowChevron()
-                    }
-                    .contentShape(.rect)
                 }
-                .buttonStyle(.plain)
+            }
+        }
+    }
+}
+
+/// The countries globe over the whole app, opened from the card's globe:
+/// same countries, style and camera; its camera goes back to the card.
+private struct StatsGlobeFullScreenView: View {
+    let visited: Set<String>
+    @Binding var showGlobe: Bool
+    @Binding var camera: GlobeCamera?
+
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        GlobeView(
+            visitedCountryCodes: visited,
+            height: nil,
+            showGlobe: $showGlobe,
+            startCamera: camera,
+            onCameraChange: { camera = $0 }
+        )
+        .overlay(alignment: .topLeading) {
+            // The globe's own controls' shape and size, at the other corner.
+            Button(role: .close) {
+                dismiss()
+            } label: {
+                Label("Close", systemImage: "xmark")
+                    .labelStyle(.iconOnly)
+            }
+            .buttonStyle(.glass)
+            .buttonBorderShape(.circle)
+            .controlSize(.large)
+                .padding(12)
+        }
+    }
+}
+
+// MARK: - More
+
+/// The figures that take a moment to read, each on its own page: when and
+/// how long the user travels, every year side by side, and the explored
+/// hexes. Rows with nothing behind them are left out; with none, the card.
+struct StatsMoreCard: View {
+    let overview: StatsOverview
+    let averageTripDays: Double?
+    let totalHexes: Int
+    let areaText: String
+
+    var body: some View {
+        let showsPatterns = overview.monthDays != nil || overview.tripLengthBuckets != nil
+        let showsYears = overview.years.count > 1
+        let showsExploration = totalHexes > 0
+        if showsPatterns || showsYears || showsExploration {
+            StatsSection(title: String(localized: "stats.more.title", defaultValue: "More Stats", comment: "Stats card title for the links to the travel patterns, by-year and exploration pages.")) {
+                EmptyView()
+            } content: {
+                if showsPatterns {
+                    StatsLinkRow(title: String(localized: "stats.patterns.title", defaultValue: "Travel Patterns", comment: "Stats card title for when and how long the user travels.")) {
+                        StatsDetailPage {
+                            StatsPatternsCard(overview: overview, averageTripDays: averageTripDays)
+                        }
+                    }
+                }
+                if showsYears {
+                    if showsPatterns { Divider() }
+                    StatsLinkRow(title: String(localized: "stats.by-year.title", defaultValue: "By Year", comment: "Stats card title for the per-year travel chart.")) {
+                        StatsDetailPage {
+                            StatsByYearCard(overview: overview)
+                        }
+                    }
+                }
+                if showsExploration {
+                    if showsPatterns || showsYears { Divider() }
+                    StatsLinkRow(title: String(localized: "Exploration")) {
+                        StatsDetailPage {
+                            StatsExplorationCard(totalHexes: totalHexes, areaText: areaText, exploration: overview.exploration)
+                        }
+                    }
+                }
             }
         }
     }
@@ -964,8 +1078,7 @@ private struct ExplorationBar: View {
     }
 }
 
-/// One country's explored hexes with a bar; taps through to the Map tab
-/// with that country highlighted. The home rows of the card measure the
+/// One country's explored hexes with a bar. The home rows of the card measure the
 /// country (a 0 to 100% meter); the detail list compares countries (bars
 /// against the leader).
 private struct HexCountryRow: View {
@@ -979,42 +1092,33 @@ private struct HexCountryRow: View {
 
     var body: some View {
         let name = ExplorationText.name(row)
-        Button {
-            MapTabRouter.shared.requestHighlight(.country(code: row.code, name: row.name))
-        } label: {
-            VStack(alignment: .leading, spacing: 6) {
-                if dynamicTypeSize.isAccessibilitySize {
-                    // Stacked: the name above its figure, so neither truncates.
-                    HStack(spacing: 6) {
-                        title(name)
-                        Spacer(minLength: 8)
-                        RowChevron()
-                    }
+        VStack(alignment: .leading, spacing: 6) {
+            if dynamicTypeSize.isAccessibilitySize {
+                // Stacked: the name above its figure, so neither truncates.
+                HStack(spacing: 6) {
+                    title(name)
+                }
+                trailing
+                    .monospacedDigit()
+            } else {
+                HStack(spacing: 6) {
+                    title(name)
+                    Spacer(minLength: 8)
                     trailing
                         .monospacedDigit()
-                } else {
-                    HStack(spacing: 6) {
-                        title(name)
-                        Spacer(minLength: 8)
-                        trailing
-                            .monospacedDigit()
-                            .multilineTextAlignment(.trailing)
-                        RowChevron()
-                    }
-                }
-                bar
-                if case .homeMeter = style {
-                    Text(ExplorationText.ofTotal(row))
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .monospacedDigit()
+                        .multilineTextAlignment(.trailing)
                 }
             }
-            .contentShape(.rect)
+            bar
+            if case .homeMeter = style {
+                Text(ExplorationText.ofTotal(row))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .monospacedDigit()
+            }
         }
-        .buttonStyle(.plain)
         .font(.subheadline)
-        .accessibilityHint("Shows \(name) hexes on the map")
+        .accessibilityElement(children: .combine)
     }
 
     @ViewBuilder
@@ -1080,7 +1184,7 @@ struct StatsExplorationCard: View {
                     yearStrip
                 }
 
-                if exploration.newThisYear > 0 {
+                if exploration.newThisYear > 0 && !exploration.showsYears {
                     newThisYearRow
                 }
 
@@ -1231,41 +1335,25 @@ struct StatsExplorationCard: View {
         }
     }
 
-    /// Tap → Map tab with this year's new hexes highlighted. Highlight modes
-    /// are ONLY enterable from these Stats rows (see MapTabRouter); the
-    /// chevron signals the navigation.
+    /// This year's new hexes, shown only when the year strip (whose
+    /// current bar carries the count) is hidden.
     private var newThisYearRow: some View {
-        Button {
-            MapTabRouter.shared.requestHighlight(.newThisYear)
+        LabeledContent {
+            Text(exploration.newThisYear, format: .number.sign(strategy: .always()))
+                .monospacedDigit()
+                .foregroundStyle(AppTheme.saffronText)
         } label: {
-            LabeledContent {
-                HStack(spacing: 6) {
-                    // The year strip's current bar already shows this
-                    // count; the row repeats it only when the strip is
-                    // hidden, and is otherwise just the link.
-                    if !exploration.showsYears {
-                        Text(exploration.newThisYear, format: .number.sign(strategy: .always()))
-                            .monospacedDigit()
-                            .foregroundStyle(AppTheme.saffronText)
-                    }
-                    RowChevron()
-                }
-            } label: {
-                HStack(spacing: 6) {
-                    Image(systemName: "sparkles")
-                        .foregroundStyle(AppTheme.saffron)
-                    Text("New this year")
-                        .foregroundStyle(.primary)
-                }
+            HStack(spacing: 6) {
+                Image(systemName: "sparkles")
+                    .foregroundStyle(AppTheme.saffron)
+                Text("New this year")
+                    .foregroundStyle(.primary)
             }
-            .contentShape(.rect)
         }
-        .buttonStyle(.plain)
         .font(.subheadline)
-        // The count stays spoken even when the strip carries it visually.
+        .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text("New this year"))
         .accessibilityValue(ExplorationText.newHexes(exploration.newThisYear))
-        .accessibilityHint("Shows this year's new hexes on the map")
     }
 }
 

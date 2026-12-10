@@ -29,19 +29,13 @@ nonisolated struct StatsOverview: Equatable, Sendable {
         }
     }
 
-    /// What the Collections card says under each row.
+    /// What the Collections card shows: which rows, their counts and the
+    /// flights waiting for review.
     struct CollectionsSummary: Equatable, Sendable {
         var placeCount = 0
-        /// The most visited places, at most three.
-        var topPlaceNames: [String] = []
         var airportCount = 0
-        var topAirportCode: String?
-        var topAirportVisits = 0
         var flightCount = 0
         var reviewCount = 0
-        var kmFlown: Double = 0
-        var longestFlightKm: Double = 0
-        var longestFlightRoute: String?
 
         var isEmpty: Bool { placeCount == 0 && airportCount == 0 && flightCount == 0 && reviewCount == 0 }
     }
@@ -186,23 +180,10 @@ nonisolated struct StatsOverview: Equatable, Sendable {
         let source = aggregates.collections
         var summary = CollectionsSummary()
         summary.placeCount = source.places.count
-        summary.topPlaceNames = source.places.prefix(3).map(\.name)
         summary.airportCount = source.airports.count
-        // Most visits (dwells and the user's connections), ties to the
-        // alphabetically first code.
-        if let top = source.airports.max(by: { lhs, rhs in
-            if lhs.visitCount != rhs.visitCount { return lhs.visitCount < rhs.visitCount }
-            return lhs.code > rhs.code
-        }), top.visitCount > 0 {
-            summary.topAirportCode = top.code
-            summary.topAirportVisits = top.visitCount
-        }
         // Recorded flights, as the Flight Log counts them.
         summary.flightCount = source.flightStats.totalFlights
         summary.reviewCount = source.possibleFlights.count
-        summary.kmFlown = source.flightStats.totalKm
-        summary.longestFlightKm = source.flightStats.longestKm
-        summary.longestFlightRoute = source.flightStats.longestRouteLabel
         collections = summary
         exploration = Self.exploration(aggregates, currentYear: current, countryArea: countryArea)
     }

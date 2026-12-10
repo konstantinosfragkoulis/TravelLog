@@ -14,6 +14,8 @@ struct StatsYearCard: View {
     let overview: StatsOverview
     /// Remembered (pre-TravelLog) countries carry no date: never first recorded.
     let rememberedCodes: Set<String>
+    /// For this year's countries page (trip counts per country).
+    let countryStats: [CountryStat]
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @ScaledMetric(relativeTo: .title2) private var figureSize: CGFloat = 24
@@ -36,10 +38,31 @@ struct StatsYearCard: View {
         } content: {
             figures
                 .padding(EdgeInsets(top: 14, leading: 16, bottom: 12, trailing: 16))
+            // The month bars carry this year's travel days; the total is the
+            // Travel Days figure above, so the chart shows no second one.
+            if let months = overview.monthDaysThisYear {
+                StatsMonthChart(overview: overview, months: months)
+                    .padding(EdgeInsets(top: 12, leading: 16, bottom: 12, trailing: 16))
+                    .overlay(alignment: .top) { hairline }
+            }
             if !firstRecorded.isEmpty {
                 firstRecordedRow(firstRecorded)
             }
+            if !overview.countriesThisYear.isEmpty {
+                StatsLinkRow(title: String(localized: "stats.countries.title", defaultValue: "Countries", comment: "Stats card title for the countries visited.")) {
+                    StatsDetailPage {
+                        StatsYearCountriesCard(overview: overview, countryStats: countryStats)
+                    }
+                }
+                .padding(EdgeInsets(top: 11, leading: 16, bottom: 12, trailing: 16))
+                .overlay(alignment: .top) { hairline }
+            }
         }
+    }
+
+    /// The card's inset separator between its parts.
+    private var hairline: some View {
+        Rectangle().fill(Color(.separator)).frame(height: 0.5).padding(.horizontal, 16)
     }
 
     // MARK: Figures
@@ -140,29 +163,18 @@ struct StatsYearCard: View {
 
 // MARK: - Travel Days by Month
 
-/// This year's travel days per month: past months as cobalt bars, the
-/// current month saffron with its value, months without travel a grey
-/// stub, the months still ahead dotted placeholders, and the busiest
-/// month's value above its bar.
-struct StatsMonthCard: View {
+/// This year's travel days per month, inside the This Year card: past
+/// months as cobalt bars, the current month saffron with its value, months
+/// without travel a grey stub, the months still ahead dotted placeholders,
+/// and the busiest month's value above its bar.
+struct StatsMonthChart: View {
     let overview: StatsOverview
+    let months: [Int]
 
     private var locale: Locale { AppLanguagePreference.currentLocale() }
 
     var body: some View {
-        if let months = overview.monthDaysThisYear {
-            let total = months.reduce(0, +)
-            StatsSection(
-                title: String(localized: "stats.patterns.by-month.title", defaultValue: "Travel Days by Month", comment: "Stats Travel Patterns heading for the twelve-month travel-day chart."),
-                padded: false
-            ) {
-                Text(StatsText.emphasizing(StatsText.plain(total), in: StatsText.days(total),
-                                           font: Font.system(.body, design: .rounded).weight(.bold)))
-            } content: {
-                chart(months)
-                    .padding(EdgeInsets(top: 14, leading: 16, bottom: 12, trailing: 16))
-            }
-        }
+        chart(months)
     }
 
     private func chart(_ months: [Int]) -> some View {

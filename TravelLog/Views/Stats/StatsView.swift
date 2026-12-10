@@ -318,25 +318,26 @@ struct StatsView: View {
                         countryStats: cachedCountryStats,
                         trackedCodes: cachedUniqueCountries))
                     .padding(.top, 10)
+                // Lifetime first (the Passport and its countries), then this
+                // year and the records; everything that takes a moment to
+                // read waits behind More Stats.
+                StatsCountriesCard(countryStats: cachedCountryStats, trackedCodes: cachedUniqueCountries)
                 if overview.hasYearData {
-                    StatsYearCard(overview: overview, rememberedCodes: rememberedCountries.codes)
+                    StatsYearCard(overview: overview, rememberedCodes: rememberedCountries.codes,
+                                  countryStats: cachedCountryStats)
                 }
-                StatsMonthCard(overview: overview)
-                StatsYearCountriesCard(overview: overview, countryStats: cachedCountryStats)
                 if !onThisDayGroups.isEmpty {
                     OnThisDayBanner(groups: onThisDayGroups)
                 }
-                StatsByYearCard(overview: overview)
-                StatsCountriesCard(countryStats: cachedCountryStats, trackedCodes: cachedUniqueCountries)
-                StatsPatternsCard(overview: overview, averageTripDays: cachedPassportData.averageTripDays)
                 StatsRecordsCard(passport: cachedPassportData, lastTrip: cachedLastTrip)
                 CollectionsSectionView(
                     collections: cachedCollections, summary: overview.collections,
                     refresh: refreshDriver)
-                StatsExplorationCard(
+                StatsMoreCard(
+                    overview: overview,
+                    averageTripDays: cachedPassportData.averageTripDays,
                     totalHexes: totalHexes,
-                    areaText: cachedPassportData.areaText,
-                    exploration: overview.exploration)
+                    areaText: cachedPassportData.areaText)
                 SavedWrappedCard()
             }
             .padding(.horizontal, AppTheme.gutter)

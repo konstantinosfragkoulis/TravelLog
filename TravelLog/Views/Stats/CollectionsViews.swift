@@ -36,8 +36,7 @@ struct CollectionsSectionView: View {
                         collectionRow(
                             icon: "building.2.fill",
                             title: String(localized: "collections.row.places", defaultValue: "Places", comment: "Collections card row title for the places collection."),
-                            count: summary.placeCount,
-                            lines: summary.topPlaceNames.isEmpty ? [] : [placesLine]
+                            count: summary.placeCount
                         )
                     }
                     .buttonStyle(.plain)
@@ -51,8 +50,7 @@ struct CollectionsSectionView: View {
                         collectionRow(
                             icon: "airplane.circle.fill",
                             title: String(localized: "collections.row.airports", defaultValue: "Airports", comment: "Collections card row title for the airports collection."),
-                            count: summary.airportCount,
-                            lines: airportLines
+                            count: summary.airportCount
                         )
                     }
                     .buttonStyle(.plain)
@@ -65,13 +63,13 @@ struct CollectionsSectionView: View {
                     collectionRow(
                         icon: "airplane.departure",
                         title: String(localized: "collections.row.flights", defaultValue: "Flights", comment: "Collections card row title for the flights collection."),
-                        count: summary.flightCount,
+                        // The Passport card already shows the flight count.
+                        count: nil,
                         badge: summary.reviewCount == 0
                             ? nil
                             : (summary.reviewCount == 1
                                ? String(localized: "collections.flights.to-review.one", defaultValue: "\(summary.reviewCount, format: .number.grouping(.never)) to review", comment: "Collections flight row detail when one possible flight needs review.")
-                               : String(localized: "collections.flights.to-review.other", defaultValue: "\(summary.reviewCount, format: .number.grouping(.never)) to review", comment: "Collections flight row detail when multiple possible flights need review.")),
-                        lines: flightLines
+                               : String(localized: "collections.flights.to-review.other", defaultValue: "\(summary.reviewCount, format: .number.grouping(.never)) to review", comment: "Collections flight row detail when multiple possible flights need review."))
                     )
                 }
                 .buttonStyle(.plain)
@@ -79,36 +77,8 @@ struct CollectionsSectionView: View {
         }
     }
 
-    /// "Velmora, Saltreach and Kelden": the most visited places.
-    private var placesLine: String {
-        summary.topPlaceNames.formatted(.list(type: .and, width: .narrow).locale(AppLanguagePreference.currentLocale()))
-    }
-
-    private var airportLines: [String] {
-        guard let code = summary.topAirportCode else { return [] }
-        let visits = summary.topAirportVisits
-        return [visits == 1
-            ? String(localized: "stats.collections.airports.most-used.one", defaultValue: "Most used: \(code), \(visits, format: .number.grouping(.never)) visit", comment: "Stats Collections Airports row subtitle naming the airport code with the most visits, for one visit.")
-            : String(localized: "stats.collections.airports.most-used.other", defaultValue: "Most used: \(code), \(visits, format: .number.grouping(.never)) visits", comment: "Stats Collections Airports row subtitle naming the airport code with the most visits, for several visits.")]
-    }
-
-    private var flightLines: [String] {
-        var lines: [String] = []
-        if summary.kmFlown > 0 {
-            let distance = UnitsFormatter.formatDistance(kilometers: summary.kmFlown)
-            let around = summary.kmFlown / 40_075
-            lines.append(around >= 0.1
-                ? String(localized: "stats.collections.flights.distance-around", defaultValue: "\(distance) flown · \(around, format: .number.precision(.fractionLength(1)))× around the Earth", comment: "Stats Collections Flights row subtitle: distance flown, then how many times around the Earth that is, such as 1.5×.")
-                : String(localized: "stats.collections.flights.distance", defaultValue: "\(distance) flown", comment: "Stats Collections Flights row subtitle with the distance flown."))
-        }
-        if let route = summary.longestFlightRoute, summary.longestFlightKm > 0 {
-            lines.append(String(localized: "stats.collections.flights.longest", defaultValue: "Longest: \(route), \(UnitsFormatter.formatDistance(kilometers: summary.longestFlightKm))", comment: "Stats Collections Flights row subtitle with the longest flight's route and distance."))
-        }
-        return lines
-    }
-
     @ViewBuilder
-    private func collectionRow(icon: String, title: String, count: Int, badge: String? = nil, lines: [String]) -> some View {
+    private func collectionRow(icon: String, title: String, count: Int?, badge: String? = nil) -> some View {
         // At accessibility sizes the badge wraps below the title, so the
         // title keeps the row's width.
         let titleLayout = dynamicTypeSize.isAccessibilitySize
@@ -129,16 +99,12 @@ struct CollectionsSectionView: View {
                         AppChip(label: Text(badge), style: .attention, small: true)
                     }
                 }
-                ForEach(lines, id: \.self) { line in
-                    Text(line)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
             }
             Spacer(minLength: 8)
-            Text(count, format: .number)
-                .font(AppTheme.stat(.subheadline, weight: .semibold))
+            if let count {
+                Text(count, format: .number)
+                    .font(AppTheme.stat(.subheadline, weight: .semibold))
+            }
             Image(systemName: "chevron.right")
                 .font(.caption2.weight(.semibold))
                 .foregroundStyle(.tertiary)
