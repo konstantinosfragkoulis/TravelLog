@@ -16,6 +16,10 @@ struct StatsYearCard: View {
     let rememberedCodes: Set<String>
     /// For this year's countries page (trip counts per country).
     let countryStats: [CountryStat]
+    /// The first visits under review, kept as they were when the sheet
+    /// opened so a country marked as visited before stays in its list.
+    @State private var reviewedFirstVisits: [String] = []
+    @State private var reviewsFirstVisits = false
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @ScaledMetric(relativeTo: .title2) private var figureSize: CGFloat = 24
@@ -46,7 +50,19 @@ struct StatsYearCard: View {
                     .overlay(alignment: .top) { hairline }
             }
             if !firstRecorded.isEmpty {
-                firstRecordedRow(firstRecorded)
+                // A first visit that wasn't one (visited before Travel Log)
+                // is fixed from here, where it shows.
+                Button {
+                    reviewedFirstVisits = firstRecorded
+                    reviewsFirstVisits = true
+                } label: {
+                    firstRecordedRow(firstRecorded)
+                }
+                .buttonStyle(.plain)
+                .accessibilityHint(String(localized: "stats.this-year.first-recorded-row.hint", defaultValue: "Lists these countries, to mark any you had visited before Travel Log.", comment: "VoiceOver hint on the Stats This Year first visits row, which opens a list where countries can be marked as visited before the app."))
+                .sheet(isPresented: $reviewsFirstVisits) {
+                    FirstVisitsSheet(codes: reviewedFirstVisits)
+                }
             }
             if !overview.countriesThisYear.isEmpty {
                 StatsLinkRow(title: String(localized: "stats.countries.title", defaultValue: "Countries", comment: "Stats card title for the countries visited.")) {
@@ -141,16 +157,27 @@ struct StatsYearCard: View {
                 .font(.subheadline)
                 .foregroundStyle(AppTheme.saffron)
                 .accessibilityHidden(true)
-            Text(line)
-                .font(.subheadline)
-                .lineLimit(dynamicTypeSize.isAccessibilitySize ? 3 : 1)
-                .minimumScaleFactor(0.85)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(line)
+                    .font(.subheadline)
+                    .lineLimit(dynamicTypeSize.isAccessibilitySize ? 3 : 1)
+                    .minimumScaleFactor(0.85)
+                // Says out loud that a first visit that wasn't one is fixed here.
+                Text(count == 1
+                     ? String(localized: "stats.this-year.first-recorded-row.question.one", defaultValue: "Been there before Travel Log?", comment: "Stats This Year, under the first visits row for one country: tapping lets the user mark it as visited before the app.")
+                     : String(localized: "stats.this-year.first-recorded-row.question.other", defaultValue: "Been to any before Travel Log?", comment: "Stats This Year, under the first visits row for several countries: tapping lets the user mark them as visited before the app."))
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(AppTheme.accent)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             Spacer(minLength: 8)
             if !dynamicTypeSize.isAccessibilitySize {
                 FlagRow(codes: Array(codes.prefix(Self.shownFlags)), size: .small)
                     .accessibilityHidden(true)
             }
+            RowChevron()
         }
+        .contentShape(.rect)
         .padding(.top, 11)
         .padding(.bottom, 12)
         .overlay(alignment: .top) {
@@ -158,6 +185,56 @@ struct StatsYearCard: View {
         }
         .padding(.horizontal, 16)
         .accessibilityElement(children: .combine)
+    }
+}
+
+/// This year's first recorded countries, each with a switch for "visited
+/// before Travel Log": one tap turns a first visit that wasn't one into an
+/// earlier country (`RememberedCountriesStorage`), counted once and no
+/// longer a first.
+struct FirstVisitsSheet: View {
+    let codes: [String]
+
+    @Environment(\.dismiss) private var dismiss
+    private let storage = RememberedCountriesStorage.shared
+
+    var body: some View {
+        let locale = AppLanguagePreference.currentLocale()
+        NavigationStack {
+            List {
+                Section {
+                    ForEach(codes, id: \.self) { code in
+                        Toggle(isOn: Binding(
+                            get: { storage.contains(code) },
+                            set: { visitedBefore in
+                                if visitedBefore != storage.contains(code) { storage.toggle(code) }
+                            }
+                        )) {
+                            HStack {
+                                FlagView(iso: code, size: .regular)
+                                Text(locale.localizedString(forRegionCode: code) ?? code)
+                            }
+                        }
+                    }
+                } header: {
+                    // The instruction first, in plain text, not a small caps header.
+                    Text(String(localized: "stats.first-visits.intro", defaultValue: "Switch on the countries you had visited before Travel Log. They stay in your passport and stop counting as first visits.", comment: "Top of the This Year first visits list: each country has a switch for having visited it before the app."))
+                        .font(.subheadline)
+                        .textCase(nil)
+                        .foregroundStyle(.secondary)
+                        .padding(.bottom, 6)
+                }
+            }
+            .navigationTitle(String(localized: "stats.first-visits.title", defaultValue: "First Visits", comment: "Title of the sheet listing this year's first recorded countries."))
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("Done") { dismiss() }
+                        .fontWeight(.semibold)
+                }
+            }
+        }
+        .presentationDetents([.medium, .large])
     }
 }
 

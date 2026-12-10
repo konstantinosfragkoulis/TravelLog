@@ -86,7 +86,7 @@ private struct StatsCard<Content: View>: View {
 }
 
 /// A trailing chevron, as the Stats link rows draw it.
-private struct RowChevron: View {
+struct RowChevron: View {
     var body: some View {
         Image(systemName: "chevron.right")
             .font(.caption2.weight(.semibold))
@@ -253,20 +253,46 @@ private struct CountryEntryRow: View {
     }
 }
 
-/// "Add countries from before TravelLog": opens the remembered-countries
-/// checklist.
-private struct AddEarlierCountriesButton: View {
+/// "Before Travel Log": the one way in to the countries visited before the
+/// app, always in the same place, saying what it is and how many are in it.
+/// Opens the list (`RememberedCountriesPicker`).
+private struct BeforeTravelLogRow: View {
     let trackedCodes: Set<String>
     @State private var showPicker = false
+    private let storage = RememberedCountriesStorage.shared
 
     var body: some View {
+        let count = storage.codes.count
         Button {
             showPicker = true
         } label: {
-            Label("Add countries from before TravelLog", systemImage: "plus.circle")
-                .font(.subheadline)
+            HStack(spacing: 12) {
+                Image(systemName: "clock.arrow.circlepath")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(.white)
+                    .frame(width: 30, height: 30)
+                    .background(AppTheme.accent, in: .rect(cornerRadius: 8))
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(BeforeTravelLogText.title)
+                        .font(.subheadline.weight(.medium))
+                        .foregroundStyle(.primary)
+                    Text(count == 0
+                         ? String(localized: "before-travel-log.row.empty", defaultValue: "Add the countries you visited before using the app", comment: "Stats All Countries row subtitle while no countries visited before the app are added.")
+                         : count == 1
+                         ? String(localized: "remembered-countries.added.one", defaultValue: "\(count, format: .number.grouping(.never)) added", comment: "Before Travel Log row subtitle when one country visited before the app is added.")
+                         : String(localized: "remembered-countries.added.other", defaultValue: "\(count, format: .number.grouping(.never)) added", comment: "Before Travel Log row subtitle when zero or several countries visited before the app are added."))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer(minLength: 8)
+                RowChevron()
+            }
+            .contentShape(.rect)
         }
-        .buttonStyle(.borderless)
+        .buttonStyle(.plain)
+        .accessibilityElement(children: .combine)
         .sheet(isPresented: $showPicker) {
             RememberedCountriesPicker(trackedCodes: trackedCodes)
         }
@@ -274,7 +300,7 @@ private struct AddEarlierCountriesButton: View {
 }
 
 /// The globe, the country count, the five leading countries and a link to
-/// every country with the progress rings and the Earlier Travels entry.
+/// every country with the progress rings, and the Before Travel Log row.
 struct StatsCountriesCard: View {
     let countryStats: [CountryStat]
     /// Tracked country codes (`uniqueCountries`).
@@ -299,8 +325,8 @@ struct StatsCountriesCard: View {
             EmptyView()
         } content: {
             if visited.isEmpty {
-                // Nothing recorded yet: the one way to add countries stays here.
-                AddEarlierCountriesButton(trackedCodes: trackedCodes)
+                // Nothing recorded yet: the countries from before are all there is.
+                BeforeTravelLogRow(trackedCodes: trackedCodes)
             } else {
                 GlobeView(
                     visitedCountryCodes: visited,
@@ -321,6 +347,10 @@ struct StatsCountriesCard: View {
                 ForEach(entries.prefix(Self.shownCount)) { entry in
                     CountryEntryRow(entry: entry)
                 }
+
+                Divider()
+
+                BeforeTravelLogRow(trackedCodes: trackedCodes)
 
                 Divider()
 
@@ -413,7 +443,7 @@ struct StatsMoreCard: View {
 }
 
 /// Every country: the two progress rings (UN members, and every ISO code
-/// with territories), the full row list and the Earlier Travels entry.
+/// with territories), the full row list and the Before Travel Log row.
 struct StatsAllCountriesView: View {
     let countryStats: [CountryStat]
     let trackedCodes: Set<String>
@@ -450,6 +480,10 @@ struct StatsAllCountriesView: View {
                     .appCard()
                 }
 
+                // Above the list, so it doesn't sink under a hundred rows.
+                BeforeTravelLogRow(trackedCodes: trackedCodes)
+                    .appCard()
+
                 if !entries.isEmpty {
                     VStack(alignment: .leading, spacing: 12) {
                         ForEach(entries) { entry in
@@ -459,7 +493,6 @@ struct StatsAllCountriesView: View {
                     .appCard()
                 }
 
-                AddEarlierCountriesButton(trackedCodes: trackedCodes)
             }
             .padding()
         }

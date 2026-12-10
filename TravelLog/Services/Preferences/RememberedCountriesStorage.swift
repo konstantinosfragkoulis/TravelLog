@@ -21,8 +21,13 @@ import WidgetKit
 /// been to?" checklist is the minimal truthful fix: no dates, no fake
 /// pings, no fabricated trips — just ISO codes that augment the country
 /// count, the country list, and the globe. Remembered countries never
-/// create stays/trips/hexes and never participate in Wrapped (which is
-/// strictly per-year tracked data).
+/// create stays/trips/hexes and never add to Wrapped (which is strictly
+/// per-year tracked data).
+///
+/// A country can be both tracked and remembered (visited before Travel Log
+/// and again with it): every count takes the union, so it counts once, and
+/// a remembered country is never a first visit (This Year, the passport's
+/// first-ever stamps, Wrapped's first visits).
 ///
 /// # Storage
 ///

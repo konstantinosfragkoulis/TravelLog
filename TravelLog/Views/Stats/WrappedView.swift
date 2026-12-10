@@ -131,7 +131,8 @@ struct WrappedView: View {
         // from), so the decode costs one JSON parse on the main actor at
         // construction. A row with no
         // readable blob renders empty stats rather than another row's.
-        stats = data.statsData.flatMap(WrappedStats.decoded(from:)) ?? WrappedStats()
+        stats = (data.statsData.flatMap(WrappedStats.decoded(from:)) ?? WrappedStats())
+            .excludingFirstVisits(to: RememberedCountriesStorage.shared.codes)
         content = WrappedPosterContent(year: data.year, stats: stats,
                                        weatherCoverage: data.weatherCoverage,
                                        locale: AppLanguagePreference.currentLocale())

@@ -334,3 +334,27 @@ extension WrappedStats {
         return try? decoder.decode(WrappedStats.self, from: repaired)
     }
 }
+
+nonisolated extension WrappedStats {
+    /// The year as shown: first visits to countries the user had been to
+    /// before Travel Log (`RememberedCountriesStorage`) are none, so they
+    /// leave the First Visits card and the narrative's first-time sentence.
+    /// Applied when shown, so marking a country later corrects every year.
+    func excludingFirstVisits(to earlier: Set<String>) -> WrappedStats {
+        guard !earlier.isEmpty else { return self }
+        var shown = self
+        shown.newCountryCodes = newCountryCodes.filter { !earlier.contains($0) }
+        if let inputs = narrativeInputs {
+            shown.narrativeInputs = NarrativeInputs(
+                year: inputs.year,
+                tripDisplayNames: inputs.tripDisplayNames,
+                tripStartDates: inputs.tripStartDates,
+                longestTripName: inputs.longestTripName,
+                longestTripDays: inputs.longestTripDays,
+                farthestPlaceName: inputs.farthestPlaceName,
+                farthestDistanceKm: inputs.farthestDistanceKm,
+                firstTimeCountryISOCodes: inputs.firstTimeCountryISOCodes.filter { !earlier.contains($0) })
+        }
+        return shown
+    }
+}

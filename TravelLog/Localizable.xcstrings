@@ -343,6 +343,462 @@
         }
       }
     },
+    "before-travel-log.intro" : {
+      "comment" : "Text at the top of the Before Travel Log list, saying what to tick and what ticking does.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sæt flueben ved alle de lande, du besøgte, før du begyndte at bruge Travel Log, også dem du har været tilbage i siden. De tæller med i dit pas og på globussen og aldrig som første besøg."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Haken Sie jedes Land an, in dem Sie waren, bevor Sie Travel Log genutzt haben, auch wenn Sie seitdem wieder dort waren. Sie zählen für Ihren Reisepass und den Globus und nie als erste Besuche."
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Σημείωσε κάθε χώρα που επισκέφθηκες πριν αρχίσεις να χρησιμοποιείς το Travel Log, ακόμη κι αν έχεις ξαναπάει από τότε. Μετρούν στο διαβατήριό σου και στην υδρόγειο και ποτέ ως πρώτες επισκέψεις."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Tick every country you visited before you started using Travel Log, even ones you have been back to since. They count toward your passport and the globe, and never as first visits."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Marque cada país que visitó antes de empezar a usar Travel Log, aunque haya vuelto después. Cuentan para su pasaporte y el globo, y nunca como primeras visitas."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cochez chaque pays visité avant d’utiliser Travel Log, même si vous y êtes retourné depuis. Ils comptent pour votre passeport et le globe, et jamais comme premières visites."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Spunta ogni paese che hai visitato prima di usare Travel Log, anche se ci sei tornato da allora. Contano per il tuo passaporto e il globo, e mai come prime visite."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Travel Logを使い始める前に訪れた国をすべてチェックしてください。その後また訪れた国も含みます。パスポートと地球儀に反映され、初めての訪問としては数えられません。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Travel Log를 쓰기 전에 가 본 나라를 모두 선택하세요. 그 뒤에 다시 간 나라도 포함돼요. 여권과 지구본에 포함되며 첫 방문으로는 세지 않아요."
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kryss av for hvert land du besøkte før du begynte å bruke Travel Log, også dem du har vært tilbake i siden. De teller med i passet og på globusen, og aldri som første besøk."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vink elk land aan waar je was voordat je Travel Log ging gebruiken, ook als je er sindsdien terug bent geweest. Ze tellen mee voor je paspoort en de wereldbol, en nooit als eerste bezoek."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Marque cada país que você visitou antes de começar a usar o Travel Log, mesmo os que você voltou a visitar depois. Eles contam para o seu passaporte e o globo, e nunca como primeiras visitas."
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Assinale cada país que visitou antes de começar a usar o Travel Log, mesmo aqueles a que voltou desde então. Contam para o seu passaporte e o globo, e nunca como primeiras visitas."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bocka för varje land du besökte innan du började använda Travel Log, även dem du har återvänt till sedan dess. De räknas i ditt pass och på jordgloben, och aldrig som första besök."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Travel Log'u kullanmaya başlamadan önce gittiğiniz her ülkeyi işaretleyin; sonradan yeniden gittikleriniz de dahil. Pasaportunuza ve küreye sayılırlar, asla ilk ziyaret sayılmazlar."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Đánh dấu mọi quốc gia bạn đã đến trước khi bắt đầu dùng Travel Log, kể cả những nơi bạn đã quay lại sau đó. Chúng được tính vào hộ chiếu và quả địa cầu, và không bao giờ là lần đầu ghé thăm."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "勾选您开始使用 Travel Log 之前去过的每个国家，包括之后又去过的国家。它们会计入您的护照和地球仪，但绝不会算作首次到访。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "勾選您開始使用 Travel Log 之前去過的每個國家，包括之後又去過的國家。它們會計入您的護照和地球儀，但絕不會算作首次造訪。"
+          }
+        }
+      }
+    },
+    "before-travel-log.others.header" : {
+      "comment" : "Before Travel Log list section header: every country not yet visited with Travel Log.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Andre lande"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Weitere Länder"
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Άλλες χώρες"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Other Countries"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Otros países"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Autres pays"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Altri paesi"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "その他の国"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "다른 나라"
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Andre land"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Overige landen"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Outros países"
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Outros países"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Övriga länder"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Diğer Ülkeler"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Các quốc gia khác"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "其他国家"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "其他國家"
+          }
+        }
+      }
+    },
+    "before-travel-log.row.empty" : {
+      "comment" : "Stats All Countries row subtitle while no countries visited before the app are added.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tilføj de lande, du besøgte, før du brugte appen"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fügen Sie die Länder hinzu, die Sie vor der App besucht haben"
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Πρόσθεσε τις χώρες που επισκέφθηκες πριν από την εφαρμογή"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Add the countries you visited before using the app"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Añada los países que visitó antes de usar la app"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ajoutez les pays visités avant d’utiliser l’app"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aggiungi i paesi visitati prima di usare l’app"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "アプリを使う前に訪れた国を追加"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "앱을 쓰기 전에 가 본 나라를 추가하세요"
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Legg til landene du besøkte før du brukte appen"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Voeg de landen toe waar je vóór de app was"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Adicione os países que você visitou antes de usar o app"
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Adicione os países que visitou antes de usar a app"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lägg till länderna du besökte innan du använde appen"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Uygulamadan önce gittiğiniz ülkeleri ekleyin"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Thêm các quốc gia bạn đã đến trước khi dùng ứng dụng"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "添加使用本应用之前去过的国家"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "加入使用本 App 之前去過的國家"
+          }
+        }
+      }
+    },
+    "before-travel-log.title" : {
+      "comment" : "Name of the list of countries the user visited before using the app: Stats row title and list title.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Før Travel Log"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vor Travel Log"
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Πριν από το Travel Log"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Before Travel Log"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Antes de Travel Log"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Avant Travel Log"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Prima di Travel Log"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Travel Log以前"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Travel Log 이전"
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Før Travel Log"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vóór Travel Log"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Antes do Travel Log"
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Antes do Travel Log"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Före Travel Log"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Travel Log'dan Önce"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trước Travel Log"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "使用 Travel Log 之前"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "使用 Travel Log 之前"
+          }
+        }
+      }
+    },
     "migration.action.continue-without" : {
       "comment" : "Update failure screen button that starts Travel Log without the trips the update couldn't move. A confirmation follows.",
       "extractionState" : "extracted_with_value",
@@ -3421,6 +3877,120 @@
         }
       }
     },
+    "remembered-countries.tracked.header" : {
+      "comment" : "Before Travel Log list section header: countries Travel Log has tracked, which the user can also mark as visited before.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Besøgt med Travel Log"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mit Travel Log besucht"
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Με το Travel Log"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Visited with Travel Log"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Visitados con Travel Log"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Visités avec Travel Log"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Visitati con Travel Log"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Travel Logで記録済み"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Travel Log로 방문"
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Besøkt med Travel Log"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bezocht met Travel Log"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Visitados com o Travel Log"
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Visitados com o Travel Log"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Besökta med Travel Log"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Travel Log ile ziyaret edilenler"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Đã ghé với Travel Log"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Travel Log 记录的国家"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Travel Log 記錄的國家"
+          }
+        }
+      }
+    },
     "settings.calendar.older-history.possible.title" : {
       "comment" : "Settings Calendar notice title when a calendar account's events on this device are all recent, which suggests a sync limit.",
       "extractionState" : "extracted_with_value",
@@ -4789,6 +5359,234 @@
         }
       }
     },
+    "stats.first-visits.intro" : {
+      "comment" : "Top of the This Year first visits list: each country has a switch for having visited it before the app.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Slå de lande til, du havde besøgt før Travel Log. De bliver i dit pas og tæller ikke længere som første besøg."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Schalten Sie die Länder ein, in denen Sie schon vor Travel Log waren. Sie bleiben in Ihrem Reisepass und zählen nicht mehr als erste Besuche."
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ενεργοποίησε τις χώρες που είχες επισκεφθεί πριν από το Travel Log. Μένουν στο διαβατήριό σου και παύουν να μετρούν ως πρώτες επισκέψεις."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Switch on the countries you had visited before Travel Log. They stay in your passport and stop counting as first visits."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Active los países que había visitado antes de Travel Log. Siguen en su pasaporte y dejan de contar como primeras visitas."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Activez les pays visités avant Travel Log. Ils restent dans votre passeport et ne comptent plus comme premières visites."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Attiva i paesi che avevi visitato prima di Travel Log. Restano nel tuo passaporto e non contano più come prime visite."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Travel Log以前に訪れた国をオンにしてください。パスポートには残り、初めての訪問としては数えられなくなります。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Travel Log 이전에 가 본 나라를 켜세요. 여권에는 남고 더 이상 첫 방문으로 세지 않아요."
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Slå på landene du hadde besøkt før Travel Log. De blir i passet og teller ikke lenger som første besøk."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zet de landen aan waar je vóór Travel Log al was. Ze blijven in je paspoort en tellen niet meer als eerste bezoek."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ative os países que você tinha visitado antes do Travel Log. Eles continuam no seu passaporte e deixam de contar como primeiras visitas."
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ative os países que tinha visitado antes do Travel Log. Continuam no seu passaporte e deixam de contar como primeiras visitas."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Slå på länderna du hade besökt före Travel Log. De finns kvar i ditt pass och räknas inte längre som första besök."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Travel Log'dan önce gittiğiniz ülkeleri açın. Pasaportunuzda kalırlar ve artık ilk ziyaret sayılmazlar."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bật các quốc gia bạn đã đến trước khi có Travel Log. Chúng vẫn ở trong hộ chiếu và không còn được tính là lần đầu ghé thăm."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "打开您在使用 Travel Log 之前去过的国家。它们仍留在您的护照中，但不再算作首次到访。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "開啟您在使用 Travel Log 之前去過的國家。它們仍留在您的護照中，但不再算作首次造訪。"
+          }
+        }
+      }
+    },
+    "stats.first-visits.title" : {
+      "comment" : "Title of the sheet listing this year's first recorded countries.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Første besøg"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Erste Besuche"
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Πρώτες επισκέψεις"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "First Visits"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Primeras visitas"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Premières visites"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Prime visite"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "初めての訪問"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "첫 방문"
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Første besøk"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Eerste bezoeken"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Primeiras visitas"
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Primeiras visitas"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Första besök"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "İlk Ziyaretler"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lần đầu ghé thăm"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "首次到访"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "首次造訪"
+          }
+        }
+      }
+    },
     "stats.globe.expand" : {
       "comment" : "Button on the Stats countries globe that opens it full screen.",
       "extractionState" : "extracted_with_value",
@@ -5013,6 +5811,348 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "更多統計"
+          }
+        }
+      }
+    },
+    "stats.this-year.first-recorded-row.hint" : {
+      "comment" : "VoiceOver hint on the Stats This Year first visits row, which opens a list where countries can be marked as visited before the app.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Viser disse lande, så du kan markere dem, du havde besøgt før Travel Log."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zeigt diese Länder, um die zu markieren, in denen Sie schon vor Travel Log waren."
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Εμφανίζει αυτές τις χώρες, για να σημειώσεις όσες είχες επισκεφθεί πριν από το Travel Log."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Lists these countries, to mark any you had visited before Travel Log."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Muestra estos países para marcar los que ya había visitado antes de Travel Log."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Affiche ces pays pour marquer ceux où vous étiez déjà allé avant Travel Log."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mostra questi paesi, per segnare quelli che avevi visitato prima di Travel Log."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "これらの国を表示し、Travel Log以前に訪れた国に印を付けられます。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 나라들을 보여 주며, Travel Log 이전에 가 본 나라를 표시할 수 있어요."
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Viser disse landene, så du kan markere dem du hadde besøkt før Travel Log."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Toont deze landen, om aan te geven waar je vóór Travel Log al was."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mostra esses países para marcar os que você já tinha visitado antes do Travel Log."
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mostra estes países para assinalar os que já tinha visitado antes do Travel Log."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Visar länderna så att du kan markera dem du hade besökt före Travel Log."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu ülkeleri listeler; Travel Log'dan önce gittiklerinizi işaretleyebilirsiniz."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Liệt kê các quốc gia này để đánh dấu những nơi bạn đã đến trước khi có Travel Log."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "列出这些国家，可标记您在使用 Travel Log 之前去过的国家。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "列出這些國家，可標記您在使用 Travel Log 之前去過的國家。"
+          }
+        }
+      }
+    },
+    "stats.this-year.first-recorded-row.question.one" : {
+      "comment" : "Stats This Year, under the first visits row for one country: tapping lets the user mark it as visited before the app.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Været der før Travel Log?"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Schon vor Travel Log dort gewesen?"
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Είχες πάει πριν από το Travel Log;"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Been there before Travel Log?"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "¿Ya había estado antes de Travel Log?"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Déjà allé avant Travel Log ?"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ci eri già stato prima di Travel Log?"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Travel Log以前に訪れたことは？"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Travel Log 이전에 가 본 적 있나요?"
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vært der før Travel Log?"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Er al geweest vóór Travel Log?"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Já tinha ido antes do Travel Log?"
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Já lá tinha estado antes do Travel Log?"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Varit där före Travel Log?"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Travel Log'dan önce gittiniz mi?"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Đã đến trước khi có Travel Log?"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "使用 Travel Log 之前去过吗？"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "使用 Travel Log 之前去過嗎？"
+          }
+        }
+      }
+    },
+    "stats.this-year.first-recorded-row.question.other" : {
+      "comment" : "Stats This Year, under the first visits row for several countries: tapping lets the user mark them as visited before the app.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Været i nogen af dem før Travel Log?"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "In einigen schon vor Travel Log gewesen?"
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Είχες πάει σε κάποια πριν από το Travel Log;"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Been to any before Travel Log?"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "¿Ya había estado en alguno antes de Travel Log?"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Déjà allé dans certains avant Travel Log ?"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Eri già stato in qualcuno prima di Travel Log?"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Travel Log以前に訪れた国は？"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Travel Log 이전에 가 본 나라가 있나요?"
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vært i noen av dem før Travel Log?"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "In een ervan al geweest vóór Travel Log?"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Já tinha ido a algum antes do Travel Log?"
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Já tinha estado em algum antes do Travel Log?"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Varit i något av dem före Travel Log?"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bunlara Travel Log'dan önce gittiniz mi?"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Đã đến nơi nào trước khi có Travel Log?"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "使用 Travel Log 之前去过其中哪些？"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "使用 Travel Log 之前去過其中哪些？"
           }
         }
       }
@@ -9427,118 +10567,6 @@
         }
       }
     },
-    "Add countries from before TravelLog" : {
-      "localizations" : {
-        "da" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Tilføj lande fra før TravelLog"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Länder aus der Zeit vor TravelLog hinzufügen"
-          }
-        },
-        "el" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Πρόσθεσε χώρες που επισκέφθηκες πριν από το TravelLog"
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "Add countries from before TravelLog"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Añadir países anteriores a TravelLog"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ajouter des pays visités avant TravelLog"
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Aggiungi paesi precedenti a TravelLog"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "TravelLogより前に訪れた国を追加"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "TravelLog 이전에 방문한 국가 추가"
-          }
-        },
-        "nb" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Legg til land fra før TravelLog"
-          }
-        },
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Voeg landen van vóór TravelLog toe"
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Adicionar países de antes do TravelLog"
-          }
-        },
-        "pt-PT" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Adicionar países anteriores a TravelLog"
-          }
-        },
-        "sv" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Lägg till länder från tiden före TravelLog"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "TravelLog öncesindeki ülkeleri ekleyin"
-          }
-        },
-        "vi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Thêm các quốc gia đã đến trước khi dùng TravelLog"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "添加使用 TravelLog 前到访的国家/地区"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "加入使用 TravelLog 前造訪的國家或地區"
-          }
-        }
-      }
-    },
     "Add Home" : {
       "localizations" : {
         "da" : {
@@ -10655,118 +11683,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "再次允許"
-          }
-        }
-      }
-    },
-    "Already in your travels" : {
-      "localizations" : {
-        "da" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Findes allerede blandt dine rejser"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Bereits in Ihren Reisen"
-          }
-        },
-        "el" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Υπάρχει ήδη στα ταξίδια σου"
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "Already in your travels"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ya está en sus viajes"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Déjà dans vos voyages"
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Già nei tuoi viaggi"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "すでに旅行履歴にあります"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "이미 여행 기록에 있어요"
-          }
-        },
-        "nb" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Allerede blant reisene dine"
-          }
-        },
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Staat al bij je reizen"
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Já está nas suas viagens"
-          }
-        },
-        "pt-PT" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Já consta das suas viagens"
-          }
-        },
-        "sv" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Finns redan bland dina resor"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Zaten seyahatlerinizde"
-          }
-        },
-        "vi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Đã có trong hành trình của bạn"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "已在您的旅行足迹中"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "已在您的旅行足跡中"
           }
         }
       }
@@ -31159,118 +32075,6 @@
         }
       }
     },
-    "Countries you visited before Travel Log could track them. They count toward your passport and light up on the globe. No dates needed, and they never create trips." : {
-      "localizations" : {
-        "da" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Lande, du besøgte, før Travel Log kunne registrere dem. De tæller med i dit pas og lyser op på globussen. Datoer er ikke nødvendige, og de opretter aldrig rejser."
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Länder, die Sie besucht haben, bevor Travel Log sie erfassen konnte. Sie zählen für Ihren Reisepass und leuchten auf dem Globus auf. Datumsangaben sind nicht nötig und es werden daraus nie Reisen erstellt."
-          }
-        },
-        "el" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Χώρες που επισκέφθηκες πριν το Travel Log μπορέσει να τις καταγράψει. Προσμετρώνται στο διαβατήριό σου και φωτίζονται στην υδρόγειο. Δεν χρειάζονται ημερομηνίες και δεν δημιουργούν ποτέ ταξίδια."
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "Countries you visited before Travel Log could track them. They count toward your passport and light up on the globe. No dates needed, and they never create trips."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Países que visitó antes de que Travel Log pudiera registrarlos. Cuentan para su pasaporte y se iluminan en el globo. No requieren fechas ni crean viajes."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Pays visités avant que Travel Log ne puisse les suivre. Ils comptent dans votre passeport et s’illuminent sur le globe. Aucune date n’est nécessaire et ils ne créent jamais de voyages."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Paesi visitati prima che Travel Log potesse rilevarli. Contano per il Passaporto e si illuminano sul globo. Non servono date e non creano mai viaggi."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Travel Logが記録を始める前に訪れた国です。パスポートに加算され、地球儀上で点灯します。日付は不要で、旅行が作成されることもありません。"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Travel Log가 추적하기 전에 방문한 국가예요. 여권 통계에 포함되고 지구본에서 밝게 표시돼요. 날짜는 필요 없으며 여행이 생성되지 않아요."
-          }
-        },
-        "nb" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Land du besøkte før Travel Log kunne spore dem. De teller i reisepasset ditt og lyser opp på globusen. Datoer er ikke nødvendig, og de oppretter aldri reiser."
-          }
-        },
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Landen die je bezocht voordat Travel Log ze kon volgen. Ze tellen mee voor je paspoort en lichten op de wereldbol op. Datums zijn niet nodig en er worden nooit reizen voor gemaakt."
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Países que você visitou antes que o Travel Log pudesse rastreá-los. Eles contam no seu Passaporte e se acendem no globo. Não é preciso informar datas, e eles nunca criam viagens."
-          }
-        },
-        "pt-PT" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Países que visitou antes de o Travel Log os poder registar. Contam para o seu Passaporte e iluminam-se no globo. Não é necessário indicar datas e nunca criam viagens."
-          }
-        },
-        "sv" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Länder du besökte innan Travel Log kunde spåra dem. De räknas i ditt pass och lyser upp på jordgloben. Inga datum behövs och de skapar aldrig resor."
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Travel Log takip etmeye başlamadan önce ziyaret ettiğiniz ülkeler. Pasaportunuza eklenir ve kürede aydınlanır. Tarih gerekmez ve hiçbir zaman seyahat oluşturmazlar."
-          }
-        },
-        "vi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Những quốc gia bạn đã đến trước khi Travel Log có thể theo dõi. Chúng được tính vào hộ chiếu và sáng lên trên quả địa cầu. Không cần ngày tháng và không bao giờ tạo chuyến đi."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "在 Travel Log 开始记录前到访过的国家/地区。它们会计入旅行护照并在地球仪上亮起。无需填写日期，也不会创建旅程。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "在 Travel Log 開始記錄前造訪過的國家或地區。它們會計入旅行護照並在地球儀上亮起。無需填寫日期，也不會建立旅程。"
-          }
-        }
-      }
-    },
     "Country Welcome" : {
       "localizations" : {
         "da" : {
@@ -36352,118 +37156,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "完成"
-          }
-        }
-      }
-    },
-    "Earlier Travels" : {
-      "localizations" : {
-        "da" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Tidligere rejser"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Frühere Reisen"
-          }
-        },
-        "el" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Παλαιότερα ταξίδια"
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "Earlier Travels"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Viajes anteriores"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Voyages antérieurs"
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Viaggi precedenti"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "過去の旅行"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "이전 여행"
-          }
-        },
-        "nb" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Tidligere reiser"
-          }
-        },
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Eerdere reizen"
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Viagens anteriores"
-          }
-        },
-        "pt-PT" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Viagens anteriores"
-          }
-        },
-        "sv" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Tidigare resor"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Önceki seyahatler"
-          }
-        },
-        "vi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Những chuyến đi trước đây"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "过往足迹"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "過往足跡"
           }
         }
       }
@@ -71220,7 +71912,7 @@
       }
     },
     "remembered-countries.added.one" : {
-      "comment" : "Earlier Travels picker header when one remembered country is added.",
+      "comment" : "Before Travel Log row subtitle when one country visited before the app is added.",
       "extractionState" : "extracted_with_value",
       "localizations" : {
         "da" : {
@@ -71334,7 +72026,7 @@
       }
     },
     "remembered-countries.added.other" : {
-      "comment" : "Earlier Travels picker header when zero or multiple remembered countries are added.",
+      "comment" : "Before Travel Log row subtitle when zero or several countries visited before the app are added.",
       "extractionState" : "extracted_with_value",
       "localizations" : {
         "da" : {
@@ -120124,118 +120816,6 @@
           "stringUnit" : {
             "state" : "new",
             "value" : "The year ran from %1$@ to %2$@."
-          }
-        }
-      }
-    },
-    "These come from your tracked and imported trips." : {
-      "localizations" : {
-        "da" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "De stammer fra dine sporede og importerede rejser."
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Diese stammen aus Ihren aufgezeichneten und importierten Reisen."
-          }
-        },
-        "el" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Προέρχονται από τα καταγεγραμμένα και εισαγμένα ταξίδια σου."
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "These come from your tracked and imported trips."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Proceden de sus viajes registrados e importados."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ces éléments proviennent de vos voyages suivis et importés."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Provengono dai viaggi rilevati e importati."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "記録または読み込み済みの旅行に基づいています。"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "추적하거나 가져온 여행에서 가져온 항목이에요."
-          }
-        },
-        "nb" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Disse kommer fra sporede og importerte reiser."
-          }
-        },
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Deze zijn afkomstig van je gevolgde en geïmporteerde reizen."
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Estes dados vêm das suas viagens rastreadas e importadas."
-          }
-        },
-        "pt-PT" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Estes dados provêm das suas viagens registadas e importadas."
-          }
-        },
-        "sv" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "De kommer från dina spårade och importerade resor."
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Bunlar takip edilen ve içe aktarılan seyahatlerinizden gelir."
-          }
-        },
-        "vi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Dữ liệu này đến từ các chuyến đi được theo dõi và đã nhập."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "这些内容来自已记录和已导入的旅程。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "這些內容來自已記錄和已匯入的旅程。"
           }
         }
       }

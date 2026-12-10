@@ -5,14 +5,14 @@
 
 import SwiftUI
 
-/// One-time checklist for countries visited before TravelLog existed —
-/// see `RememberedCountriesStorage` for the rationale. Tracked countries
-/// (real stays/trips) are listed read-only with a checkmark so the user
-/// doesn't wonder where Greece went; everything else toggles.
+/// The checklist of countries visited before Travel Log existed (see
+/// `RememberedCountriesStorage`). Countries Travel Log has tracked come
+/// first and tick too: a country visited both before and with Travel Log
+/// counts once, and is no first visit. Every other country follows.
 struct RememberedCountriesPicker: View {
 
-    /// ISO codes the app already KNOWS about from tracked/imported data —
-    /// shown locked at the top, not toggleable (real data always wins).
+    /// ISO codes the app knows from tracked or imported trips: listed first,
+    /// so "I had been here before" is one tap.
     let trackedCodes: Set<String>
 
     @Environment(\.dismiss) private var dismiss
@@ -56,66 +56,49 @@ struct RememberedCountriesPicker: View {
         let filteredCountries: [(code: String, name: String)] = matches.map { codes in
             selectableCountries.filter { codes.contains($0.code) }
         } ?? selectableCountries
-        // Tracked countries stay visible while searching, filtered by the
-        // same query, so a search for Greece shows it as already counted.
-        let shownTracked = trackedCodes.sorted().filter { matches?.contains($0) ?? true }
+        // Tracked countries by name, filtered by the same query, so a search
+        // for a country finds it whichever section it is in.
+        let locale = AppLanguagePreference.currentLocale()
+        let shownTracked = trackedCodes
+            .filter { matches?.contains($0) ?? true }
+            .map { (code: $0, name: locale.localizedString(forRegionCode: $0) ?? $0) }
+            .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
         NavigationStack {
             List {
                 if let matches, matches.isEmpty {
                     ContentUnavailableView.search(text: searchQuery.trimmingCharacters(in: .whitespacesAndNewlines))
                 } else {
-                    Section {
-                        ForEach(filteredCountries, id: \.code) { entry in
-                            Button {
-                                storage.toggle(entry.code)
-                            } label: {
-                                HStack {
-                                    FlagView(iso: entry.code, size: .regular)
-                                    Text(entry.name)
-                                        .foregroundStyle(.primary)
-                                    Spacer()
-                                    if storage.contains(entry.code) {
-                                        Image(systemName: "checkmark")
-                                            .foregroundStyle(.tint)
-                                            .fontWeight(.semibold)
-                                            .accessibilityHidden(true)
-                                    }
-                                }
-                            }
-                            // VoiceOver reads "Country name, selected" rather than the decorations.
-                            .accessibilityAddTraits(storage.contains(entry.code) ? .isSelected : [])
+                    if matches == nil {
+                        // What to do, first: the one question this list answers.
+                        Section {
+                            Text(BeforeTravelLogText.intro)
+                                .font(.subheadline)
+                                .foregroundStyle(.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                                .listRowBackground(Color.clear)
+                                .listRowInsets(EdgeInsets(top: 4, leading: 4, bottom: 4, trailing: 4))
                         }
-                    } header: {
-                        let added = storage.codes.subtracting(trackedCodes).count
-                        Text(added == 1
-                             ? String(localized: "remembered-countries.added.one", defaultValue: "\(added, format: .number.grouping(.never)) added", comment: "Earlier Travels picker header when one remembered country is added.")
-                             : String(localized: "remembered-countries.added.other", defaultValue: "\(added, format: .number.grouping(.never)) added", comment: "Earlier Travels picker header when zero or multiple remembered countries are added."))
-                    } footer: {
-                        Text("Countries you visited before Travel Log could track them. They count toward your passport and light up on the globe. No dates needed, and they never create trips.")
                     }
-
                     if !shownTracked.isEmpty {
                         Section {
-                            ForEach(shownTracked, id: \.self) { code in
-                                HStack {
-                                    FlagView(iso: code, size: .regular)
-                                    Text(AppLanguagePreference.currentLocale()
-                                        .localizedString(forRegionCode: code) ?? code)
-                                        .foregroundStyle(.secondary)
-                                    Spacer()
-                                    Image(systemName: "checkmark.seal.fill")
-                                        .foregroundStyle(.tint.opacity(0.6))
-                                }
+                            ForEach(shownTracked, id: \.code) { entry in
+                                row(code: entry.code, name: entry.name)
                             }
                         } header: {
-                            Text("Already in your travels")
-                        } footer: {
-                            Text("These come from your tracked and imported trips.")
+                            Text(String(localized: "remembered-countries.tracked.header", defaultValue: "Visited with Travel Log", comment: "Before Travel Log list section header: countries Travel Log has tracked, which the user can also mark as visited before."))
                         }
+                    }
+
+                    Section {
+                        ForEach(filteredCountries, id: \.code) { entry in
+                            row(code: entry.code, name: entry.name)
+                        }
+                    } header: {
+                        Text(String(localized: "before-travel-log.others.header", defaultValue: "Other Countries", comment: "Before Travel Log list section header: every country not yet visited with Travel Log."))
                     }
                 }
             }
-            .navigationTitle("Earlier Travels")
+            .navigationTitle(BeforeTravelLogText.title)
             .navigationBarTitleDisplayMode(.inline)
             .searchable(text: $searchQuery, prompt: Text("Search countries"))
             .toolbar {
@@ -129,6 +112,29 @@ struct RememberedCountriesPicker: View {
 }
 
 extension RememberedCountriesPicker {
+    /// One country that ticks: a checkmark while it counts as visited before.
+    func row(code: String, name: String) -> some View {
+        let selected = storage.contains(code)
+        return Button {
+            storage.toggle(code)
+        } label: {
+            HStack {
+                FlagView(iso: code, size: .regular)
+                Text(name)
+                    .foregroundStyle(.primary)
+                Spacer()
+                if selected {
+                    Image(systemName: "checkmark")
+                        .foregroundStyle(.tint)
+                        .fontWeight(.semibold)
+                        .accessibilityHidden(true)
+                }
+            }
+        }
+        // VoiceOver reads "Country name, selected" rather than the decorations.
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+
     #if DEBUG
     /// True when `query` finds `code` through the country search both
     /// country pickers use (see `searchIndex(codes:languageTag:)`).
@@ -149,5 +155,17 @@ extension RememberedCountriesPicker {
         ListSearchIndex(entries: codes, languageTag: languageTag) { code in
             ([], TripSearch.countryAliases(for: [code], languageTag: languageTag), [code])
         }
+    }
+}
+
+/// The words of "Before Travel Log", the countries visited before the app:
+/// one name on the Stats row, the list and the first-visits sheet.
+enum BeforeTravelLogText {
+    static var title: String {
+        String(localized: "before-travel-log.title", defaultValue: "Before Travel Log", comment: "Name of the list of countries the user visited before using the app: Stats row title and list title.")
+    }
+
+    static var intro: String {
+        String(localized: "before-travel-log.intro", defaultValue: "Tick every country you visited before you started using Travel Log, even ones you have been back to since. They count toward your passport and the globe, and never as first visits.", comment: "Text at the top of the Before Travel Log list, saying what to tick and what ticking does.")
     }
 }
