@@ -435,10 +435,33 @@ final class LaunchCoordinator {
         case .notReady:
             state = .waitingForFirstUnlock
         case .retryable(let code):
-            fail(.retryable, code, origin: .launch)
+            fail(.retryable, Self.openFailureCode(code, freeBytes: environment.freeSpace(environment.paths.root)),
+                 origin: .launch)
         case .deterministic(let code):
             fail(.deterministic, code, origin: .launch)
         }
+    }
+
+    /// Below this much free space an I/O failure opening the store is read
+    /// as a full device: SQLite reports a volume with no room for its
+    /// journal and shared-memory files as an I/O or open error, not as
+    /// SQLITE_FULL.
+    nonisolated static let lowSpaceBytes: Int64 = 200_000_000
+
+    /// The code a retryable open failure shows: a full device's I/O error
+    /// shows the space screen, which says what to do, instead of the
+    /// generic failure screen.
+    nonisolated static func openFailureCode(_ code: MigrationFailureCode, freeBytes: Int64?) -> MigrationFailureCode {
+        guard code == .io, let freeBytes, freeBytes < lowSpaceBytes else { return code }
+        return .diskSpace
+    }
+
+    /// A launch failure after the update finished: the state record is
+    /// active, so it was opening the updated store that failed, not the
+    /// update. The screens say so.
+    var failedOpeningUpdatedStore: Bool {
+        guard failureOrigin == .launch, case .failed = state else { return false }
+        return ((try? environment.stateStore.load()) ?? nil)?.state == .active
     }
 
     private func handleStartFailure(_ error: Error) {

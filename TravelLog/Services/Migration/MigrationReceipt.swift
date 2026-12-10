@@ -595,6 +595,18 @@ nonisolated enum MigrationText {
                comment: "Message when the device lacks space for the update. The placeholder is the space needed, such as 1.2 GB. The update retries on its own.")
     }
 
+    /// The space screen when the update is done and the device is too full
+    /// to open the updated store: no figure, it needs little.
+    static var spaceOpenMessage: String {
+        String(localized: "migration.space.open-message", defaultValue: "Travel Log needs more free space to open your trips. Free up some space and they open by themselves.",
+               comment: "Message when the device is too full to open the trips after the update finished. The app retries on its own.")
+    }
+
+    static var openFailedTitle: String {
+        String(localized: "migration.open-failed.title", defaultValue: "Your Trips Couldn't Open",
+               comment: "Title of the failure screen when the update finished but the trips didn't open at launch. Nothing was changed.")
+    }
+
     static var failedTitle: String {
         String(localized: "migration.failed.title", defaultValue: "The Update Couldn't Finish",
                comment: "Title of the screen shown when moving trips to the new version failed in a way that retrying alone won't fix.")

@@ -74,7 +74,8 @@ struct MigrationRootView: View {
             MigrationStatusView(
                 systemImage: "externaldrive.badge.exclamationmark",
                 title: MigrationText.spaceTitle,
-                message: MigrationText.spaceMessage(needed: neededSpace),
+                message: coordinator.failedOpeningUpdatedStore
+                    ? MigrationText.spaceOpenMessage : MigrationText.spaceMessage(needed: neededSpace),
                 showsProgress: false
             ) {
                 if coordinator.showsFailureActions {
@@ -126,7 +127,8 @@ struct MigrationFailureView: View {
     }
 
     private var title: String {
-        code == .unsupportedLegacyVersion ? MigrationText.guardTitle : MigrationText.failedTitle
+        if code == .unsupportedLegacyVersion { return MigrationText.guardTitle }
+        return coordinator.failedOpeningUpdatedStore ? MigrationText.openFailedTitle : MigrationText.failedTitle
     }
 
     private var message: String {

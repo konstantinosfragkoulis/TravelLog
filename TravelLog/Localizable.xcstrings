@@ -1825,6 +1825,120 @@
         }
       }
     },
+    "migration.open-failed.title" : {
+      "comment" : "Title of the failure screen when the update finished but the trips didn't open at launch. Nothing was changed.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dine rejser kunne ikke åbnes"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reisen konnten nicht geöffnet werden"
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Τα ταξίδια σου δεν άνοιξαν"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Your Trips Couldn't Open"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se pudieron abrir sus viajes"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Impossible d’ouvrir vos voyages"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Impossibile aprire i tuoi viaggi"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "旅行を開けませんでした"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "여행을 열 수 없음"
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reisene dine kunne ikke åpnes"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Je reizen konden niet worden geopend"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Não foi possível abrir suas viagens"
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Não foi possível abrir as suas viagens"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dina resor kunde inte öppnas"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Seyahatleriniz Açılamadı"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Không thể mở các chuyến đi của bạn"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法打开您的旅程"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無法打開您的旅程"
+          }
+        }
+      }
+    },
     "migration.probing.continue" : {
       "comment" : "Button offered after two minutes of checking iCloud offline: start without the trips saved in iCloud. A confirmation follows.",
       "extractionState" : "extracted_with_value",
@@ -2847,6 +2961,120 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Travel Log 需要 %@ 可用空間才能更新。釋放一些空間後，更新會自動繼續。"
+          }
+        }
+      }
+    },
+    "migration.space.open-message" : {
+      "comment" : "Message when the device is too full to open the trips after the update finished. The app retries on its own.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Travel Log skal bruge mere ledig plads for at åbne dine rejser. Frigør lidt plads, så åbnes de af sig selv."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Travel Log benötigt mehr freien Speicherplatz, um Ihre Reisen zu öffnen. Geben Sie Speicherplatz frei, dann werden sie automatisch geöffnet."
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Το Travel Log χρειάζεται περισσότερο ελεύθερο χώρο για να ανοίξει τα ταξίδια σου. Ελευθέρωσε λίγο χώρο και θα ανοίξουν αυτόματα."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Travel Log needs more free space to open your trips. Free up some space and they open by themselves."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Travel Log necesita más espacio libre para abrir sus viajes. Libere algo de espacio y se abrirán solos."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Travel Log a besoin de plus d’espace libre pour ouvrir vos voyages. Libérez de l’espace et ils s’ouvriront d’eux-mêmes."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Travel Log ha bisogno di più spazio libero per aprire i tuoi viaggi. Libera un po’ di spazio e si apriranno da soli."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "旅行を開くには、Travel Logにさらに空き容量が必要です。空き容量を増やすと、自動的に開きます。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "여행을 열려면 Travel Log에 여유 공간이 더 필요해요. 공간을 확보하면 자동으로 열려요."
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Travel Log trenger mer ledig plass for å åpne reisene dine. Frigjør litt plass, så åpnes de av seg selv."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Travel Log heeft meer vrije ruimte nodig om je reizen te openen. Maak wat ruimte vrij, dan gaan ze vanzelf open."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O Travel Log precisa de mais espaço livre para abrir suas viagens. Libere espaço e elas abrirão sozinhas."
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O Travel Log precisa de mais espaço livre para abrir as suas viagens. Liberte espaço e elas abrirão sozinhas."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Travel Log behöver mer ledigt utrymme för att öppna dina resor. Frigör lite utrymme så öppnas de av sig själva."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Travel Log'un seyahatlerinizi açmak için daha fazla boş alana ihtiyacı var. Biraz yer açın, kendiliğinden açılırlar."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Travel Log cần thêm dung lượng trống để mở các chuyến đi của bạn. Hãy giải phóng dung lượng, chúng sẽ tự mở."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Travel Log 需要更多可用空间才能打开您的旅程。释放一些空间后，旅程将自动打开。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Travel Log 需要更多可用空間才能打開您的旅程。釋放一些空間後，旅程會自動打開。"
           }
         }
       }
