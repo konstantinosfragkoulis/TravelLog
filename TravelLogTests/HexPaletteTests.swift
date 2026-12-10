@@ -40,7 +40,7 @@ nonisolated struct HexPaletteTests {
         let paint = HexCellPaint(
             fill: HexPalette.fill(visits: 1, in: HexPalette.darkRamp),
             compactFill: HexPalette.fill(visits: 1, in: HexPalette.darkCompactRamp),
-            stroke: HexPalette.outline(dark: true), emphasized: false
+            stroke: HexPalette.outline(dark: true)
         )
         #expect(HexOverlayStyle.fill(of: paint, diameterPoints: 12) == paint.fill)
         #expect(HexOverlayStyle.fill(of: paint, diameterPoints: 4) == paint.compactFill)
@@ -55,24 +55,6 @@ nonisolated struct HexPaletteTests {
     func outlineIsConstant(dark: Bool) {
         let outline = HexPalette.outline(dark: dark)
         #expect(close(outline, dark ? rgba(160, 180, 255, 0.62) : rgba(40, 66, 214, 0.60)))
-    }
-
-    @Test("Highlights are translucent saffron on top; others dim but keep their colour")
-    func highlightStaysLegible() {
-        let highlighted = HexPalette.highlightPaint(dark: true)
-        #expect(highlighted.emphasized)
-        #expect(highlighted.fill.a > 0 && highlighted.fill.a < 1)
-        #expect(highlighted.fill.a > HexPalette.darkRamp.last!.a)
-        let own = HexCellPaint(
-            fill: HexPalette.fill(visits: 1, in: HexPalette.darkRamp),
-            compactFill: HexPalette.fill(visits: 1, in: HexPalette.darkCompactRamp),
-            stroke: HexPalette.outline(dark: true), emphasized: false
-        )
-        let dimmed = HexPalette.dimmed(own)
-        #expect(!dimmed.emphasized)
-        #expect(dimmed.fill.r == own.fill.r && dimmed.fill.a < own.fill.a && dimmed.fill.a > 0.05)
-        #expect(dimmed.compactFill.a < own.compactFill.a && dimmed.compactFill.a > 0.15)
-        #expect(abs(dimmed.stroke.a - own.stroke.a * 0.35) < 1e-9)
     }
 
     @Test("Cells paint fewest visits first, ties in loader order")
@@ -230,15 +212,16 @@ nonisolated struct HexPaletteTests {
         )
         let own = HexCellPaint(
             fill: HexPalette.darkRamp[0], compactFill: HexPalette.darkCompactRamp[0],
-            stroke: HexPalette.outline(dark: true), emphasized: false
+            stroke: HexPalette.outline(dark: true)
         )
         let same = HexOverlayStyle.outlineRuns(outline, paints: [own, own])
         #expect(same.count == 1 && same[0].closed && same[0].points.count == 10)
 
-        // One cell highlighted: two open runs of five segments, one each.
-        let mixed = HexOverlayStyle.outlineRuns(outline, paints: [HexPalette.highlightPaint(dark: true), HexPalette.dimmed(own)])
+        // Two strokes: two open runs of five segments, one each.
+        let faint = HexCellPaint(fill: own.fill, compactFill: own.compactFill, stroke: own.stroke.withOpacity(0.35))
+        let mixed = HexOverlayStyle.outlineRuns(outline, paints: [own, faint])
         #expect(mixed.count == 2)
         #expect(mixed.allSatisfy { !$0.closed && $0.points.count == 6 })
-        #expect(mixed.filter(\.emphasized).count == 1)
+        #expect(Set(mixed.map(\.stroke.a)) == [own.stroke.a, faint.stroke.a])
     }
 }

@@ -155,32 +155,6 @@ nonisolated enum HexPalette {
         dark ? 0.85 : 0.8
     }
 
-    // MARK: Highlight
-
-    /// `AppTheme.saffron`, for Stats-routed highlights.
-    static func saffron(dark: Bool) -> HexRGBA {
-        HexRGBA(hex: dark ? 0xFFBE3D : 0xF2A516)
-    }
-
-    /// A highlighted cell: translucent saffron, denser than the busiest
-    /// cobalt, its share of the outline saffron.
-    static func highlightPaint(dark: Bool) -> HexCellPaint {
-        let color = saffron(dark: dark)
-        return HexCellPaint(
-            fill: color.withOpacity(dark ? 0.5 : 0.45), compactFill: color.withOpacity(dark ? 0.75 : 0.7),
-            stroke: color.withOpacity(dark ? 0.6 : 0.7), emphasized: true
-        )
-    }
-
-    /// Cells outside a highlight keep their own colour, dimmed but legible;
-    /// their outline recedes further.
-    static func dimmed(_ paint: HexCellPaint) -> HexCellPaint {
-        HexCellPaint(
-            fill: paint.fill.withOpacity(0.55), compactFill: paint.compactFill.withOpacity(0.55),
-            stroke: paint.stroke.withOpacity(0.35), emphasized: false
-        )
-    }
-
     /// RGB rounds to whole channels and alpha to two places, as the design
     /// specifies them.
     private static func ramp(from low: HexRGBA, to high: HexRGBA) -> [HexRGBA] {
@@ -212,8 +186,6 @@ nonisolated struct HexCellPaint: Sendable, Hashable {
     let compactFill: HexRGBA
     /// The cell's share of the outline.
     let stroke: HexRGBA
-    /// Drawn after the others, so a highlighted cell's outline stays whole.
-    let emphasized: Bool
 }
 
 /// The tapped cell, drawn last: its own fill inside a saffron ring with a
@@ -517,8 +489,6 @@ nonisolated enum HexLayerSpec {
     /// layers composite to each cell's own paint (`stackColor`). Stacking
     /// leaves no seam where levels meet.
     case stack(lower: HexCellPaint?, paint: HexCellPaint, polygons: [MKPolygon])
-    /// Highlighted cells, over the wash.
-    case fill(paint: HexCellPaint, polygons: [MKPolygon])
     /// Disc-sized cells: opaque dots, so overlapping dots read as one.
     case discs(color: HexRGBA, polygons: [MKPolygon])
     case outlineLoops(stroke: HexRGBA, polygons: [MKPolygon])
@@ -626,8 +596,7 @@ nonisolated enum HexOverlayStyle {
         return HexRGBA(r: over(dot.r, base.r), g: over(dot.g, base.g), b: over(dot.b, base.b), a: 1)
     }
 
-    /// Cells sharing a paint, in paint order; emphasized paints after all
-    /// others, so highlighted cells draw on top.
+    /// Cells sharing a paint, in paint order.
     static func buckets(_ paints: [HexCellPaint]) -> [(paint: HexCellPaint, members: [Int])] {
         var order: [HexCellPaint] = []
         var members: [HexCellPaint: [Int]] = [:]
@@ -635,8 +604,7 @@ nonisolated enum HexOverlayStyle {
             if members[paint] == nil { order.append(paint) }
             members[paint, default: []].append(index)
         }
-        let sorted = order.filter { !$0.emphasized } + order.filter(\.emphasized)
-        return sorted.map { ($0, members[$0] ?? []) }
+        return order.map { ($0, members[$0] ?? []) }
     }
 
     /// The outline cut into runs of one stroke: a path whose owners share
@@ -644,10 +612,10 @@ nonisolated enum HexOverlayStyle {
     /// splits where it does. Strokes with no alpha are dropped.
     static func outlineRuns(
         _ outline: HexOutline, paints: [HexCellPaint]
-    ) -> [(stroke: HexRGBA, emphasized: Bool, points: [MKMapPoint], closed: Bool)] {
-        var runs: [(stroke: HexRGBA, emphasized: Bool, points: [MKMapPoint], closed: Bool)] = []
+    ) -> [(stroke: HexRGBA, points: [MKMapPoint], closed: Bool)] {
+        var runs: [(stroke: HexRGBA, points: [MKMapPoint], closed: Bool)] = []
         func same(_ a: HexCellPaint, _ b: HexCellPaint) -> Bool {
-            a.stroke == b.stroke && a.emphasized == b.emphasized
+            a.stroke == b.stroke
         }
         for path in outline.paths where !path.owners.isEmpty {
             guard path.owners.allSatisfy({ $0 < paints.count }) else { continue }
@@ -655,7 +623,7 @@ nonisolated enum HexOverlayStyle {
             var points = path.points
             if segments.allSatisfy({ same($0, segments[0]) }) {
                 if segments[0].stroke.a > 0 {
-                    runs.append((segments[0].stroke, segments[0].emphasized, points, path.closed))
+                    runs.append((segments[0].stroke, points, path.closed))
                 }
                 continue
             }
@@ -672,7 +640,7 @@ nonisolated enum HexOverlayStyle {
                 var end = start
                 while end + 1 < segments.count, same(segments[end + 1], segments[start]) { end += 1 }
                 if segments[start].stroke.a > 0 {
-                    runs.append((segments[start].stroke, segments[start].emphasized, Array(points[start...(end + 1)]), false))
+                    runs.append((segments[start].stroke, Array(points[start...(end + 1)]), false))
                 }
                 start = end + 1
             }
@@ -681,8 +649,8 @@ nonisolated enum HexOverlayStyle {
     }
 
     /// Every overlay but the selection's, in drawing order: the wash as
-    /// stacked unions (or dots), its outline, then highlighted cells and
-    /// theirs. The selected cell is left out; the selection draws it.
+    /// stacked unions (or dots), then its outline. The selected cell is
+    /// left out; the selection draws it.
     static func layers(
         cells: [HexCellGeometry], paints: [HexCellPaint], outline: HexOutline,
         selected: Int?, lod: HexLOD, dark: Bool
@@ -706,12 +674,11 @@ nonisolated enum HexOverlayStyle {
 
         let orientation = cells.first { $0.ring.count >= 3 }.map { HexGeometryBuilder.signedArea($0.ring) } ?? 1
         let runs = outlineRuns(outline, paints: paints)
-        func outlineLayers(emphasized: Bool) -> [HexLayerSpec] {
+        func outlineLayers() -> [HexLayerSpec] {
             var strokes: [HexRGBA] = []
-            let mine = runs.filter { $0.emphasized == emphasized }
-            for run in mine where !strokes.contains(run.stroke) { strokes.append(run.stroke) }
+            for run in runs where !strokes.contains(run.stroke) { strokes.append(run.stroke) }
             return strokes.flatMap { stroke -> [HexLayerSpec] in
-                let these = mine.filter { $0.stroke == stroke }
+                let these = runs.filter { $0.stroke == stroke }
                 let loops = these.filter(\.closed).map { MKPolygon(points: $0.points, count: $0.points.count) }
                 let lines = these.filter { !$0.closed }.map { MKPolyline(points: $0.points, count: $0.points.count) }
                 return (loops.isEmpty ? [] : [.outlineLoops(stroke: stroke, polygons: loops)])
@@ -721,26 +688,17 @@ nonisolated enum HexOverlayStyle {
 
         // The wash: union of everything from each level up, built from the
         // top level down so each step adds one level's cells.
-        let wash = buckets.filter { !$0.paint.emphasized }
         var union = HexGeometryBuilder.UnionEdges()
         var stack: [HexLayerSpec] = []
-        for (position, bucket) in wash.enumerated().reversed() {
+        for (position, bucket) in buckets.enumerated().reversed() {
             for index in bucket.members where index != selected { union.add(cells[index].ring) }
             let polygons = union.polygons(orientation: orientation)
             guard !polygons.isEmpty else { continue }
-            let lower = position > 0 ? wash[position - 1].paint : nil
+            let lower = position > 0 ? buckets[position - 1].paint : nil
             stack.append(.stack(lower: lower, paint: bucket.paint, polygons: polygons))
         }
         layers += stack.reversed()
-        layers += outlineLayers(emphasized: false)
-
-        for bucket in buckets where bucket.paint.emphasized {
-            var cellsOfPaint = HexGeometryBuilder.UnionEdges()
-            for index in bucket.members where index != selected { cellsOfPaint.add(cells[index].ring) }
-            let polygons = cellsOfPaint.polygons(orientation: orientation)
-            if !polygons.isEmpty { layers.append(.fill(paint: bucket.paint, polygons: polygons)) }
-        }
-        layers += outlineLayers(emphasized: true)
+        layers += outlineLayers()
         return layers
     }
 }
@@ -864,9 +822,6 @@ final class HexOverlayScene {
             case .stack(let lower, let paint, let polygons):
                 let overlay = MKMultiPolygon(polygons)
                 return layer(overlay, MKMultiPolygonRenderer(multiPolygon: overlay), .stack(lower: lower, paint: paint))
-            case .fill(let paint, let polygons):
-                let overlay = MKMultiPolygon(polygons)
-                return layer(overlay, MKMultiPolygonRenderer(multiPolygon: overlay), .fill(paint: paint))
             case .discs(let color, let polygons):
                 let overlay = MKMultiPolygon(polygons)
                 return layer(overlay, MKMultiPolygonRenderer(multiPolygon: overlay), .solid(color))

@@ -20,26 +20,6 @@ nonisolated enum HexMapDataLoader {
         let maxCount: Int
         /// The visited set's outline (`outlineEdges(of:)`), indexed into `overlays`.
         var outline: [HexOutlineEdgeData] = []
-        /// Every country of a cell's rows, for the cells whose display row
-        /// does not carry them all: Stats counts a cell in each of them.
-        var countryCodes: [String: Set<String>] = [:]
-    }
-
-    /// The highlight matcher's rows: each row, and again under every other
-    /// country its cell's rows carry, so a Stats country routes to every
-    /// cell it counted there. One geometry cell either way.
-    static func highlightRows(
-        _ rows: [HexVisitSnapshot], countryCodes: [String: Set<String>]
-    ) -> [HexHighlightRequest.HexRow] {
-        rows.flatMap { row in
-            let others = (countryCodes[row.h3Index] ?? [])
-                .subtracting([row.isoCountryCode].compactMap { $0 })
-                .sorted()
-            return ([row.isoCountryCode] + others.map { Optional($0) }).map {
-                HexHighlightRequest.HexRow(
-                    h3Index: row.h3Index, isoCountryCode: $0, firstVisited: row.firstVisited)
-            }
-        }
     }
 
     typealias BoundaryLookup = @Sendable (String) -> [(latitude: Double, longitude: Double)]?
@@ -160,12 +140,9 @@ nonisolated enum HexMapDataLoader {
         // unique without relying on that.
         var cells: [HexVisitSnapshot] = []
         var cellPosition: [String: Int] = [:]
-        // The merge keeps one country; Stats credits the cell to each.
-        var cellCountries: [String: Set<String>] = [:]
         cells.reserveCapacity(inputs.rows.count)
         for row in inputs.rows {
             try Task.checkCancellation()
-            if let code = row.isoCountryCode { cellCountries[row.h3Index, default: []].insert(code) }
             if let position = cellPosition[row.h3Index] {
                 cells[position] = cells[position].merging(row)
             } else {
@@ -175,7 +152,6 @@ nonisolated enum HexMapDataLoader {
         }
         var rows: [HexVisitSnapshot] = []
         var overlays: [HexOverlayData] = []
-        var countryCodes: [String: Set<String>] = [:]
         rows.reserveCapacity(cells.count)
         overlays.reserveCapacity(cells.count)
         var maxCount = 1
@@ -187,10 +163,6 @@ nonisolated enum HexMapDataLoader {
             // frame it, as Stats drops it from its counts.
             guard let boundary = boundaryForHex(row.h3Index) else { continue }
             rows.append(row)
-            if let codes = cellCountries[row.h3Index],
-               codes != Set([row.isoCountryCode].compactMap { $0 }) {
-                countryCodes[row.h3Index] = codes
-            }
             overlays.append(HexOverlayData(
                 id: row.h3Index,
                 boundary: boundary.map {
@@ -204,8 +176,7 @@ nonisolated enum HexMapDataLoader {
         }
         try Task.checkCancellation()
         let outline = try outlineEdges(of: overlays)
-        return Snapshot(rows: rows, overlays: overlays, maxCount: maxCount, outline: outline,
-                        countryCodes: countryCodes)
+        return Snapshot(rows: rows, overlays: overlays, maxCount: maxCount, outline: outline)
     }
 
     /// The edges of the visited set's outline: every edge of a drawn cell
@@ -276,7 +247,7 @@ nonisolated enum HexMapDataLoader {
 // MARK: - MapSnapshotRevocation
 
 /// Delete All Data's signal to the exploration map: a committed wipe moves
-/// the epoch, and the map drops every row, cell and highlight it shows
+/// the epoch, and the map drops every row and cell it shows
 /// before it reads again, so a failed read cannot keep erased places on
 /// screen. A load or projection begun under an older epoch is discarded.
 @MainActor
@@ -318,8 +289,8 @@ nonisolated struct HexOverlayData: Identifiable, Sendable {
 
 // MARK: - HexVisitSnapshot
 
-/// Plain-value copy of a `HexVisit` row — everything the popup, the
-/// highlight matcher, and the camera framing read. See `hexRows`.
+/// Plain-value copy of a `HexVisit` row — everything the popup reads.
+/// See `hexRows`.
 nonisolated struct HexVisitSnapshot: Sendable, Equatable {
     let h3Index: String
     let locality: String?

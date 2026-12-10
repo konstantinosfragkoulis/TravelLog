@@ -27,10 +27,6 @@ struct MainTabView: View {
     /// See `TripsTabRouter` for the full design rationale.
     private let tripsRouter = TripsTabRouter.shared
 
-    /// Stats → Map hex-highlight signal; same pattern as `tripsRouter`.
-    /// `HexMapView` consumes the request and clears the router.
-    private let mapRouter = MapTabRouter.shared
-
     /// Trip files waiting for their preview.
     private let sharedTripInbox = SharedTripInbox.shared
 
@@ -101,11 +97,6 @@ struct MainTabView: View {
         .onChange(of: tripsRouter.requestedSearchQuery) { _, newQuery in
             if newQuery != nil {
                 selectedTab = "trips"
-            }
-        }
-        .onChange(of: mapRouter.requestedHighlight) { _, newRequest in
-            if newRequest != nil {
-                selectedTab = "map"
             }
         }
     }

@@ -426,7 +426,7 @@ struct P01RegressionTests {
 
     // MARK: - MAP-003
 
-    @Test("a cell with no boundary is neither drawn nor highlighted, counted or framed")
+    @Test("a cell with no boundary is neither drawn nor counted")
     func unrenderableCellHasNoRow() throws {
         var unrenderable = hexRow("not-a-cell", "GR", lastVisited: 2)
         unrenderable = HexVisitSnapshot(
@@ -440,9 +440,6 @@ struct P01RegressionTests {
         #expect(snapshot.rows.map(\.h3Index) == ["drawn"])
         #expect(snapshot.overlays.map(\.id) == ["drawn"])
         #expect(snapshot.maxCount == 1, "the unrenderable count does not scale the others")
-        let rows = HexMapDataLoader.highlightRows(snapshot.rows, countryCodes: snapshot.countryCodes)
-        #expect(HexHighlightRequest.country(code: "GR", name: nil).matchingHexIndices(in: rows).isEmpty)
-        #expect(HexHighlightRequest.country(code: "IT", name: nil).matchingHexIndices(in: rows) == ["drawn"])
     }
 
     // MARK: - SEARCH-002

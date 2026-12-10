@@ -20,11 +20,10 @@ import UIKit
 ///   minimum-size discs for distant explored cells (`HexOverlayScene`).
 /// - A soft cobalt wash, brighter and denser with more visits, inside one
 ///   outline of the visited set (holes included; no line between visited
-///   cells, `HexPalette`); the tapped cell wears the saffron ring, and
-///   highlighted cells turn saffron over dimmed others.
-/// - The "N explored" counter (top leading), location control (top
-///   trailing) and highlight chip share one 44 pt glass line grammar at
-///   16 pt gutters, over a soft fade under the status bar.
+///   cells, `HexPalette`); the tapped cell wears the saffron ring.
+/// - The "N explored" counter (top leading) and location control (top
+///   trailing) share one 44 pt glass line grammar at 16 pt gutters, over a
+///   soft fade under the status bar.
 struct HexMapView: View {
 
     @Environment(\.modelContext) private var modelContext
@@ -32,12 +31,10 @@ struct HexMapView: View {
 
     /// Value snapshot of the `HexVisit` rows, refreshed once per data epoch /
     /// tab appearance by `refreshMapData()`, sorted by `lastVisited`
-    /// descending. Backs the detail sheet and the highlight matcher. Live
+    /// descending. Backs the detail sheet. Live
     /// `@Query` here would re-materialize on every save and re-run the
     /// overlay precompute.
     @State private var hexRows: [HexVisitSnapshot] = []
-    /// The other countries a drawn cell's rows carry (`Snapshot.countryCodes`).
-    @State private var hexCountryCodes: [String: Set<String>] = [:]
 
     @State private var overlayFrame = HexOverlayFrame.empty
     @State private var frameGeneration = 0
@@ -73,7 +70,7 @@ struct HexMapView: View {
         hasLoaded && overlayCount == 0
     }
 
-    /// Overlays, geometry and highlight derive from the visible rows and the
+    /// Overlays and geometry derive from the visible rows and the
     /// max count, so an identical load has nothing new to draw. A ping save
     /// moves the token even when no stay or hex changed.
     nonisolated static func needsRepublish(
@@ -96,19 +93,6 @@ struct HexMapView: View {
     @State private var shownRevocationEpoch = MapSnapshotRevocation.shared.epoch
 
     @Namespace private var controlsNamespace
-
-    /// Stats-routed highlight mode (e.g. "Greece" / "New this year").
-    /// Only `MapTabRouter` can enter it — the map offers no entry point of
-    /// its own — and the chip's ✕ exits back to the normal map.
-    /// `highlightedHexes` is the precomputed h3 set the color pipeline
-    /// checks per overlay.
-    @State private var highlight: HexHighlightRequest?
-    @State private var highlightedHexes: Set<String> = []
-    private let mapRouter = MapTabRouter.shared
-
-    /// H3 resolution 6 hex "radius" (center to vertex) in degrees.
-    /// Minimum padding when framing a highlighted selection.
-    private let hexRadiusDegrees: Double = 0.04
 
     var body: some View {
         ZStack {
@@ -145,24 +129,7 @@ struct HexMapView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
             .padding(.trailing, AppTheme.gutter)
             .padding(.top, 8)
-
-            // Highlight chip (top leading) — names the active highlight and
-            // is the way back to the normal map.
-            if let highlight {
-                VStack {
-                    HStack {
-                        highlightChip(for: highlight)
-                        Spacer()
-                    }
-                    Spacer()
-                }
-                .padding(.leading, AppTheme.gutter)
-                // Below the 44 pt control line.
-                .padding(.top, 8 + Self.controlHeight + 12)
-                .transition(.move(edge: .top).combined(with: .opacity))
-            }
         }
-        .animation(.easeInOut(duration: 0.3), value: highlight)
         // The map is full-bleed: no system bar may paint over it. iOS 26
         // left the bar transparent on its own; iOS 27 beta 8 draws a soft
         // scroll-edge effect (a progressive blur + dim band) behind the
@@ -189,16 +156,6 @@ struct HexMapView: View {
         // unchanged.
         .task(id: StoreChangeTracker.shared.token(for: Self.mapChanges)) {
             await refreshMapData()
-        }
-        // Consume a Stats-routed highlight request. `initial: true` covers
-        // the case where Stats fired the request before this view ever
-        // rendered (first visit to the Map tab). Mirrors TripsListView's
-        // router-consumer pattern: this view owns the highlight state and
-        // is the only place that clears the router. On a first visit the
-        // snapshot may still be empty here — `refreshMapData` re-derives
-        // the match set from the `highlight` state once rows arrive.
-        .onChange(of: mapRouter.requestedHighlight, initial: true) {
-            applyPendingHighlight()
         }
         .onChange(of: colorScheme) {
             publishFrame()
@@ -347,9 +304,7 @@ struct HexMapView: View {
     /// The cell's colour on the map, a little denser, for the sheet's mark.
     private func markFill(for hex: HexVisitSnapshot) -> Color {
         let dark = colorScheme == .dark
-        let rgba = highlightedHexes.contains(hex.h3Index)
-            ? HexPalette.saffron(dark: dark)
-            : HexPalette.fill(visits: hex.visitCount, in: HexPalette.ramp(dark: dark))
+        let rgba = HexPalette.fill(visits: hex.visitCount, in: HexPalette.ramp(dark: dark))
         return Color(.sRGB, red: rgba.r, green: rgba.g, blue: rgba.b, opacity: HexPalette.markAlpha(dark: dark))
     }
 
@@ -440,10 +395,6 @@ struct HexMapView: View {
             next: result
         ) else {
             lastMapToken = token
-            if hexCountryCodes != result.countryCodes {
-                hexCountryCodes = result.countryCodes
-                rebuildActiveHighlight()
-            }
             return
         }
 
@@ -464,15 +415,12 @@ struct HexMapView: View {
 
         // Back on main: assign and publish immutable paint/geometry.
         // The VISIBLE rows, not the raw ones. Every consumer of `hexRows`
-        // describes what is drawn or interactive — the tap lookup, the
-        // highlight matcher, the highlight chip's count and the camera
-        // framing — so feeding it the unfiltered set would make those
+        // describes what is drawn or interactive — the tap lookup and the
+        // detail sheet — so feeding it the unfiltered set would make those
         // disagree with both the map overlays and Stats, which is exactly the
         // drift the single shared `HexVisibility` rule exists to prevent. A
-        // hidden (flown-over) cell has no overlay to tap and must not be
-        // counted or framed.
+        // hidden (flown-over) cell has no overlay to tap.
         hexRows = result.rows
-        hexCountryCodes = result.countryCodes
         allOverlays = geometry.painted
         maxVisitCount = result.maxCount
         lastMapToken = token
@@ -481,21 +429,14 @@ struct HexMapView: View {
         cellOutline = geometry.outline
         geometryID += 1
         publishFrame()
-
-        // Re-derive the active highlight against the fresh rows. This is
-        // what heals the Stats→Map first-visit race: the router request is
-        // consumed against an EMPTY snapshot (chip shows "0 hexes" for a
-        // beat), then this pass fills the match set and frames the camera.
-        rebuildActiveHighlight()
     }
 
-    /// Delete All Data committed: the rows, cells, outline, selection and
-    /// highlight all describe erased places. The map shows nothing (not
+    /// Delete All Data committed: the rows, cells, outline and selection
+    /// all describe erased places. The map shows nothing (not
     /// "nothing explored") until a read succeeds.
     private func dropRevokedSnapshot() {
         shownRevocationEpoch = revocation.epoch
         hexRows = []
-        hexCountryCodes = [:]
         allOverlays = []
         maxVisitCount = 1
         cellGeometry = []
@@ -504,8 +445,6 @@ struct HexMapView: View {
         hasLoadedMapData = false
         lastMapToken = nil
         selectedHexIndex = nil
-        highlight = nil
-        highlightedHexes = []
         publishFrame()
     }
 
@@ -526,9 +465,8 @@ struct HexMapView: View {
         let ramp = HexPalette.ramp(dark: dark)
         let compactRamp = HexPalette.compactRamp(dark: dark)
         let edge = HexPalette.outline(dark: dark)
-        let highlighted = HexPalette.highlightPaint(dark: dark)
         let paints = allOverlays.map {
-            paint(for: $0, ramp: ramp, compactRamp: compactRamp, edge: edge, highlighted: highlighted)
+            paint(for: $0, ramp: ramp, compactRamp: compactRamp, edge: edge)
         }
         let selection = selectedHexIndex
             .flatMap { id in allOverlays.firstIndex { $0.id == id } }
@@ -549,124 +487,20 @@ struct HexMapView: View {
 
     /// Resolve paint on main; the overlays receive only immutable RGBA values.
     /// Translucent cobalt by absolute visits (and its compact step for
-    /// small cells) under one constant outline. A highlight turns its cells
-    /// translucent saffron, drawn on top, and dims the rest while keeping
-    /// their own colour legible.
+    /// small cells) under one constant outline.
     private func paint(
-        for overlay: HexOverlayData, ramp: [HexRGBA], compactRamp: [HexRGBA], edge: HexRGBA,
-        highlighted: HexCellPaint
+        for overlay: HexOverlayData, ramp: [HexRGBA], compactRamp: [HexRGBA], edge: HexRGBA
     ) -> HexCellPaint {
-        let own = HexCellPaint(
+        HexCellPaint(
             fill: HexPalette.fill(visits: overlay.visitCount, in: ramp),
             compactFill: HexPalette.fill(visits: overlay.visitCount, in: compactRamp),
-            stroke: edge, emphasized: false
+            stroke: edge
         )
-        guard !highlightedHexes.isEmpty else { return own }
-        return highlightedHexes.contains(overlay.id) ? highlighted : HexPalette.dimmed(own)
     }
 
     private func issueCamera(_ kind: HexCameraCommand.Kind) {
         cameraSequence += 1
         cameraCommand = HexCameraCommand(sequence: cameraSequence, kind: kind)
-    }
-
-    // MARK: - Highlight Mode
-
-    /// Consume the router's pending request: compute the matching hex set
-    /// from the `hexRows` snapshot and clear the router (single-consume). A request that matches
-    /// nothing still shows the chip — "0 hexes" with an exit — rather than
-    /// silently doing nothing on a stale Stats tap. On a first Map visit
-    /// the snapshot can still be empty; `refreshMapData` calls
-    /// `rebuildActiveHighlight()` once rows land.
-    private func applyPendingHighlight() {
-        guard let request = mapRouter.requestedHighlight else { return }
-        selectedHexIndex = nil
-        highlightedHexes = request.matchingHexIndices(in: highlightRows())
-        highlight = request
-        mapRouter.clear()
-        frameHighlightedHexes()
-        publishFrame()
-    }
-
-    /// Re-derive the active highlight's match set against freshly-fetched
-    /// rows (called at the end of every `refreshMapData` pass). Frames the
-    /// camera only when the match set goes empty → non-empty — i.e. the
-    /// deferred first framing of a request that arrived before data — so a
-    /// routine epoch refresh never yanks a camera the user has panned.
-    private func rebuildActiveHighlight() {
-        guard let request = highlight else { return }
-        let newMatches = request.matchingHexIndices(in: highlightRows())
-        guard newMatches != highlightedHexes else { return }
-        let isFirstMatch = highlightedHexes.isEmpty && !newMatches.isEmpty
-        highlightedHexes = newMatches
-        if isFirstMatch {
-            frameHighlightedHexes()
-        }
-        publishFrame()
-    }
-
-    private func highlightRows() -> [HexHighlightRequest.HexRow] {
-        HexMapDataLoader.highlightRows(hexRows, countryCodes: hexCountryCodes)
-    }
-
-    /// Frame the highlighted hexes IMMEDIATELY — no animation: the user
-    /// arrives from Stats and the map should already be looking at the
-    /// selection, not flying toward it. Region is the padded bounding
-    /// box of the matched hex centers (hexRadiusDegrees keeps a lone
-    /// hex from filling the screen edge-to-edge).
-    private func frameHighlightedHexes() {
-        let matched = hexRows.filter { highlightedHexes.contains($0.h3Index) }
-        guard let first = matched.first else { return }
-        var minLat = first.centerLatitude, maxLat = first.centerLatitude
-        for visit in matched.dropFirst() {
-            minLat = min(minLat, visit.centerLatitude); maxLat = max(maxLat, visit.centerLatitude)
-        }
-        // Unwrapped longitude bounding box: the raw min/max would frame a
-        // Fiji-side selection as a whole-world span because +179° and −179°
-        // bracket the entire range.
-        guard let lonBox = GeoMath.boundingLongitude(of: matched.map(\.centerLongitude)) else { return }
-        let latSpan = max((maxLat - minLat) * 1.4, hexRadiusDegrees * 8)
-        let lonSpan = max(lonBox.span * 1.4, hexRadiusDegrees * 8)
-        issueCamera(.region(MKCoordinateRegion(
-            center: CLLocationCoordinate2D(
-                latitude: (minLat + maxLat) / 2,
-                longitude: lonBox.center
-            ),
-            span: MKCoordinateSpan(latitudeDelta: latSpan, longitudeDelta: lonSpan)
-        ), animated: false))
-    }
-
-    private func clearHighlight() {
-        highlight = nil
-        highlightedHexes = []
-        publishFrame()
-    }
-
-    @ViewBuilder
-    private func highlightChip(for request: HexHighlightRequest) -> some View {
-        HStack(spacing: 8) {
-            // The highlighted cells' saffron.
-            Image(systemName: "hexagon.fill")
-                .font(.caption)
-                .foregroundStyle(AppTheme.saffron)
-            Text(highlightedHexes.count == 1
-                 ? String(localized: "hex-map.highlight-count.one", defaultValue: "\(request.label) · \(highlightedHexes.count, format: .number.grouping(.never)) hex", comment: "Map highlight chip label with one highlighted hex.")
-                 : String(localized: "hex-map.highlight-count.other", defaultValue: "\(request.label) · \(highlightedHexes.count, format: .number.grouping(.never)) hexes", comment: "Map highlight chip label with zero or multiple highlighted hexes."))
-                .font(.subheadline.weight(.medium))
-                .lineLimit(1)
-            Button {
-                clearHighlight()
-            } label: {
-                Image(systemName: "xmark.circle.fill")
-                    .font(.body)
-                    .foregroundStyle(.secondary)
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Exit highlight")
-        }
-        .padding(.horizontal, 12)
-        .frame(minHeight: Self.controlHeight)
-        .glassEffect(in: .capsule)
     }
 
     // MARK: - Layout

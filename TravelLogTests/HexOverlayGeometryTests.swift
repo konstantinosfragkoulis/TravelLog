@@ -147,14 +147,14 @@ nonisolated struct HexOverlayGeometryTests {
         #expect(apart.count == 2 && apart.allSatisfy { $0.pointCount == 6 })
     }
 
-    @Test("Layers stack the wash from the lowest level, outline above, highlights on top; the selection is left out")
+    @Test("Layers stack the wash from the lowest level, outline above; the selection is left out")
     func layerOrder() throws {
         let cells = try Self.cells(Self.flower())
         let ramp = HexPalette.darkRamp, compact = HexPalette.darkCompactRamp
         func paint(_ visits: Int) -> HexCellPaint {
             HexCellPaint(
                 fill: HexPalette.fill(visits: visits, in: ramp), compactFill: HexPalette.fill(visits: visits, in: compact),
-                stroke: HexPalette.outline(dark: true), emphasized: false
+                stroke: HexPalette.outline(dark: true)
             )
         }
         // Paint order: three 1-visit cells, then three at 4, then one at 9.
@@ -183,27 +183,21 @@ nonisolated struct HexOverlayGeometryTests {
         #expect(base.count == 1 && base[0].pointCount == 18)
         #expect(top.count == 1 && top[0].pointCount == 6)
 
-        // Highlight the busiest cell and select a 1-visit one.
-        var highlighted = paints.map(HexPalette.dimmed)
-        highlighted[6] = HexPalette.highlightPaint(dark: true)
+        // Select the busiest (centre) cell: the wash leaves it out, so the
+        // lowest layer is the ring around a hole and the top level is gone.
         let marked = HexOverlayStyle.layers(
-            cells: ordered, paints: highlighted, outline: outline, selected: 0, lod: .hexes, dark: true
+            cells: ordered, paints: paints, outline: outline, selected: 6, lod: .hexes, dark: true
         )
-        guard case .fill(let fillPaint, let fill) = marked.last(where: {
-            if case .fill = $0 { return true } else { return false }
-        }) else {
-            Issue.record("no highlight layer")
+        #expect(marked.count == 3)
+        guard marked.count == 3,
+              case .stack(_, _, let holed) = marked[0],
+              case .stack(_, let markedTop, _) = marked[1],
+              case .outlineLoops = marked[2] else {
+            Issue.record("unexpected layer kinds with a selection")
             return
         }
-        #expect(fillPaint.emphasized && fill.count == 1)
-        guard case .stack(_, _, let dimmedBase) = marked[0] else {
-            Issue.record("no wash")
-            return
-        }
-        // Without the selected cell and the highlighted centre, the wash's
-        // lowest layer is a ring broken open at the selected cell.
-        #expect(dimmedBase.count == 1)
-        #expect(dimmedBase[0].interiorPolygons?.isEmpty ?? true)
+        #expect(holed.count == 1 && holed[0].interiorPolygons?.first?.pointCount == 6)
+        #expect(markedTop == paint(4))
     }
 
     @Test("Disc layers draw opaque dots for every cell but the selected one")
@@ -211,7 +205,7 @@ nonisolated struct HexOverlayGeometryTests {
         let cells = try Self.cells(Self.flower())
         let paint = HexCellPaint(
             fill: HexPalette.darkRamp[0], compactFill: HexPalette.darkCompactRamp[0],
-            stroke: HexPalette.outline(dark: true), emphasized: false
+            stroke: HexPalette.outline(dark: true)
         )
         let layers = HexOverlayStyle.layers(
             cells: cells, paints: Array(repeating: paint, count: cells.count), outline: .empty,
