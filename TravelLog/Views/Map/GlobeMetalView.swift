@@ -107,7 +107,9 @@ struct GlobeMetalView: UIViewRepresentable {
                 stopMotion()
                 renderer.camera = renderer.camera.converted(from: previous.style, to: next.style, in: viewport(of: view))
                 renderer.style = next.style
-                publishCamera()
+                // Not during this view update: the camera lands in the
+                // caller's @State, which SwiftUI must not see changed here.
+                Task { @MainActor [weak self] in self?.publishCamera() }
             }
             renderer.appearance = next.appearance
             renderer.setCountries(next.countries)

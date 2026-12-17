@@ -308,14 +308,34 @@ nonisolated struct MigrationEnvironment: Sendable {
     /// Tests point the strict importer's device state (reconciliation and
     /// alias defaults, the Removed Trips folder) at scratch locations.
     var prepareImporter: @Sendable (TripDataImporter) async -> Void
+    /// Bytes writable right now, for telling a full device apart from other
+    /// open failures at launch.
+    var immediateFreeSpace: @Sendable (URL) -> Int64? = { MigrationEnvironment.immediateFreeSpace(at: $0) }
 
     static func freeSpace(at url: URL) -> Int64? {
+        (try? existingFolder(containing: url).resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]))?
+            .volumeAvailableCapacityForImportantUsage
+    }
+
+    /// The nearest folder on the path that exists, so a volume reading works
+    /// before the run directory is created.
+    private static func existingFolder(containing url: URL) -> URL {
         var probe = url
         while !FileManager.default.fileExists(atPath: probe.path(percentEncoded: false)), probe.pathComponents.count > 1 {
             probe = probe.deletingLastPathComponent()
         }
-        return (try? probe.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]))?
-            .volumeAvailableCapacityForImportantUsage
+        return probe
+    }
+
+    /// Bytes writable right now. The important-usage figure counts purgeable
+    /// space the system could free on request, which SQLite's own writes
+    /// never trigger, so a full device can still report gigabytes there.
+    static func immediateFreeSpace(at url: URL) -> Int64? {
+        guard let values = try? existingFolder(containing: url).resourceValues(forKeys: [.volumeAvailableCapacityKey, .volumeAvailableCapacityForImportantUsageKey]) else {
+            return nil
+        }
+        let readings = [values.volumeAvailableCapacity.map(Int64.init), values.volumeAvailableCapacityForImportantUsage]
+        return readings.compactMap { $0 }.min()
     }
 }
 

@@ -1220,7 +1220,7 @@ private struct PassportRememberedRow: View {
 
     var body: some View {
         PassportCountryRowLayout(code: code, name: StatsText.regionName(code),
-                                 caption: String(localized: "before TravelLog"),
+                                 caption: String(localized: "before-travel-log.caption", defaultValue: "before Travel Log", comment: "Caption under a country in the country lists that was marked as visited before the user started using the app."),
                                  days: 0, chevron: false, showsSeparator: showsSeparator)
     }
 }

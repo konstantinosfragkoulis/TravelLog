@@ -140,7 +140,7 @@ extension PhotoImportError {
         case .alreadyRunning:
             return String(localized: "settings.photo-import.error.already-running", defaultValue: "An import is already in progress. Wait for it to finish or cancel it first.", comment: "Photo import error when another import is already running.")
         case .noPhotoPermission:
-            return String(localized: "settings.photo-import.error.no-permission", defaultValue: "Photo access is required. Grant access in iOS Settings → Privacy → Photos → TravelLog.", comment: "Photo import error when photo permission is missing.")
+            return String(localized: "settings.photo-import.error.no-permission", defaultValue: "Photo access is required. Grant access in iOS Settings → Privacy → Photos → Travel Log.", comment: "Photo import error when photo permission is missing.")
         case .noResumableState:
             return String(localized: "settings.photo-import.error.no-resumable-state", defaultValue: "There's no paused import to resume.", comment: "Photo import error when no resumable import exists.")
         case .persistenceFailure(let detail):

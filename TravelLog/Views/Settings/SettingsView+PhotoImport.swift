@@ -44,7 +44,7 @@ func photoImportLastErrorText(
     case "importError.permissionRevoked":
         localizedRendererString(
             localized: "photo-import.persisted-error.permission-revoked",
-            defaultValue: "Photo access was revoked. Re-grant in iOS Settings → Privacy → Photos → TravelLog, then resume.",
+            defaultValue: "Photo access was revoked. Re-grant in iOS Settings → Privacy → Photos → Travel Log, then resume.",
             bundle: nil,
             locale: locale)
     case "importError.lowPowerMode":

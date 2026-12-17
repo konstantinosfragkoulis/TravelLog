@@ -343,6 +343,120 @@
         }
       }
     },
+    "before-travel-log.caption" : {
+      "comment" : "Caption under a country in the country lists that was marked as visited before the user started using the app.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "før Travel Log"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "vor Travel Log"
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "πριν από το Travel Log"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "before Travel Log"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "antes de Travel Log"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "avant Travel Log"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "prima di Travel Log"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Travel Logより前"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Travel Log 이전"
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "før Travel Log"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "vóór Travel Log"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "antes do Travel Log"
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "antes de Travel Log"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "före Travel Log"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Travel Log öncesi"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "trước khi dùng Travel Log"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "使用 Travel Log 前"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "使用 Travel Log 前"
+          }
+        }
+      }
+    },
     "before-travel-log.intro" : {
       "comment" : "Text at the top of the Before Travel Log list, saying what to tick and what ticking does.",
       "extractionState" : "extracted_with_value",
@@ -20448,118 +20562,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "背景 App 重新整理受限"
-          }
-        }
-      }
-    },
-    "before TravelLog" : {
-      "localizations" : {
-        "da" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "før TravelLog"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "vor TravelLog"
-          }
-        },
-        "el" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "πριν από το TravelLog"
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "before TravelLog"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "antes de TravelLog"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "avant TravelLog"
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "prima di TravelLog"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "TravelLogより前"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "TravelLog 이전"
-          }
-        },
-        "nb" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "før TravelLog"
-          }
-        },
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "vóór TravelLog"
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "antes do TravelLog"
-          }
-        },
-        "pt-PT" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "antes de TravelLog"
-          }
-        },
-        "sv" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "före TravelLog"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "TravelLog öncesi"
-          }
-        },
-        "vi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "trước khi dùng TravelLog"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "使用 TravelLog 前"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "使用 TravelLog 前"
           }
         }
       }
@@ -68763,109 +68765,109 @@
         "da" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Adgang til billeder blev trukket tilbage. Giv adgang igen under iOS-indstillinger → Anonymitet & sikkerhed → Fotos → TravelLog, og fortsæt derefter."
+            "value" : "Adgang til billeder blev trukket tilbage. Giv adgang igen under iOS-indstillinger → Anonymitet & sikkerhed → Fotos → Travel Log, og fortsæt derefter."
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Der Fotozugriff wurde widerrufen. Erteilen Sie ihn erneut unter iOS-Einstellungen → Datenschutz & Sicherheit → Fotos → TravelLog, und setzen Sie dann fort."
+            "value" : "Der Fotozugriff wurde widerrufen. Erteilen Sie ihn erneut unter iOS-Einstellungen → Datenschutz & Sicherheit → Fotos → Travel Log, und setzen Sie dann fort."
           }
         },
         "el" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Η πρόσβαση στις φωτογραφίες ανακλήθηκε. Παραχώρησέ την ξανά στις Ρυθμίσεις iOS → Απόρρητο → Φωτογραφίες → TravelLog και μετά συνέχισε."
+            "value" : "Η πρόσβαση στις φωτογραφίες ανακλήθηκε. Παραχώρησέ την ξανά στις Ρυθμίσεις iOS → Απόρρητο → Φωτογραφίες → Travel Log και μετά συνέχισε."
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "new",
-            "value" : "Photo access was revoked. Re-grant in iOS Settings → Privacy → Photos → TravelLog, then resume."
+            "value" : "Photo access was revoked. Re-grant in iOS Settings → Privacy → Photos → Travel Log, then resume."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Se revocó el acceso a las fotos. Concédalo de nuevo en Ajustes de iOS → Privacidad → Fotos → TravelLog y reanude."
+            "value" : "Se revocó el acceso a las fotos. Concédalo de nuevo en Ajustes de iOS → Privacidad → Fotos → Travel Log y reanude."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "L’accès aux photos a été révoqué. Accordez-le à nouveau dans Réglages iOS → Confidentialité → Photos → TravelLog, puis reprenez."
+            "value" : "L’accès aux photos a été révoqué. Accordez-le à nouveau dans Réglages iOS → Confidentialité → Photos → Travel Log, puis reprenez."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "L’accesso alle foto è stato revocato. Concedilo di nuovo in Impostazioni di iOS → Privacy → Foto → TravelLog, quindi riprendi."
+            "value" : "L’accesso alle foto è stato revocato. Concedilo di nuovo in Impostazioni di iOS → Privacy → Foto → Travel Log, quindi riprendi."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "写真へのアクセスが取り消されました。「iOS設定」→「プライバシー」→「写真」→「TravelLog」で再度許可してから再開してください。"
+            "value" : "写真へのアクセスが取り消されました。「iOS設定」→「プライバシー」→「写真」→「Travel Log」で再度許可してから再開してください。"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "사진 접근이 철회되었어요. iOS 설정 → 개인정보 보호 → 사진 → TravelLog에서 다시 허용한 후 계속하세요."
+            "value" : "사진 접근이 철회되었어요. iOS 설정 → 개인정보 보호 → 사진 → Travel Log에서 다시 허용한 후 계속하세요."
           }
         },
         "nb" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Bildetilgangen ble trukket tilbake. Gi tilgang på nytt i iOS-innstillinger → Personvern og sikkerhet → Bilder → TravelLog, og fortsett deretter."
+            "value" : "Bildetilgangen ble trukket tilbake. Gi tilgang på nytt i iOS-innstillinger → Personvern og sikkerhet → Bilder → Travel Log, og fortsett deretter."
           }
         },
         "nl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Fototoegang is ingetrokken. Geef opnieuw toegang via iOS-instellingen → Privacy en beveiliging → Foto’s → TravelLog en hervat daarna."
+            "value" : "Fototoegang is ingetrokken. Geef opnieuw toegang via iOS-instellingen → Privacy en beveiliging → Foto’s → Travel Log en hervat daarna."
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "O acesso às fotos foi revogado. Conceda-o novamente em Ajustes do iOS → Privacidade → Fotos → TravelLog e retome."
+            "value" : "O acesso às fotos foi revogado. Conceda-o novamente em Ajustes do iOS → Privacidade → Fotos → Travel Log e retome."
           }
         },
         "pt-PT" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "O acesso às fotografias foi revogado. Conceda-o novamente em Definições do iOS → Privacidade → Fotografias → TravelLog e retome."
+            "value" : "O acesso às fotografias foi revogado. Conceda-o novamente em Definições do iOS → Privacidade → Fotografias → Travel Log e retome."
           }
         },
         "sv" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Bildåtkomsten återkallades. Ge åtkomst igen i iOS Inställningar → Integritet → Bilder → TravelLog och fortsätt sedan."
+            "value" : "Bildåtkomsten återkallades. Ge åtkomst igen i iOS Inställningar → Integritet → Bilder → Travel Log och fortsätt sedan."
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Fotoğraf erişimi kaldırıldı. iOS Ayarlar → Gizlilik → Fotoğraflar → TravelLog yolundan yeniden izin verip sürdürün."
+            "value" : "Fotoğraf erişimi kaldırıldı. iOS Ayarlar → Gizlilik → Fotoğraflar → Travel Log yolundan yeniden izin verip sürdürün."
           }
         },
         "vi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Quyền truy cập ảnh đã bị thu hồi. Cấp lại trong Cài đặt iOS → Quyền riêng tư → Ảnh → TravelLog, rồi tiếp tục."
+            "value" : "Quyền truy cập ảnh đã bị thu hồi. Cấp lại trong Cài đặt iOS → Quyền riêng tư → Ảnh → Travel Log, rồi tiếp tục."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "照片访问权限已被撤销。请在 iOS“设置”→“隐私与安全性”→“照片”→ TravelLog 中重新授予权限，然后继续。"
+            "value" : "照片访问权限已被撤销。请在 iOS“设置”→“隐私与安全性”→“照片”→ Travel Log 中重新授予权限，然后继续。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "照片取用權限已被撤銷。請在 iOS「設定」→「隱私權與安全性」→「照片」→ TravelLog 中重新授予權限，然後繼續。"
+            "value" : "照片取用權限已被撤銷。請在 iOS「設定」→「隱私權與安全性」→「照片」→ Travel Log 中重新授予權限，然後繼續。"
           }
         }
       }
@@ -79156,109 +79158,109 @@
         "da" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Filen gendanner %@ gemt valg for skjulte/fastgjorte billeder, Favoritter og Tidligere rejser. Den indeholder ingen nye rejser."
+            "value" : "Filen gendanner %@ gemt valg for skjulte/fastgjorte billeder, Favoritter og lande fra før Travel Log. Den indeholder ingen nye rejser."
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Diese Datei stellt %@ gespeicherte Auswahl für ausgeblendete oder angeheftete Fotos, Favoriten und Frühere Reisen wieder her. Sie enthält keine neuen Reisen."
+            "value" : "Diese Datei stellt %@ gespeicherte Auswahl für ausgeblendete oder angeheftete Fotos, Favoriten und Länder aus der Zeit vor Travel Log wieder her. Sie enthält keine neuen Reisen."
           }
         },
         "el" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Αυτό το αρχείο επαναφέρει %@ αποθηκευμένη επιλογή για κρυφές/καρφιτσωμένες φωτογραφίες, Αγαπημένα και Παλαιότερα ταξίδια. Δεν περιέχει νέα ταξίδια."
+            "value" : "Αυτό το αρχείο επαναφέρει %@ αποθηκευμένη επιλογή για κρυφές/καρφιτσωμένες φωτογραφίες, Αγαπημένα και χώρες από πριν το Travel Log. Δεν περιέχει νέα ταξίδια."
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "This file restores %@ saved choice for hidden/pinned photos, Favorites and Earlier Travels. It contains no new trips."
+            "value" : "This file restores %@ saved choice for hidden/pinned photos, Favorites and countries from before Travel Log. It contains no new trips."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Este archivo restaura %@ selección guardada de fotos ocultas o fijadas, Favoritos y Viajes anteriores. No contiene viajes nuevos."
+            "value" : "Este archivo restaura %@ selección guardada de fotos ocultas o fijadas, Favoritos y países de antes de Travel Log. No contiene viajes nuevos."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ce fichier restaure %@ choix enregistré pour les photos masquées ou épinglées, les Favoris et les Voyages antérieurs. Il ne contient aucun nouveau voyage."
+            "value" : "Ce fichier restaure %@ choix enregistré pour les photos masquées ou épinglées, les Favoris et les pays d’avant Travel Log. Il ne contient aucun nouveau voyage."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Questo file ripristina %@ scelta salvata per foto nascoste o in evidenza, Preferiti e Viaggi precedenti. Non contiene nuovi viaggi."
+            "value" : "Questo file ripristina %@ scelta salvata per foto nascoste o in evidenza, Preferiti e paesi di prima di Travel Log. Non contiene nuovi viaggi."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "このファイルは写真の非表示・固定、お気に入り、過去の旅行の設定%@件を復元します。新しい旅行は含まれていません。"
+            "value" : "このファイルは写真の非表示・固定、お気に入り、Travel Log以前の国の設定%@件を復元します。新しい旅行は含まれていません。"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "이 파일은 숨김/고정 사진, 즐겨찾기, 이전 여행 선택 사항 %@개를 복원해요. 새 여행은 없어요."
+            "value" : "이 파일은 숨김/고정 사진, 즐겨찾기, Travel Log 이전 국가 선택 사항 %@개를 복원해요. 새 여행은 없어요."
           }
         },
         "nb" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Denne filen gjenoppretter %@ lagret valg for skjulte/festede bilder, Favoritter og Tidligere reiser. Den inneholder ingen nye reiser."
+            "value" : "Denne filen gjenoppretter %@ lagret valg for skjulte/festede bilder, Favoritter og land fra før Travel Log. Den inneholder ingen nye reiser."
           }
         },
         "nl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Dit bestand herstelt %@ opgeslagen keuze voor verborgen/vastgezette foto’s, Favorieten en Eerdere reizen. Het bevat geen nieuwe reizen."
+            "value" : "Dit bestand herstelt %@ opgeslagen keuze voor verborgen/vastgezette foto’s, Favorieten en landen van vóór Travel Log. Het bevat geen nieuwe reizen."
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Este arquivo restaura %@ escolha salva de fotos ocultas/fixadas, Favoritos e Viagens anteriores. Não contém viagens novas."
+            "value" : "Este arquivo restaura %@ escolha salva de fotos ocultas/fixadas, Favoritos e países de antes do Travel Log. Não contém viagens novas."
           }
         },
         "pt-PT" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Este ficheiro restaura %@ escolha guardada de fotografias ocultas/fixadas, Favoritos e Viagens anteriores. Não contém viagens novas."
+            "value" : "Este ficheiro restaura %@ escolha guardada de fotografias ocultas/fixadas, Favoritos e países de antes do Travel Log. Não contém viagens novas."
           }
         },
         "sv" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Filen återställer %@ sparat val för dolda/fästa bilder, Favoriter och Tidigare resor. Den innehåller inga nya resor."
+            "value" : "Filen återställer %@ sparat val för dolda/fästa bilder, Favoriter och länder från före Travel Log. Den innehåller inga nya resor."
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Bu dosya gizli/sabitlenmiş fotoğraflar, Favoriler ve Önceki seyahatler için kaydedilmiş %@ seçimi geri yükler. Yeni seyahat içermez."
+            "value" : "Bu dosya gizli/sabitlenmiş fotoğraflar, Favoriler ve Travel Log öncesi ülkeler için kaydedilmiş %@ seçimi geri yükler. Yeni seyahat içermez."
           }
         },
         "vi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Tệp này khôi phục %@ lựa chọn đã lưu cho ảnh ẩn/đã ghim, Mục yêu thích và Những chuyến đi trước đây. Tệp không chứa chuyến đi mới."
+            "value" : "Tệp này khôi phục %@ lựa chọn đã lưu cho ảnh ẩn/đã ghim, Mục yêu thích và quốc gia trước Travel Log. Tệp không chứa chuyến đi mới."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "此文件会恢复 %@ 项已保存的选择（隐藏/置顶照片、个人收藏和过往足迹），但不包含新旅程。"
+            "value" : "此文件会恢复 %@ 项已保存的选择（隐藏/置顶照片、个人收藏和使用 Travel Log 之前去过的国家），但不包含新旅程。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "此檔案會恢復 %@ 項已儲存的選擇（隱藏/置頂照片、個人收藏和過往足跡），但不包含新旅程。"
+            "value" : "此檔案會恢復 %@ 項已儲存的選擇（隱藏/置頂照片、個人收藏和使用 Travel Log 之前去過的國家），但不包含新旅程。"
           }
         }
       }
@@ -79269,109 +79271,109 @@
         "da" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Filen gendanner %@ gemte valg for skjulte/fastgjorte billeder, Favoritter og Tidligere rejser. Den indeholder ingen nye rejser."
+            "value" : "Filen gendanner %@ gemte valg for skjulte/fastgjorte billeder, Favoritter og lande fra før Travel Log. Den indeholder ingen nye rejser."
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Diese Datei stellt %@ gespeicherte Auswahlen für ausgeblendete oder angeheftete Fotos, Favoriten und Frühere Reisen wieder her. Sie enthält keine neuen Reisen."
+            "value" : "Diese Datei stellt %@ gespeicherte Auswahlen für ausgeblendete oder angeheftete Fotos, Favoriten und Länder aus der Zeit vor Travel Log wieder her. Sie enthält keine neuen Reisen."
           }
         },
         "el" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Αυτό το αρχείο επαναφέρει %@ αποθηκευμένες επιλογές για κρυφές/καρφιτσωμένες φωτογραφίες, Αγαπημένα και Παλαιότερα ταξίδια. Δεν περιέχει νέα ταξίδια."
+            "value" : "Αυτό το αρχείο επαναφέρει %@ αποθηκευμένες επιλογές για κρυφές/καρφιτσωμένες φωτογραφίες, Αγαπημένα και χώρες από πριν το Travel Log. Δεν περιέχει νέα ταξίδια."
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "This file restores %@ saved choices for hidden/pinned photos, Favorites and Earlier Travels. It contains no new trips."
+            "value" : "This file restores %@ saved choices for hidden/pinned photos, Favorites and countries from before Travel Log. It contains no new trips."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Este archivo restaura %@ selecciones guardadas de fotos ocultas o fijadas, Favoritos y Viajes anteriores. No contiene viajes nuevos."
+            "value" : "Este archivo restaura %@ selecciones guardadas de fotos ocultas o fijadas, Favoritos y países de antes de Travel Log. No contiene viajes nuevos."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ce fichier restaure %@ choix enregistrés pour les photos masquées ou épinglées, les Favoris et les Voyages antérieurs. Il ne contient aucun nouveau voyage."
+            "value" : "Ce fichier restaure %@ choix enregistrés pour les photos masquées ou épinglées, les Favoris et les pays d’avant Travel Log. Il ne contient aucun nouveau voyage."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Questo file ripristina %@ scelte salvate per foto nascoste o in evidenza, Preferiti e Viaggi precedenti. Non contiene nuovi viaggi."
+            "value" : "Questo file ripristina %@ scelte salvate per foto nascoste o in evidenza, Preferiti e paesi di prima di Travel Log. Non contiene nuovi viaggi."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "このファイルは写真の非表示・固定、お気に入り、過去の旅行の設定%@件を復元します。新しい旅行は含まれていません。"
+            "value" : "このファイルは写真の非表示・固定、お気に入り、Travel Log以前の国の設定%@件を復元します。新しい旅行は含まれていません。"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "이 파일은 숨김/고정 사진, 즐겨찾기, 이전 여행 선택 사항 %@개를 복원해요. 새 여행은 없어요."
+            "value" : "이 파일은 숨김/고정 사진, 즐겨찾기, Travel Log 이전 국가 선택 사항 %@개를 복원해요. 새 여행은 없어요."
           }
         },
         "nb" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Denne filen gjenoppretter %@ lagrede valg for skjulte/festede bilder, Favoritter og Tidligere reiser. Den inneholder ingen nye reiser."
+            "value" : "Denne filen gjenoppretter %@ lagrede valg for skjulte/festede bilder, Favoritter og land fra før Travel Log. Den inneholder ingen nye reiser."
           }
         },
         "nl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Dit bestand herstelt %@ opgeslagen keuzes voor verborgen/vastgezette foto’s, Favorieten en Eerdere reizen. Het bevat geen nieuwe reizen."
+            "value" : "Dit bestand herstelt %@ opgeslagen keuzes voor verborgen/vastgezette foto’s, Favorieten en landen van vóór Travel Log. Het bevat geen nieuwe reizen."
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Este arquivo restaura %@ escolhas salvas de fotos ocultas/fixadas, Favoritos e Viagens anteriores. Não contém viagens novas."
+            "value" : "Este arquivo restaura %@ escolhas salvas de fotos ocultas/fixadas, Favoritos e países de antes do Travel Log. Não contém viagens novas."
           }
         },
         "pt-PT" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Este ficheiro restaura %@ escolhas guardadas de fotografias ocultas/fixadas, Favoritos e Viagens anteriores. Não contém viagens novas."
+            "value" : "Este ficheiro restaura %@ escolhas guardadas de fotografias ocultas/fixadas, Favoritos e países de antes do Travel Log. Não contém viagens novas."
           }
         },
         "sv" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Filen återställer %@ sparade val för dolda/fästa bilder, Favoriter och Tidigare resor. Den innehåller inga nya resor."
+            "value" : "Filen återställer %@ sparade val för dolda/fästa bilder, Favoriter och länder från före Travel Log. Den innehåller inga nya resor."
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Bu dosya gizli/sabitlenmiş fotoğraflar, Favoriler ve Önceki seyahatler için kaydedilmiş %@ seçimi geri yükler. Yeni seyahat içermez."
+            "value" : "Bu dosya gizli/sabitlenmiş fotoğraflar, Favoriler ve Travel Log öncesi ülkeler için kaydedilmiş %@ seçimi geri yükler. Yeni seyahat içermez."
           }
         },
         "vi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Tệp này khôi phục %@ lựa chọn đã lưu cho ảnh ẩn/đã ghim, Mục yêu thích và Những chuyến đi trước đây. Tệp không chứa chuyến đi mới."
+            "value" : "Tệp này khôi phục %@ lựa chọn đã lưu cho ảnh ẩn/đã ghim, Mục yêu thích và quốc gia trước Travel Log. Tệp không chứa chuyến đi mới."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "此文件会恢复 %@ 项已保存的选择（隐藏/置顶照片、个人收藏和过往足迹），但不包含新旅程。"
+            "value" : "此文件会恢复 %@ 项已保存的选择（隐藏/置顶照片、个人收藏和使用 Travel Log 之前去过的国家），但不包含新旅程。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "此檔案會恢復 %@ 項已儲存的選擇（隱藏/置頂照片、個人收藏和過往足跡），但不包含新旅程。"
+            "value" : "此檔案會恢復 %@ 項已儲存的選擇（隱藏/置頂照片、個人收藏和使用 Travel Log 之前去過的國家），但不包含新旅程。"
           }
         }
       }
@@ -81882,109 +81884,109 @@
         "da" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Gendannede %@ gemt valg for skjulte/fastgjorte billeder, Favoritter og Tidligere rejser."
+            "value" : "Gendannede %@ gemt valg for skjulte/fastgjorte billeder, Favoritter og lande fra før Travel Log."
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@ gespeicherte Auswahl für ausgeblendete oder angeheftete Fotos, Favoriten und Frühere Reisen wiederhergestellt."
+            "value" : "%@ gespeicherte Auswahl für ausgeblendete oder angeheftete Fotos, Favoriten und Länder aus der Zeit vor Travel Log wiederhergestellt."
           }
         },
         "el" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Επαναφέρθηκε %@ αποθηκευμένη επιλογή για κρυφές/καρφιτσωμένες φωτογραφίες, Αγαπημένα και Παλαιότερα ταξίδια."
+            "value" : "Επαναφέρθηκε %@ αποθηκευμένη επιλογή για κρυφές/καρφιτσωμένες φωτογραφίες, Αγαπημένα και χώρες από πριν το Travel Log."
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Restored %@ saved choice for hidden/pinned photos, Favorites and Earlier Travels."
+            "value" : "Restored %@ saved choice for hidden/pinned photos, Favorites and countries from before Travel Log."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Se restauró %@ selección guardada de fotos ocultas o fijadas, Favoritos y Viajes anteriores."
+            "value" : "Se restauró %@ selección guardada de fotos ocultas o fijadas, Favoritos y países de antes de Travel Log."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@ choix enregistré pour les photos masquées ou épinglées, les Favoris et les Voyages antérieurs a été restauré."
+            "value" : "%@ choix enregistré pour les photos masquées ou épinglées, les Favoris et les pays d’avant Travel Log a été restauré."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ripristinata %@ scelta salvata per foto nascoste o in evidenza, Preferiti e Viaggi precedenti."
+            "value" : "Ripristinata %@ scelta salvata per foto nascoste o in evidenza, Preferiti e paesi di prima di Travel Log."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "写真の非表示・固定、お気に入り、過去の旅行の設定%@件を復元しました。"
+            "value" : "写真の非表示・固定、お気に入り、Travel Log以前の国の設定%@件を復元しました。"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "숨김/고정 사진, 즐겨찾기, 이전 여행 선택 사항 %@개를 복원했어요."
+            "value" : "숨김/고정 사진, 즐겨찾기, Travel Log 이전 국가 선택 사항 %@개를 복원했어요."
           }
         },
         "nb" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Gjenopprettet %@ lagret valg for skjulte/festede bilder, Favoritter og Tidligere reiser."
+            "value" : "Gjenopprettet %@ lagret valg for skjulte/festede bilder, Favoritter og land fra før Travel Log."
           }
         },
         "nl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@ opgeslagen keuze voor verborgen/vastgezette foto’s, Favorieten en Eerdere reizen hersteld."
+            "value" : "%@ opgeslagen keuze voor verborgen/vastgezette foto’s, Favorieten en landen van vóór Travel Log hersteld."
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@ escolha salva de fotos ocultas/fixadas, Favoritos e Viagens anteriores restaurada."
+            "value" : "%@ escolha salva de fotos ocultas/fixadas, Favoritos e países de antes do Travel Log restaurada."
           }
         },
         "pt-PT" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Foi restaurada %@ escolha guardada de fotografias ocultas/fixadas, Favoritos e Viagens anteriores."
+            "value" : "Foi restaurada %@ escolha guardada de fotografias ocultas/fixadas, Favoritos e países de antes do Travel Log."
           }
         },
         "sv" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Återställde %@ sparat val för dolda/fästa bilder, Favoriter och Tidigare resor."
+            "value" : "Återställde %@ sparat val för dolda/fästa bilder, Favoriter och länder från före Travel Log."
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Gizli/sabitlenmiş fotoğraflar, Favoriler ve Önceki seyahatler için kaydedilmiş %@ seçim geri yüklendi."
+            "value" : "Gizli/sabitlenmiş fotoğraflar, Favoriler ve Travel Log öncesi ülkeler için kaydedilmiş %@ seçim geri yüklendi."
           }
         },
         "vi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Đã khôi phục %@ lựa chọn đã lưu cho ảnh ẩn/đã ghim, Mục yêu thích và Những chuyến đi trước đây."
+            "value" : "Đã khôi phục %@ lựa chọn đã lưu cho ảnh ẩn/đã ghim, Mục yêu thích và quốc gia trước Travel Log."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "已恢复 %@ 项已保存的选择（隐藏/置顶照片、个人收藏和过往足迹）。"
+            "value" : "已恢复 %@ 项已保存的选择（隐藏/置顶照片、个人收藏和使用 Travel Log 之前去过的国家）。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "已恢復 %@ 項已儲存的選擇（隱藏/置頂照片、個人收藏和過往足跡）。"
+            "value" : "已恢復 %@ 項已儲存的選擇（隱藏/置頂照片、個人收藏和使用 Travel Log 之前去過的國家）。"
           }
         }
       }
@@ -81995,109 +81997,109 @@
         "da" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Gendannede %@ gemte valg for skjulte/fastgjorte billeder, Favoritter og Tidligere rejser."
+            "value" : "Gendannede %@ gemte valg for skjulte/fastgjorte billeder, Favoritter og lande fra før Travel Log."
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@ gespeicherte Auswahlen für ausgeblendete oder angeheftete Fotos, Favoriten und Frühere Reisen wiederhergestellt."
+            "value" : "%@ gespeicherte Auswahlen für ausgeblendete oder angeheftete Fotos, Favoriten und Länder aus der Zeit vor Travel Log wiederhergestellt."
           }
         },
         "el" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Επαναφέρθηκαν %@ αποθηκευμένες επιλογές για κρυφές/καρφιτσωμένες φωτογραφίες, Αγαπημένα και Παλαιότερα ταξίδια."
+            "value" : "Επαναφέρθηκαν %@ αποθηκευμένες επιλογές για κρυφές/καρφιτσωμένες φωτογραφίες, Αγαπημένα και χώρες από πριν το Travel Log."
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Restored %@ saved choices for hidden/pinned photos, Favorites and Earlier Travels."
+            "value" : "Restored %@ saved choices for hidden/pinned photos, Favorites and countries from before Travel Log."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Se restauraron %@ selecciones guardadas de fotos ocultas o fijadas, Favoritos y Viajes anteriores."
+            "value" : "Se restauraron %@ selecciones guardadas de fotos ocultas o fijadas, Favoritos y países de antes de Travel Log."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@ choix enregistrés pour les photos masquées ou épinglées, les Favoris et les Voyages antérieurs ont été restaurés."
+            "value" : "%@ choix enregistrés pour les photos masquées ou épinglées, les Favoris et les pays d’avant Travel Log ont été restaurés."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ripristinate %@ scelte salvate per foto nascoste o in evidenza, Preferiti e Viaggi precedenti."
+            "value" : "Ripristinate %@ scelte salvate per foto nascoste o in evidenza, Preferiti e paesi di prima di Travel Log."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "写真の非表示・固定、お気に入り、過去の旅行の設定%@件を復元しました。"
+            "value" : "写真の非表示・固定、お気に入り、Travel Log以前の国の設定%@件を復元しました。"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "숨김/고정 사진, 즐겨찾기, 이전 여행 선택 사항 %@개를 복원했어요."
+            "value" : "숨김/고정 사진, 즐겨찾기, Travel Log 이전 국가 선택 사항 %@개를 복원했어요."
           }
         },
         "nb" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Gjenopprettet %@ lagrede valg for skjulte/festede bilder, Favoritter og Tidligere reiser."
+            "value" : "Gjenopprettet %@ lagrede valg for skjulte/festede bilder, Favoritter og land fra før Travel Log."
           }
         },
         "nl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@ opgeslagen keuzes voor verborgen/vastgezette foto’s, Favorieten en Eerdere reizen hersteld."
+            "value" : "%@ opgeslagen keuzes voor verborgen/vastgezette foto’s, Favorieten en landen van vóór Travel Log hersteld."
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@ escolhas salvas de fotos ocultas/fixadas, Favoritos e Viagens anteriores restauradas."
+            "value" : "%@ escolhas salvas de fotos ocultas/fixadas, Favoritos e países de antes do Travel Log restauradas."
           }
         },
         "pt-PT" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Foram restauradas %@ escolhas guardadas de fotografias ocultas/fixadas, Favoritos e Viagens anteriores."
+            "value" : "Foram restauradas %@ escolhas guardadas de fotografias ocultas/fixadas, Favoritos e países de antes do Travel Log."
           }
         },
         "sv" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Återställde %@ sparade val för dolda/fästa bilder, Favoriter och Tidigare resor."
+            "value" : "Återställde %@ sparade val för dolda/fästa bilder, Favoriter och länder från före Travel Log."
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Gizli/sabitlenmiş fotoğraflar, Favoriler ve Önceki seyahatler için kaydedilmiş %@ seçim geri yüklendi."
+            "value" : "Gizli/sabitlenmiş fotoğraflar, Favoriler ve Travel Log öncesi ülkeler için kaydedilmiş %@ seçim geri yüklendi."
           }
         },
         "vi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Đã khôi phục %@ lựa chọn đã lưu cho ảnh ẩn/đã ghim, Mục yêu thích và Những chuyến đi trước đây."
+            "value" : "Đã khôi phục %@ lựa chọn đã lưu cho ảnh ẩn/đã ghim, Mục yêu thích và quốc gia trước Travel Log."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "已恢复 %@ 项已保存的选择（隐藏/置顶照片、个人收藏和过往足迹）。"
+            "value" : "已恢复 %@ 项已保存的选择（隐藏/置顶照片、个人收藏和使用 Travel Log 之前去过的国家）。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "已恢復 %@ 項已儲存的選擇（隱藏/置頂照片、個人收藏和過往足跡）。"
+            "value" : "已恢復 %@ 項已儲存的選擇（隱藏/置頂照片、個人收藏和使用 Travel Log 之前去過的國家）。"
           }
         }
       }
@@ -91676,109 +91678,109 @@
         "da" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Adgang til billeder er påkrævet. Giv adgang under iOS-indstillinger → Anonymitet & sikkerhed → Fotos → TravelLog."
+            "value" : "Adgang til billeder er påkrævet. Giv adgang under iOS-indstillinger → Anonymitet & sikkerhed → Fotos → Travel Log."
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Fotozugriff ist erforderlich. Erteilen Sie ihn unter iOS-Einstellungen → Datenschutz & Sicherheit → Fotos → TravelLog."
+            "value" : "Fotozugriff ist erforderlich. Erteilen Sie ihn unter iOS-Einstellungen → Datenschutz & Sicherheit → Fotos → Travel Log."
           }
         },
         "el" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Απαιτείται πρόσβαση στις φωτογραφίες. Παραχώρησέ την στις Ρυθμίσεις iOS → Απόρρητο → Φωτογραφίες → TravelLog."
+            "value" : "Απαιτείται πρόσβαση στις φωτογραφίες. Παραχώρησέ την στις Ρυθμίσεις iOS → Απόρρητο → Φωτογραφίες → Travel Log."
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "new",
-            "value" : "Photo access is required. Grant access in iOS Settings → Privacy → Photos → TravelLog."
+            "value" : "Photo access is required. Grant access in iOS Settings → Privacy → Photos → Travel Log."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Se requiere acceso a las fotos. Concédalo en Ajustes de iOS → Privacidad → Fotos → TravelLog."
+            "value" : "Se requiere acceso a las fotos. Concédalo en Ajustes de iOS → Privacidad → Fotos → Travel Log."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "L’accès aux photos est requis. Accordez-le dans Réglages iOS → Confidentialité → Photos → TravelLog."
+            "value" : "L’accès aux photos est requis. Accordez-le dans Réglages iOS → Confidentialité → Photos → Travel Log."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "È richiesto l’accesso alle foto. Concedilo in Impostazioni di iOS → Privacy → Foto → TravelLog."
+            "value" : "È richiesto l’accesso alle foto. Concedilo in Impostazioni di iOS → Privacy → Foto → Travel Log."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "写真へのアクセスが必要です。「iOS設定」→「プライバシー」→「写真」→「TravelLog」でアクセスを許可してください。"
+            "value" : "写真へのアクセスが必要です。「iOS設定」→「プライバシー」→「写真」→「Travel Log」でアクセスを許可してください。"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "사진 접근이 필요해요. iOS 설정 → 개인정보 보호 → 사진 → TravelLog에서 접근을 허용하세요."
+            "value" : "사진 접근이 필요해요. iOS 설정 → 개인정보 보호 → 사진 → Travel Log에서 접근을 허용하세요."
           }
         },
         "nb" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Bildetilgang kreves. Gi tilgang i iOS-innstillinger → Personvern og sikkerhet → Bilder → TravelLog."
+            "value" : "Bildetilgang kreves. Gi tilgang i iOS-innstillinger → Personvern og sikkerhet → Bilder → Travel Log."
           }
         },
         "nl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Fototoegang is vereist. Geef toegang via iOS-instellingen → Privacy en beveiliging → Foto’s → TravelLog."
+            "value" : "Fototoegang is vereist. Geef toegang via iOS-instellingen → Privacy en beveiliging → Foto’s → Travel Log."
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "O acesso às fotos é necessário. Conceda-o em Ajustes do iOS → Privacidade → Fotos → TravelLog."
+            "value" : "O acesso às fotos é necessário. Conceda-o em Ajustes do iOS → Privacidade → Fotos → Travel Log."
           }
         },
         "pt-PT" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "O acesso às fotografias é necessário. Conceda-o em Definições do iOS → Privacidade → Fotografias → TravelLog."
+            "value" : "O acesso às fotografias é necessário. Conceda-o em Definições do iOS → Privacidade → Fotografias → Travel Log."
           }
         },
         "sv" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Bildåtkomst krävs. Ge åtkomst i iOS Inställningar → Integritet och säkerhet → Bilder → TravelLog."
+            "value" : "Bildåtkomst krävs. Ge åtkomst i iOS Inställningar → Integritet och säkerhet → Bilder → Travel Log."
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Fotoğraf erişimi gereklidir. iOS Ayarlar → Gizlilik → Fotoğraflar → TravelLog yolundan izin verin."
+            "value" : "Fotoğraf erişimi gereklidir. iOS Ayarlar → Gizlilik → Fotoğraflar → Travel Log yolundan izin verin."
           }
         },
         "vi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Cần quyền truy cập ảnh. Hãy cấp quyền trong Cài đặt iOS → Quyền riêng tư → Ảnh → TravelLog."
+            "value" : "Cần quyền truy cập ảnh. Hãy cấp quyền trong Cài đặt iOS → Quyền riêng tư → Ảnh → Travel Log."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "需要照片访问权限。请前往 iOS“设置”→“隐私与安全性”→“照片”→ TravelLog 授予访问权限。"
+            "value" : "需要照片访问权限。请前往 iOS“设置”→“隐私与安全性”→“照片”→ Travel Log 授予访问权限。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "需要照片取用權限。請前往 iOS「設定」→「隱私權與安全性」→「照片」→ TravelLog 授予取用權限。"
+            "value" : "需要照片取用權限。請前往 iOS「設定」→「隱私權與安全性」→「照片」→ Travel Log 授予取用權限。"
           }
         }
       }

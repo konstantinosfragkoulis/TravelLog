@@ -435,7 +435,7 @@ final class LaunchCoordinator {
         case .notReady:
             state = .waitingForFirstUnlock
         case .retryable(let code):
-            fail(.retryable, Self.openFailureCode(code, freeBytes: environment.freeSpace(environment.paths.root)),
+            fail(.retryable, Self.openFailureCode(code, freeBytes: environment.immediateFreeSpace(environment.paths.root)),
                  origin: .launch)
         case .deterministic(let code):
             fail(.deterministic, code, origin: .launch)

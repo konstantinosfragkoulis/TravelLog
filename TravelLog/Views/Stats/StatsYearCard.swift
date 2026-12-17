@@ -60,9 +60,6 @@ struct StatsYearCard: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityHint(String(localized: "stats.this-year.first-recorded-row.hint", defaultValue: "Lists these countries, to mark any you had visited before Travel Log.", comment: "VoiceOver hint on the Stats This Year first visits row, which opens a list where countries can be marked as visited before the app."))
-                .sheet(isPresented: $reviewsFirstVisits) {
-                    FirstVisitsSheet(codes: reviewedFirstVisits)
-                }
             }
             if !overview.countriesThisYear.isEmpty {
                 StatsLinkRow(title: String(localized: "stats.countries.title", defaultValue: "Countries", comment: "Stats card title for the countries visited.")) {
@@ -73,6 +70,11 @@ struct StatsYearCard: View {
                 .padding(EdgeInsets(top: 11, leading: 16, bottom: 12, trailing: 16))
                 .overlay(alignment: .top) { hairline }
             }
+        }
+        // On the card, not the row: marking the last listed country removes
+        // the row, which would otherwise close the sheet under the user.
+        .sheet(isPresented: $reviewsFirstVisits) {
+            FirstVisitsSheet(codes: reviewedFirstVisits)
         }
     }
 

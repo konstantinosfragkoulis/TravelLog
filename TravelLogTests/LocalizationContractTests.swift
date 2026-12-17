@@ -65,7 +65,7 @@ struct LocalizationContractTests {
             "importError.backgroundTaskStart": "Could not start background task.",
             "importError.backgroundTaskResume": "Could not resume background task.",
             "importError.abandoned": "Import abandoned for more than 7 days; auto-cancelled on launch.",
-            "importError.permissionRevoked": "Photo access was revoked. Re-grant in iOS Settings → Privacy → Photos → TravelLog, then resume.",
+            "importError.permissionRevoked": "Photo access was revoked. Re-grant in iOS Settings → Privacy → Photos → Travel Log, then resume.",
             "importError.lowPowerMode": "Paused: Low Power Mode is enabled. Disable it (Settings → Battery → Low Power Mode) or plug in your iPhone, then resume.",
             "importError.thermal": "Paused: device is in a critical thermal state. Try again when it has cooled.",
             "importError.batchSaveFailed": "Could not save an imported photo batch.",

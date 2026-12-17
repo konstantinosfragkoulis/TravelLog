@@ -173,9 +173,9 @@ extension SettingsModel {
         } else {
             // Choices are named only when nothing else is new; otherwise they ride along like Visits.
             if preview.newChoices == 1 {
-                lines = [String(localized: "settings.data-import.preview.choices-only.one", defaultValue: "This file restores \(preview.newChoices, format: .number.grouping(.never)) saved choice for hidden/pinned photos, Favorites and Earlier Travels. It contains no new trips.", comment: "Import preview when the file only adds one saved choice and no trips.")]
+                lines = [String(localized: "settings.data-import.preview.choices-only.one", defaultValue: "This file restores \(preview.newChoices, format: .number.grouping(.never)) saved choice for hidden/pinned photos, Favorites and countries from before Travel Log. It contains no new trips.", comment: "Import preview when the file only adds one saved choice and no trips.")]
             } else {
-                lines = [String(localized: "settings.data-import.preview.choices-only.other", defaultValue: "This file restores \(preview.newChoices, format: .number.grouping(.never)) saved choices for hidden/pinned photos, Favorites and Earlier Travels. It contains no new trips.", comment: "Import preview when the file only adds multiple saved choices and no trips.")]
+                lines = [String(localized: "settings.data-import.preview.choices-only.other", defaultValue: "This file restores \(preview.newChoices, format: .number.grouping(.never)) saved choices for hidden/pinned photos, Favorites and countries from before Travel Log. It contains no new trips.", comment: "Import preview when the file only adds multiple saved choices and no trips.")]
             }
         }
         if preview.newHomeAreaRows > 0, preview.newTrips > 0 || preview.newStays > 0 {
@@ -315,9 +315,9 @@ extension SettingsModel {
             }
             if restoredChoices > 0 {
                 if restoredChoices == 1 {
-                    lines.append(String(localized: "settings.data-import.result.choices.one", defaultValue: "Restored \(restoredChoices, format: .number.grouping(.never)) saved choice for hidden/pinned photos, Favorites and Earlier Travels.", comment: "Trip-data import result for one restored saved choice."))
+                    lines.append(String(localized: "settings.data-import.result.choices.one", defaultValue: "Restored \(restoredChoices, format: .number.grouping(.never)) saved choice for hidden/pinned photos, Favorites and countries from before Travel Log.", comment: "Trip-data import result for one restored saved choice."))
                 } else {
-                    lines.append(String(localized: "settings.data-import.result.choices.other", defaultValue: "Restored \(restoredChoices, format: .number.grouping(.never)) saved choices for hidden/pinned photos, Favorites and Earlier Travels.", comment: "Trip-data import result for multiple restored saved choices."))
+                    lines.append(String(localized: "settings.data-import.result.choices.other", defaultValue: "Restored \(restoredChoices, format: .number.grouping(.never)) saved choices for hidden/pinned photos, Favorites and countries from before Travel Log.", comment: "Trip-data import result for multiple restored saved choices."))
                 }
             }
             if restoredRecords > 0 {

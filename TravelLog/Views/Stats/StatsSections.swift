@@ -182,7 +182,7 @@ private struct CountryEntryRow: View {
                     .accessibilityElement(children: .combine)
             }
         case .remembered(let code):
-            row(flag: code, name: StatsText.regionName(code), caption: Text("before TravelLog"), chevron: false)
+            row(flag: code, name: StatsText.regionName(code), caption: Text(String(localized: "before-travel-log.caption", defaultValue: "before Travel Log", comment: "Caption under a country in the country lists that was marked as visited before the user started using the app.")), chevron: false)
                 .accessibilityElement(children: .combine)
         }
     }
