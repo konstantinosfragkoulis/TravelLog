@@ -11,7 +11,7 @@
 //
 
 import SwiftUI
-import MapKit
+import CoreLocation
 
 struct FlightDetailSheet: View {
     enum Subject {
@@ -1267,47 +1267,44 @@ struct FlightDetailSheet: View {
 }
 
 /// The two ends and the great-circle route between them, through the
-/// user's stops: plain stations (smaller at the stops), the route line solid
-/// for a flight in the log and dashed for a suggestion.
+/// user's stops, over the bundled country outlines: plain stations (smaller
+/// at the stops), the route line solid for a flight in the log and dashed
+/// for a suggestion.
 private struct FlightArcMap: View {
     let from: CLLocationCoordinate2D
     let stops: [CLLocationCoordinate2D]
     let to: CLLocationCoordinate2D
     let isConfirmed: Bool
 
-    @Environment(\.self) private var environment
-
     var body: some View {
-        // MapKit resolves overlay colours on its render queue, and the
-        // theme's dynamic colours run a main-actor provider: resolve them
-        // here so the polylines get plain colours.
-        let casing = Color(AppTheme.routeCasing.resolve(in: environment))
-        let line = Color(AppTheme.routeLine.resolve(in: environment))
-        let route = [from] + stops + [to]
-        Map(initialPosition: .automatic, interactionModes: []) {
-            MapPolyline(coordinates: route, contourStyle: .geodesic)
-                .stroke(casing, style: StrokeStyle(lineWidth: 7, lineCap: .round, lineJoin: .round))
-            MapPolyline(coordinates: route, contourStyle: .geodesic)
-                .stroke(line, style: StrokeStyle(
-                    lineWidth: 3.5, lineCap: .round, lineJoin: .round, dash: isConfirmed ? [] : [7, 7]))
-            Annotation(String(), coordinate: from, anchor: .center) { station(size: 16, lineWidth: 3) }
-                .annotationTitles(.hidden)
-            ForEach(Array(stops.enumerated()), id: \.offset) { _, stop in
-                Annotation(String(), coordinate: stop, anchor: .center) { station(size: 11, lineWidth: 2.2) }
-                    .annotationTitles(.hidden)
+        let route = OutlineProjection.route(through: ([from] + stops + [to]).map { ($0.latitude, $0.longitude) })
+        GeometryReader { geometry in
+            let projection = OutlineProjection.fitting(
+                route.line, kind: .mercator, size: geometry.size,
+                insets: EdgeInsets(top: 28, leading: 32, bottom: 28, trailing: 32), minimumSpanDegrees: 6,
+                repeatsWorld: true)
+            ZStack {
+                OutlineLandView(projection: projection, showsBorders: true)
+                Canvas { context, _ in
+                    var path = Path()
+                    path.addLines(route.line.map { projection.point(latitude: $0.latitude, longitude: $0.longitude) })
+                    context.stroke(path, with: .color(AppTheme.routeCasing),
+                                   style: StrokeStyle(lineWidth: 7, lineCap: .round, lineJoin: .round))
+                    context.stroke(path, with: .color(AppTheme.routeLine), style: StrokeStyle(
+                        lineWidth: 3.5, lineCap: .round, lineJoin: .round, dash: isConfirmed ? [] : [7, 7]))
+                    for (index, station) in route.stations.enumerated() {
+                        let isEnd = index == 0 || index == route.stations.count - 1
+                        let lineWidth: CGFloat = isEnd ? 3 : 2.2
+                        let point = projection.point(latitude: station.latitude, longitude: station.longitude)
+                        let radius: CGFloat = isEnd ? 8 : 5.5
+                        context.fill(OutlineMap.circle(point, radius), with: .color(AppTheme.routeCasing))
+                        context.stroke(OutlineMap.circle(point, radius - lineWidth / 2),
+                                       with: .color(AppTheme.routeLine), lineWidth: lineWidth)
+                    }
+                }
             }
-            Annotation(String(), coordinate: to, anchor: .center) { station(size: 16, lineWidth: 3) }
-                .annotationTitles(.hidden)
         }
-        .mapStyle(.standard(elevation: .flat, emphasis: .muted, pointsOfInterest: .excludingAll))
         .allowsHitTesting(false)
         .accessibilityHidden(true)
-    }
-
-    private func station(size: CGFloat, lineWidth: CGFloat) -> some View {
-        Circle()
-            .fill(AppTheme.routeCasing)
-            .overlay(Circle().strokeBorder(AppTheme.routeLine, lineWidth: lineWidth))
-            .frame(width: size, height: size)
     }
 }

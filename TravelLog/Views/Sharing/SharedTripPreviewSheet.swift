@@ -8,7 +8,7 @@
 //  moves on and saves nothing. Nothing is written before Yes.
 //
 
-import MapKit
+import CoreLocation
 import SwiftUI
 
 /// Files opened from AirDrop, Messages, Mail, Files or Settings, waiting for
@@ -266,10 +266,13 @@ struct SharedTripPreviewSheet: View {
     }
 }
 
-/// The shared trip's places: destinations as markers, and a line only where
-/// the file says the sender's route ran unbroken.
+/// The shared trip's places over the bundled country outlines: destinations
+/// as stations that name themselves when tapped, and a line only where the
+/// file says the sender's route ran unbroken.
 struct SharedTripRouteMap: View {
     let trip: SharedTrip
+
+    @State private var selection: String?
 
     /// The lines the preview may draw. The sender's GPX and card break the
     /// route wherever evidence was removed or a line would cross a home, but
@@ -281,26 +284,35 @@ struct SharedTripRouteMap: View {
     }
 
     var body: some View {
-        let lines = Self.routeLines(for: trip)
         let stops = trip.destinations
-        Map(initialPosition: position, interactionModes: [.pan, .zoom]) {
-            ForEach(lines.indices, id: \.self) { index in
-                MapPolyline(coordinates: lines[index])
-                    .stroke(AppTheme.accent, lineWidth: 3)
-            }
-            ForEach(stops) { stay in
-                Marker(stay.placeName ?? "", coordinate: CLLocationCoordinate2D(
-                    latitude: stay.latitude, longitude: stay.longitude))
-                    .tint(AppTheme.cobaltFill)
+        let places = OutlineProjection.unwrapped(stops.map { ($0.latitude, $0.longitude) })
+        let marks = zip(stops, places).map { stay, place in
+            OutlineMapMark(id: stay.id.uuidString, latitude: place.latitude, longitude: place.longitude, style: .filled)
+        }
+        let arcs = Self.routeLines(for: trip).flatMap { line in
+            zip(line, line.dropFirst()).map {
+                OutlineMapArc(from: ($0.latitude, $0.longitude), to: ($1.latitude, $1.longitude), flights: 1)
             }
         }
-        .mapStyle(.standard(emphasis: .muted, pointsOfInterest: .excludingAll))
-    }
-
-    private var position: MapCameraPosition {
-        let points = trip.orderedPings.map { CLLocationCoordinate2D(latitude: $0.latitude, longitude: $0.longitude) }
-            + trip.stays.map { CLLocationCoordinate2D(latitude: $0.latitude, longitude: $0.longitude) }
-        guard let region = TripShareCardRenderer.region(covering: points) else { return .automatic }
-        return .region(region)
+        // A trip without destinations is framed by whatever else it holds.
+        let framed = places.isEmpty
+            ? OutlineProjection.unwrapped(trip.stays.map { ($0.latitude, $0.longitude) }
+                + trip.orderedPings.map { ($0.latitude, $0.longitude) })
+            : places
+        GeometryReader { geometry in
+            OutlineMap(
+                projection: .fitting(
+                    framed, kind: .mercator, size: geometry.size,
+                    insets: EdgeInsets(top: 36, leading: 36, bottom: 36, trailing: 36), minimumSpanDegrees: 6,
+                    repeatsWorld: true),
+                marks: marks, arcs: arcs, showsBorders: true, selection: $selection,
+                callout: { id in
+                    guard let stay = stops.first(where: { $0.id.uuidString == id }), let name = stay.placeName else { return nil }
+                    return (name, stay.isoCountryCode.map(StatsText.regionName) ?? "")
+                })
+        }
+        // The sheet names the countries and places in text below.
+        .accessibilityHidden(true)
+        .onChange(of: trip.id) { selection = nil }
     }
 }

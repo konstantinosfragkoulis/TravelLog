@@ -13,7 +13,6 @@
 //  with `ImageRenderer` at 3x.
 //
 
-import MapKit
 import SwiftUI
 import UIKit
 
@@ -429,19 +428,6 @@ enum TripShareCardRenderer {
         renderer.proposedSize = ProposedViewSize(TripShareCardContent.size)
         renderer.isOpaque = true
         return renderer.uiImage
-    }
-
-    /// A padded region around the points, dateline-safe.
-    static func region(covering points: [CLLocationCoordinate2D]) -> MKCoordinateRegion? {
-        guard !points.isEmpty else { return nil }
-        let lats = points.map(\.latitude)
-        guard let bounds = GeoMath.boundingLongitude(of: points.map(\.longitude)),
-              let minLat = lats.min(), let maxLat = lats.max() else { return nil }
-        let latSpan = min(170, max(0.05, (maxLat - minLat) * 1.5))
-        let lonSpan = min(355, max(0.05, bounds.span * 1.5))
-        return MKCoordinateRegion(
-            center: CLLocationCoordinate2D(latitude: (minLat + maxLat) / 2, longitude: bounds.center),
-            span: MKCoordinateSpan(latitudeDelta: latSpan, longitudeDelta: lonSpan))
     }
 }
 

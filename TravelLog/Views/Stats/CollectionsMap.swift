@@ -7,7 +7,7 @@
 //  main actor, then great-circle routes and plain station circles in a
 //  Canvas. A tapped station names itself in a glass callout; there are no
 //  labels at rest. Equal Earth for the world of routes, Mercator for a
-//  region of airports.
+//  region of airports, one flight or a received trip.
 //
 
 import MapKit
@@ -24,6 +24,9 @@ nonisolated struct OutlineProjection: Sendable, Equatable {
     let size: CGSize
     let scale: Double
     let offset: CGPoint
+    /// Mercator only: land goes on past the antimeridian, for places whose
+    /// longitudes run on past ±180 (`unwrapped`, `route`).
+    var repeatsWorld = false
 
     func point(latitude: Double, longitude: Double) -> CGPoint {
         place(Self.unit(kind, latitude: latitude, longitude: longitude))
@@ -37,7 +40,8 @@ nonisolated struct OutlineProjection: Sendable, Equatable {
     /// never closer than `minimumSpanDegrees` across, so one airport or a
     /// short hop still shows its coast. Without coordinates, the world.
     static func fitting(_ coordinates: [(latitude: Double, longitude: Double)], kind: Kind,
-                        size: CGSize, insets: EdgeInsets, minimumSpanDegrees: Double) -> OutlineProjection {
+                        size: CGSize, insets: EdgeInsets, minimumSpanDegrees: Double,
+                        repeatsWorld: Bool = false) -> OutlineProjection {
         let units = coordinates.map { unit(kind, latitude: $0.latitude, longitude: $0.longitude) }
         var box: CGRect
         if let first = units.first {
@@ -57,7 +61,7 @@ nonisolated struct OutlineProjection: Sendable, Equatable {
                                height: max(size.height - insets.top - insets.bottom, 1))
         let scale = min(available.width / box.width, available.height / box.height)
         let offset = CGPoint(x: available.midX - box.midX * scale, y: available.midY - box.midY * scale)
-        return OutlineProjection(kind: kind, size: size, scale: scale, offset: offset)
+        return OutlineProjection(kind: kind, size: size, scale: scale, offset: offset, repeatsWorld: repeatsWorld)
     }
 
     /// The unit plane: Equal Earth (Šavrič, Patterson and Jenny, 2018), or
@@ -111,6 +115,35 @@ nonisolated struct OutlineProjection: Sendable, Equatable {
             return (atan2(z, (x * x + y * y).squareRoot()) / rad, atan2(y, x) / rad)
         }
     }
+
+    /// `places` with each longitude taken the short way round from the one
+    /// before, so a set across the antimeridian stays together.
+    static func unwrapped(_ places: [(latitude: Double, longitude: Double)]) -> [(latitude: Double, longitude: Double)] {
+        var result: [(latitude: Double, longitude: Double)] = []
+        result.reserveCapacity(places.count)
+        for place in places {
+            let longitude = result.last.map {
+                $0.longitude + (place.longitude - $0.longitude).remainder(dividingBy: 360)
+            } ?? place.longitude
+            result.append((place.latitude, longitude))
+        }
+        return result
+    }
+
+    /// The great circles through `places` in order as one unwrapped line,
+    /// and where on it each place sits.
+    static func route(through places: [(latitude: Double, longitude: Double)], segments: Int = 48)
+        -> (line: [(latitude: Double, longitude: Double)], stations: [(latitude: Double, longitude: Double)]) {
+        guard let first = places.first else { return ([], []) }
+        var line = [first]
+        var stationIndices = [0]
+        for (from, to) in zip(places, places.dropFirst()) {
+            line += greatCircle(from: from, to: to, segments: segments).dropFirst()
+            stationIndices.append(line.count - 1)
+        }
+        let unwrapped = unwrapped(line)
+        return (unwrapped, stationIndices.map { unwrapped[$0] })
+    }
 }
 
 // MARK: - Land
@@ -130,6 +163,8 @@ enum OutlineLand {
     private nonisolated static func build(_ polygons: [CountryPolygonProvider.CountryPolygon],
                                           _ projection: OutlineProjection) -> Path {
         let frame = CGRect(origin: .zero, size: projection.size).insetBy(dx: -24, dy: -24)
+        // Whole turns of the world to draw; one unless the projection repeats.
+        let turns = projection.repeatsWorld && projection.kind == .mercator ? -2...2 : 0...0
         var path = Path()
         for country in polygons {
             if Task.isCancelled { return Path() }
@@ -144,9 +179,13 @@ enum OutlineLand {
                 ring.append(point)
                 bounds = bounds.union(CGRect(origin: point, size: .zero))
             }
-            guard ring.count >= 3, bounds.intersects(frame) else { continue }
-            path.addLines(ring)
-            path.closeSubpath()
+            guard ring.count >= 3 else { continue }
+            for turn in turns {
+                let shift = Double(turn) * 2 * .pi * projection.scale
+                guard bounds.offsetBy(dx: shift, dy: 0).intersects(frame) else { continue }
+                path.addLines(turn == 0 ? ring : ring.map { CGPoint(x: $0.x + shift, y: $0.y) })
+                path.closeSubpath()
+            }
         }
         return path
     }
@@ -159,6 +198,8 @@ enum OutlineLand {
 enum OutlineMapTint {
     static let water = Color(UIColor { $0.userInterfaceStyle == .dark ? UIColor(hex: 0x0E141B) : UIColor(hex: 0xC9D7E3) })
     static let land = Color(UIColor { $0.userInterfaceStyle == .dark ? UIColor(hex: 0x1C1F24) : UIColor(hex: 0xEEF0F2) })
+    /// Country borders and the coast, on the maps that draw them.
+    static let border = Color(UIColor { $0.userInterfaceStyle == .dark ? UIColor(hex: 0x3A4049) : UIColor(hex: 0xC2CAD2) })
     /// A station's hollow centre.
     static let station = Color(UIColor { $0.userInterfaceStyle == .dark ? UIColor(hex: 0x1C1C1E) : .white })
 }
@@ -200,6 +241,7 @@ struct OutlineMap: View {
     let projection: OutlineProjection
     let marks: [OutlineMapMark]
     var arcs: [OutlineMapArc] = []
+    var showsBorders = false
     @Binding var selection: String?
     /// The selected station's callout: its name and one line under it.
     let callout: (String) -> (title: String, detail: String)?
@@ -207,11 +249,9 @@ struct OutlineMap: View {
     var calloutTop: CGFloat = 10
     var calloutWidth: CGFloat = 240
 
-    @State private var land: Path?
-
     var body: some View {
         ZStack(alignment: .topLeading) {
-            OutlineLandLayer(land: land)
+            OutlineLandView(projection: projection, showsBorders: showsBorders)
             Canvas { context, _ in
                 draw(in: &context)
             }
@@ -233,11 +273,6 @@ struct OutlineMap: View {
             withAnimation(.easeOut(duration: 0.15)) {
                 selection = nearest(to: location)
             }
-        }
-        .task(id: projection) {
-            let path = await OutlineLand.path(for: projection)
-            guard !Task.isCancelled else { return }
-            land = path
         }
     }
 
@@ -308,22 +343,47 @@ struct OutlineMap: View {
     }
 }
 
+/// The water and land under a map, read for each new projection.
+struct OutlineLandView: View {
+    let projection: OutlineProjection
+    /// Outlines each country too: a map close enough to hold little coast
+    /// is otherwise one plain surface.
+    var showsBorders = false
+
+    @State private var land: Path?
+
+    var body: some View {
+        OutlineLandLayer(land: land, showsBorders: showsBorders)
+            .task(id: projection) {
+                let path = await OutlineLand.path(for: projection)
+                guard !Task.isCancelled else { return }
+                land = path
+            }
+    }
+}
+
 /// Water and land on their own layer, redrawn only when the outlines change.
 private struct OutlineLandLayer: View, Equatable {
     let land: Path?
+    let showsBorders: Bool
 
     var body: some View {
         Canvas { context, size in
             context.fill(Path(CGRect(origin: .zero, size: size)), with: .color(OutlineMapTint.water))
             if let land {
                 context.fill(land, with: .color(OutlineMapTint.land))
+                if showsBorders {
+                    context.stroke(land, with: .color(OutlineMapTint.border),
+                                   style: StrokeStyle(lineWidth: 0.75, lineJoin: .round))
+                }
             }
         }
         .accessibilityHidden(true)
     }
 }
 
-/// A station's name and one line under it, in the trip map's glass.
+/// A station's name and, when there is one, a line under it, in the trip
+/// map's glass.
 struct OutlineMapCallout: View {
     let title: String
     let detail: String
@@ -333,12 +393,14 @@ struct OutlineMapCallout: View {
             Text(verbatim: title)
                 .font(.subheadline.weight(.bold))
                 .lineLimit(2)
-            Text(verbatim: detail)
-                .font(.footnote)
-                .foregroundStyle(.secondary)
-                .monospacedDigit()
-                .lineLimit(1)
-                .minimumScaleFactor(0.8)
+            if !detail.isEmpty {
+                Text(verbatim: detail)
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .monospacedDigit()
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+            }
         }
         .padding(.horizontal, 12)
         .padding(.top, 8)
