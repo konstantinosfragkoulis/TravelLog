@@ -41,4 +41,27 @@ struct H3ServiceTests {
         // H3 cells are hexagons except 12 pentagons per resolution.
         #expect(boundary.count == 6 || boundary.count == 5)
     }
+
+    @Test("isValidCell is true exactly when the cell has a boundary")
+    func validityMatchesBoundary() {
+        var generator = SplitMix64(state: 21)
+        var inputs = ["", "0", "zz", "-1", "ffffffffffffffff", "8f2830828052d25", "0x86abc", "86abc"]
+        for _ in 0..<3_000 {
+            let lat = Double.random(in: -89.9...89.9, using: &generator)
+            let lon = Double.random(in: -180...180, using: &generator)
+            guard let cell = H3Service.cellIndex(latitude: lat, longitude: lon) else { continue }
+            inputs.append(cell)
+            // Corrupt one hex digit: mostly invalid cells, some still valid.
+            var digits = Array(cell)
+            let at = Int.random(in: 0..<digits.count, using: &generator)
+            digits[at] = Array("0123456789abcdef").randomElement(using: &generator)!
+            inputs.append(String(digits))
+            inputs.append(String(UInt64.random(in: 1...UInt64.max, using: &generator), radix: 16))
+        }
+        for input in inputs {
+            #expect(H3Service.isValidCell(input) == (H3Service.cellBoundary(for: input) != nil), "\(input)")
+        }
+        #expect(inputs.contains(where: H3Service.isValidCell))
+        #expect(inputs.contains(where: { !H3Service.isValidCell($0) }))
+    }
 }

@@ -74,6 +74,14 @@ enum H3Service {
 
     // MARK: - Cell Index → Boundary
 
+    /// True exactly when `cellBoundary(for:)` returns a boundary: a valid
+    /// cell always has one (five or six vertices), so the boundary itself
+    /// need not be built to know it can be drawn.
+    nonisolated static func isValidCell(_ hexString: String) -> Bool {
+        guard let rawValue = UInt64(hexString, radix: 16), rawValue != 0 else { return false }
+        return h3IsValid(rawValue) != 0
+    }
+
     /// Get the boundary vertices of an H3 cell for rendering as a map polygon.
     ///
     /// Returns an array of (latitude, longitude) pairs forming the hex boundary.

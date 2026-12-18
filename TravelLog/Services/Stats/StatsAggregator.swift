@@ -731,7 +731,7 @@ nonisolated enum StatsAggregator {
             return HexVisibility.isVisible(
                 h3Index: $0,
                 hidden: hiddenHexes,
-                isRenderable: { H3Service.cellBoundary(for: $0) != nil }
+                isRenderable: H3Service.isValidCell
             )
         })
         result.totalHexes = visibleCells.count
