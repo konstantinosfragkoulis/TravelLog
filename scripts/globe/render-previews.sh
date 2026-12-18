@@ -31,7 +31,7 @@ xcrun --sdk macosx swiftc -O -swift-version 6 -default-isolation MainActor \
     "$APP/Services/Geography/CountryPolygonProvider.swift"
 
 # A command-line tool's main bundle is its folder: the resources sit beside it.
-for resource in countries.geojson globe-day.ktx globe-night.ktx; do
+for resource in countries.geojson globe-day.ktxz globe-night.ktxz; do
     ln -sf "$APP/Resources/$resource" "$BUILD/$resource"
 done
 "$BUILD/GlobeHarness" "$OUT" "$CODES" ${ONLY:+"$ONLY"}

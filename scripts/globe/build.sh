@@ -1,5 +1,5 @@
 #!/bin/bash
-# Rebuilds the Stats globe's textures (TravelLog/Resources/globe-*.ktx) from
+# Rebuilds the Stats globe's textures (TravelLog/Resources/globe-*.ktxz) from
 # Natural Earth vectors (public domain): stylized, not photographic.
 #
 #   scripts/globe/build.sh WORK_DIR [--previews]
@@ -46,5 +46,5 @@ for style in ("slate", "ink"):
         image.save(f"{sys.argv[1]}/{style}/L{w}x{h}.png")
 PY
 
-python3 "$REPO/scripts/globe/pack_ktx.py" "$WORK/levels/slate" "$REPO/TravelLog/Resources/globe-day.ktx" --format ASTC8x8
-python3 "$REPO/scripts/globe/pack_ktx.py" "$WORK/levels/ink" "$REPO/TravelLog/Resources/globe-night.ktx" --format ASTC8x8
+python3 "$REPO/scripts/globe/pack_ktx.py" "$WORK/levels/slate" "$REPO/TravelLog/Resources/globe-day.ktxz" --format ASTC8x8
+python3 "$REPO/scripts/globe/pack_ktx.py" "$WORK/levels/ink" "$REPO/TravelLog/Resources/globe-night.ktxz" --format ASTC8x8
