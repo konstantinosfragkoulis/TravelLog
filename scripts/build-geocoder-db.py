@@ -907,6 +907,23 @@ def parse_gpb_to_wkb(gpb_blob: bytes) -> bytes:
     return gpb_blob[header_size:]
 
 
+# First byte of a compactly stored polygon (`geocoder_polygon_codec.py`).
+POLYGON_CODEC_MAGIC = 0xC7
+_POLYGON_CODEC = None
+
+
+def _polygon_codec():
+    global _POLYGON_CODEC
+    if _POLYGON_CODEC is None:
+        import importlib.util
+        spec = importlib.util.spec_from_file_location(
+            "geocoder_polygon_codec", Path(__file__).resolve().with_name("geocoder_polygon_codec.py"))
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        _POLYGON_CODEC = module
+    return _POLYGON_CODEC
+
+
 def decode_wkb_to_geojson(wkb_blob: bytes) -> dict:
     """
     Decode WKB (little or big endian) into a GeoJSON-shaped dict.
@@ -914,6 +931,9 @@ def decode_wkb_to_geojson(wkb_blob: bytes) -> dict:
     what GHS-FUA uses. Returns the same shape that simplify_geometry
     and encode_wkb operate on.
     """
+    if wkb_blob[:1] == bytes((POLYGON_CODEC_MAGIC,)):
+        # A shipped (packed) file: `geocoder_polygon_codec.py` restores the WKB.
+        wkb_blob = _polygon_codec().to_wkb(wkb_blob)
     if len(wkb_blob) < 5:
         raise ValueError("WKB too short")
     byte_order = wkb_blob[0]

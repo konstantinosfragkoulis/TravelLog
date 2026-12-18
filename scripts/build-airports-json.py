@@ -86,6 +86,7 @@ not ASCII are transliterated by `swift` with the transforms of
 """
 
 import argparse
+import importlib.util
 import csv
 import io
 import json
@@ -224,6 +225,19 @@ def write_records(records: list, out_path: Path) -> None:
         tmp_path.unlink(missing_ok=True)
     size_kb = out_path.stat().st_size / 1024
     print(f"Wrote {len(records)} airports → {out_path} ({size_kb:.0f} KB)")
+
+
+def _load_polygon_codec():
+    """`geocoder_polygon_codec.py`: the shipped geocoder stores most shapes
+    compactly; `to_wkb` turns any of its polygon blobs back into the WKB."""
+    spec = importlib.util.spec_from_file_location(
+        "geocoder_polygon_codec", Path(__file__).resolve().with_name("geocoder_polygon_codec.py"))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+to_wkb = _load_polygon_codec().to_wkb
 
 
 def parse_wkb(wkb: bytes) -> list:
@@ -392,7 +406,7 @@ def airport_islands(records: list, geocoder: Path) -> dict:
                 "AND island_rtree.min_lon <= ?2 AND island_rtree.max_lon >= ?2 "
                 "ORDER BY island.osm_id", (lat, lon)):
             if osm_id not in cache:
-                polygons = parse_wkb(wkb)
+                polygons = parse_wkb(to_wkb(wkb))
                 cache[osm_id] = (polygons, polygons_area_km2(polygons))
             polygons, area = cache[osm_id]
             if polygons_contain(polygons, lon, lat):

@@ -19,6 +19,10 @@ Covers:
   (checked before any file is written), the by-name lookup is compared with
   and without a country, and a failed or interrupted trim leaves no file at
   --output.
+- The compact polygon codec restores every encodable WKB byte for byte
+  (grid, off-grid exceptions, raw rings, signed zero, holes, MultiPolygon),
+  keeps anything else as WKB, rejects malformed compact blobs, and
+  ship-trim packs a fixture's polygon tables and verifies them decoded.
 - supplement-islands refuses an --output that aliases the baseline
   and publishes its output atomically.
 - Resolver dump comparisons reject ambiguous labels and mismatched probes.
@@ -29,6 +33,7 @@ Covers:
 """
 
 import contextlib
+from contextlib import closing
 import hashlib
 import importlib.util
 import io
@@ -61,6 +66,7 @@ st = _load_script("ship_trim_geocoder", "ship-trim-geocoder.py")
 si = _load_script("supplement_islands", "supplement-islands.py")
 cg = _load_script("compare_geocoder_dumps", "compare-geocoder-dumps.py")
 pn = _load_script("build_place_names", "build-place-names.py")
+pc = _load_script("geocoder_polygon_codec", "geocoder_polygon_codec.py")
 
 
 def _polygon_body(end: str, rings):
@@ -1418,6 +1424,190 @@ def test_shipped_country_layer_matches_its_audit():
           f"{audit['cities']:,}")
 
 
+# ---------------------------------------------------------------------------
+# geocoder_polygon_codec.py
+
+def _codec_wkb(polygons, multi=True):
+    if not multi:
+        return struct.pack("<BI", 1, 3) + _polygon_body("<", polygons[0])
+    parts = [struct.pack("<BII", 1, 6, len(polygons))]
+    for rings in polygons:
+        parts.append(struct.pack("<BI", 1, 3) + _polygon_body("<", rings))
+    return b"".join(parts)
+
+
+def test_polygon_codec_round_trips_byte_for_byte():
+    grid = [(12.9, 44.3), (13.0000001, 44.3), (13.0, 44.4), (12.9, 44.3)]
+    hole = [(12.95, 44.33), (12.96, 44.33), (12.96, 44.34), (12.95, 44.33)]
+    # One tile-cut vertex off the grid: kept raw in the exception list.
+    exception = [(-179.9, -16.5), (179.99999999991, -16.5), (179.9, -16.4), (-179.9, -16.5)]
+    # Mostly off the grid: the whole ring stays float64.
+    raw = [(0.1 / 3, 0.2 / 3), (0.4 / 3, 0.2 / 3), (0.4 / 3, 0.5 / 3), (0.1 / 3, 0.2 / 3)]
+    signed_zero = [(-0.0, 0.0), (1.0, -0.0), (1.0, 1.0), (-0.0, 0.0)]
+    shapes = [
+        _codec_wkb([[grid]], multi=False),
+        _codec_wkb([[grid, hole]], multi=False),
+        _codec_wkb([[grid], [exception], [raw], [signed_zero]]),
+    ]
+    for wkb in shapes:
+        compact = pc.encode(wkb)
+        assert compact is not None and compact[0] == pc.MAGIC and len(compact) < len(wkb)
+        assert pc.to_wkb(compact) == wkb
+        assert bg.decode_wkb_to_geojson(compact) == bg.decode_wkb_to_geojson(wkb)
+    modes = [ring for poly in pc.decode(pc.encode(shapes[2]))[1] for ring in poly]
+    assert [struct.pack("<d", v) for v in modes[3]] == [struct.pack("<d", v) for x, y in signed_zero for v in (x, y)]
+    assert pc.to_wkb(shapes[0]) == shapes[0], "WKB passes through"
+    print("✓ compact polygons restore their WKB byte for byte")
+
+
+def test_polygon_codec_keeps_unencodable_blobs_and_rejects_malformed():
+    grid = [(12.9, 44.3), (13.0, 44.3), (13.0, 44.4), (12.9, 44.3)]
+    big_endian = struct.pack(">BI", 0, 3) + _polygon_body(">", [grid])
+    point = struct.pack("<BIdd", 1, 1, 12.9, 44.3)
+    trailing = _codec_wkb([[grid]], multi=False) + b"\x00"
+    for blob in (big_endian, point, trailing, b"", b"\x01\x03"):
+        assert pc.encode(blob) is None, blob
+    compact = pc.encode(_codec_wkb([[grid]], multi=False))
+    for bad in (compact[:-1], compact + b"\x00", bytes([pc.MAGIC, 2]) + compact[2:],
+                compact[:2] + b"\x07" + compact[3:]):
+        try:
+            pc.decode(bad)
+        except ValueError:
+            continue
+        raise AssertionError(f"accepted malformed blob {bad!r}")
+    # Zero exceptions in an exception ring, and grid keys past 64 bits.
+    for bad in (bytes.fromhex("c7010301010102000000"),
+                bytes.fromhex("c70103010102" "00" "feffffffffffffffff01" "00" "02" "00")):
+        try:
+            pc.decode(bad)
+        except ValueError:
+            continue
+        raise AssertionError(f"accepted malformed blob {bad.hex()}")
+    print("✓ unencodable shapes stay WKB; malformed compact blobs are refused")
+
+
+def test_polygon_codec_refuses_an_aliased_output():
+    with tempfile.TemporaryDirectory() as tmp:
+        directory = Path(tmp)
+        source = directory / "Packed.sqlite"
+        _write_db(source, "CREATE TABLE admin1 (id INTEGER PRIMARY KEY, wkb BLOB);")
+        before = _sha(source)
+        aliases = [source, directory / "." / "Packed.sqlite"]
+        (directory / "link.sqlite").symlink_to(source)
+        aliases.append(directory / "link.sqlite")
+        if (directory / "packed.sqlite").exists():  # a case-insensitive volume
+            aliases.append(directory / "packed.sqlite")
+        for alias in aliases:
+            with _argv("--input", source, "--output", alias):
+                _expect_exit(pc.main)
+            assert source.exists() and _sha(source) == before, alias
+    print("✓ the packer refuses an --output that aliases its input")
+
+
+def test_polygon_codec_refuses_journals_and_reads_uri_names():
+    grid = [(12.9, 44.3), (13.0, 44.3), (13.0, 44.4), (12.9, 44.3)]
+    with tempfile.TemporaryDirectory() as tmp:
+        directory = Path(tmp)
+        source = directory / "src#1.sqlite"
+        _write_db(source, "CREATE TABLE admin1 (id INTEGER PRIMARY KEY, wkb BLOB);",
+                  [("INSERT INTO admin1 VALUES (1, ?)", (_codec_wkb([[grid]], multi=False),))])
+        # A sidecar name of the input is refused before anything is written.
+        for suffix in ("-wal", "-shm", "-journal"):
+            with _argv("--input", source, "--output", f"{source}{suffix}"):
+                _expect_exit(pc.main)
+            assert not Path(f"{source}{suffix}").exists()
+        # A "#" in the name opens that file, not the name before it.
+        output = directory / "packed.sqlite"
+        with _argv("--input", source, "--output", output):
+            pc.main()
+        assert not (directory / "src").exists()
+        with closing(sqlite3.connect(output)) as packed:
+            (blob,) = packed.execute("SELECT wkb FROM admin1").fetchone()
+        assert pc.is_compact(blob)
+        # An input WAL with frames, or an old output's, is refused.
+        Path(f"{source}-wal").write_bytes(b"frames")
+        with _argv("--input", source, "--output", directory / "other.sqlite"):
+            _expect_exit(pc.main)
+        Path(f"{source}-wal").unlink()
+        Path(f"{output}-wal").write_bytes(b"frames")
+        before = _sha(output)
+        with _argv("--input", source, "--output", output):
+            _expect_exit(pc.main)
+        assert _sha(output) == before
+        # A hard-linked input: its WAL would sit under the other name.
+        os.link(source, directory / "alias.sqlite")
+        with _argv("--input", directory / "alias.sqlite", "--output", directory / "other.sqlite"):
+            _expect_exit(pc.main)
+        (directory / "alias.sqlite").unlink()
+        # ship-trim takes the same guard before its cleanup can run: a WAL of
+        # the master named as --output survives a refused run.
+        wal = Path(f"{source}-wal")
+        wal.write_bytes(b"")
+        with _argv("--master", source, "--output", wal):
+            _expect_exit(st.main)
+        assert wal.exists()
+        wal.unlink()
+    print("✓ the packer and ship-trim refuse sidecar outputs, hard links and outstanding journals, "
+          "and open URI-like names")
+
+
+def test_trim_round_trip_check_catches_a_corrupt_row():
+    grid = [(12.9, 44.3), (13.0, 44.3), (13.0, 44.4), (12.9, 44.3)]
+    wkbs = {k: _codec_wkb([[[(x + k, y) for x, y in grid]]]) for k in range(1, 6)}
+    real_encode = pc.encode
+    with tempfile.TemporaryDirectory() as tmp:
+        directory = Path(tmp)
+        master = directory / "master.sqlite"
+        _write_db(master, """
+            CREATE TABLE build_meta (key TEXT PRIMARY KEY, value TEXT);
+            CREATE TABLE country (id INTEGER PRIMARY KEY, iso_country TEXT, source_iso TEXT, wkb BLOB);
+        """, [("INSERT INTO build_meta VALUES (?, ?)", ("built", "test"))]
+            + [("INSERT INTO country VALUES (?, 'ZZ', 'ZZ', ?)", (k, v)) for k, v in wkbs.items()])
+        os.chmod(master, 0o444)
+        output = directory / "ship.sqlite"
+
+        def corrupt_one(wkb):
+            compact = real_encode(wkb)
+            # The fourth shape's last coordinate moves one grid step.
+            if wkb == wkbs[4]:
+                compact = compact[:-1] + bytes([compact[-1] ^ 0x02])
+            return compact
+
+        with _patched(st.codec, "encode", corrupt_one), _patched(st, "verify", lambda *a, **k: 0), \
+                _argv("--master", master, "--output", output, "--points", 10):
+            _expect_exit(st.main)
+        assert not output.exists()
+    print("✓ ship-trim refuses a packed row that does not decode to the master's WKB")
+
+
+def test_trim_packs_polygons_and_verifies_them_decoded():
+    grid = [(12.9, 44.3), (13.0, 44.3), (13.0, 44.4), (12.9, 44.3)]
+    off = [(12.9, 44.3), (13.000000000003, 44.3), (13.0, 44.4), (12.9, 44.3)]
+    wkbs = {1: _codec_wkb([[grid]], multi=False), 2: _codec_wkb([[grid], [off]])}
+    with tempfile.TemporaryDirectory() as tmp:
+        directory = Path(tmp)
+        master = directory / "master.sqlite"
+        _write_db(master, """
+            CREATE TABLE build_meta (key TEXT PRIMARY KEY, value TEXT);
+            CREATE TABLE country (id INTEGER PRIMARY KEY, iso_country TEXT, source_iso TEXT, wkb BLOB);
+        """, [("INSERT INTO build_meta VALUES (?, ?)", ("built", "test"))]
+            + [("INSERT INTO country VALUES (?, 'ZZ', 'ZZ', ?)", (k, v)) for k, v in wkbs.items()])
+        os.chmod(master, 0o444)
+        output = directory / "ship.sqlite"
+        with _patched(st, "verify", lambda *a, **k: 0), \
+                _argv("--master", master, "--output", output, "--points", 10):
+            st.main()
+        conn = sqlite3.connect(output)
+        stored = dict(conn.execute("SELECT id, wkb FROM country"))
+        codec_meta = conn.execute(
+            "SELECT value FROM build_meta WHERE key = ?", (st.POLYGON_CODEC_KEY,)).fetchone()
+        conn.close()
+        assert codec_meta == (f"compact-v{pc.VERSION}",), codec_meta
+        assert all(pc.is_compact(blob) for blob in stored.values())
+        assert {k: pc.to_wkb(v) for k, v in stored.items()} == wkbs
+    print("✓ ship-trim packs polygon tables losslessly")
+
+
 if __name__ == "__main__":
     test_fua_name_corrections_rename_only_names()
     test_fua_stay_country_follows_the_country_layer()
@@ -1448,6 +1638,12 @@ if __name__ == "__main__":
     test_trim_failed_run_leaves_no_output()
     test_trim_success_replaces_output_atomically()
     test_trim_refuses_master_aliases()
+    test_polygon_codec_round_trips_byte_for_byte()
+    test_polygon_codec_keeps_unencodable_blobs_and_rejects_malformed()
+    test_trim_packs_polygons_and_verifies_them_decoded()
+    test_polygon_codec_refuses_an_aliased_output()
+    test_polygon_codec_refuses_journals_and_reads_uri_names()
+    test_trim_round_trip_check_catches_a_corrupt_row()
     test_supplement_refuses_baseline_aliases()
     test_supplement_success_publishes_complete_output()
     test_supplement_failure_keeps_inputs_and_earlier_output()

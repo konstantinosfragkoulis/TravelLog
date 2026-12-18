@@ -200,6 +200,13 @@ struct WKBPolygonParseTests {
         #expect(WKBPolygon(data: Data(truncated)) == nil)
     }
 
+    @Test("a byte after the geometry is rejected, for a Polygon and a MultiPolygon",
+          arguments: [simpleSquareWKB(), multiPolygonWKB()])
+    func trailingByteRejected(_ blob: Data) {
+        #expect(WKBPolygon(data: blob) != nil)
+        #expect(WKBPolygon(data: blob + Data([0])) == nil)
+    }
+
     @Test("a blob truncated right after num_rings (no point-count word) yields nil")
     func truncatedAfterRingCountRejected() {
         var d = Data()

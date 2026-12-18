@@ -28,10 +28,12 @@ unknown gap 7d, return window 12h, dwell floor 30min, trailing window
 (discs never change D*).
 """
 import argparse
+import importlib.util
 import math
 import os
 import sqlite3
 import struct
+from pathlib import Path
 from collections import defaultdict
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -49,6 +51,19 @@ LINK_KM = 1.0
 DISC_FLOOR_KM = 1.0
 
 # ---------------------------------------------------------------- geometry
+
+def _load_polygon_codec():
+    """`geocoder_polygon_codec.py`: the shipped geocoder stores most shapes
+    compactly; `to_wkb` turns any of its polygon blobs back into the WKB."""
+    spec = importlib.util.spec_from_file_location(
+        "geocoder_polygon_codec", Path(__file__).resolve().with_name("geocoder_polygon_codec.py"))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+to_wkb = _load_polygon_codec().to_wkb
+
 
 def parse_wkb(data):
     pos = [0]
@@ -166,7 +181,7 @@ def resolve_seed(lat, lon):
         db.close()
     best = None
     for uc_id, name, area, wkb in rows:
-        polys = parse_wkb(wkb)
+        polys = parse_wkb(to_wkb(wkb))
         probe = Seed(polys, area, name or f"#{uc_id}", lat, lon)
         if probe.contains(lat, lon) and (best is None or area < best[0]):
             best = (area, uc_id, name, polys)

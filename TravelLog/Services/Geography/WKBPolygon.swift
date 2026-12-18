@@ -14,7 +14,9 @@ import CoreLocation
 /// `nonisolated` because under Swift 6 default-Main isolation a plain
 /// `struct` here would be @MainActor — preventing access from
 /// `GeocodeResolver`'s actor context.
-/// The build pipeline emits little-endian WKB.
+/// The build pipeline emits little-endian WKB; the shipped file stores most
+/// shapes in a lossless compact form (`decodeCompact`) that decodes to the
+/// same coordinates, bit for bit.
 /// PIP uses planar ray-casting; source polygon-edge uncertainty exceeds projection error at this scale.
 nonisolated struct WKBPolygon {
 
@@ -50,6 +52,115 @@ nonisolated struct WKBPolygon {
     }
 
     init?(data: Data) {
+        let parsed = data.first == Self.compactMagic ? Self.decodeCompact(data) : Self.decodeWKB(data)
+        guard let r = parsed else { return nil }
+        self.rings = r
+        self.ringBounds = r.map { poly in poly.map { RingBounds(ring: $0) } }
+    }
+
+    /// The first byte of the shipped file's compact polygons
+    /// (`scripts/geocoder_polygon_codec.py`); WKB starts with 0x00 or 0x01.
+    static let compactMagic: UInt8 = 0xC7
+
+    /// Decodes the compact form: per ring either 1e-7 degree grid deltas
+    /// (zigzag LEB128 varints, `Double(k) / 1e7`, bit for bit the value the
+    /// WKB held, with listed exceptions stored raw) or raw float64s. Every
+    /// read is bounds-checked; anything malformed, unknown or trailing is
+    /// nil, like a truncated WKB blob.
+    private static func decodeCompact(_ data: Data) -> [[[CLLocationDegrees]]]? {
+        data.withUnsafeBytes { raw -> [[[CLLocationDegrees]]]? in
+            let count = raw.count
+            guard count >= 3, raw[1] == 1, raw[2] == 3 || raw[2] == 6 else { return nil }
+            let isPolygon = raw[2] == 3
+            var offset = 3
+            func varint() -> UInt64? {
+                var value: UInt64 = 0
+                var shift: UInt64 = 0
+                while offset < count, shift < 64 {
+                    let byte = raw[offset]
+                    offset += 1
+                    let bits = UInt64(byte & 0x7F)
+                    guard shift < 63 || bits <= 1 else { return nil }
+                    value |= bits << shift
+                    if byte & 0x80 == 0 { return value }
+                    shift += 7
+                }
+                return nil
+            }
+            func float64() -> Double? {
+                guard offset + 8 <= count else { return nil }
+                let bits = raw.loadUnaligned(fromByteOffset: offset, as: UInt64.self)
+                offset += 8
+                return Double(bitPattern: UInt64(littleEndian: bits))
+            }
+            // A count larger than the bytes left is corrupt (every element
+            // takes at least one byte); also bounds each reservation.
+            func boundedCount() -> Int? {
+                guard let value = varint(), value > 0, value <= UInt64(count - offset) else { return nil }
+                return Int(value)
+            }
+            guard let polygonCount = boundedCount(), !isPolygon || polygonCount == 1 else { return nil }
+            var polygons: [[[CLLocationDegrees]]] = []
+            polygons.reserveCapacity(polygonCount)
+            for _ in 0..<polygonCount {
+                guard let ringCount = boundedCount() else { return nil }
+                var rings: [[CLLocationDegrees]] = []
+                rings.reserveCapacity(ringCount)
+                for _ in 0..<ringCount {
+                    guard let vertices = boundedCount(), offset < count else { return nil }
+                    let mode = raw[offset]
+                    offset += 1
+                    let values = 2 * vertices
+                    var ring = [CLLocationDegrees]()
+                    switch mode {
+                    case 1:
+                        guard offset + 8 * values <= count else { return nil }
+                        ring.reserveCapacity(values)
+                        for _ in 0..<values {
+                            guard let value = float64() else { return nil }
+                            ring.append(value)
+                        }
+                    case 0, 2:
+                        var exceptions: [(index: Int, value: Double)] = []
+                        if mode == 2 {
+                            guard let exceptionCount = boundedCount() else { return nil }
+                            exceptions.reserveCapacity(exceptionCount)
+                            for _ in 0..<exceptionCount {
+                                guard let index = varint(), index < UInt64(values),
+                                      exceptions.last.map({ UInt64($0.index) < index }) ?? true,
+                                      let value = float64() else { return nil }
+                                exceptions.append((Int(index), value))
+                            }
+                        }
+                        // Each value takes at least one byte.
+                        guard values <= count - offset else { return nil }
+                        ring.reserveCapacity(values)
+                        var x: Int64 = 0, y: Int64 = 0
+                        for _ in 0..<vertices {
+                            guard let dx = varint(), let dy = varint() else { return nil }
+                            // A key past Int64 is corrupt: refused, never wrapped.
+                            let nextX = x.addingReportingOverflow(Int64(bitPattern: (dx >> 1) ^ (0 &- (dx & 1))))
+                            let nextY = y.addingReportingOverflow(Int64(bitPattern: (dy >> 1) ^ (0 &- (dy & 1))))
+                            guard !nextX.overflow, !nextY.overflow else { return nil }
+                            x = nextX.partialValue
+                            y = nextY.partialValue
+                            ring.append(Double(x) / 1e7)
+                            ring.append(Double(y) / 1e7)
+                        }
+                        for exception in exceptions { ring[exception.index] = exception.value }
+                    default:
+                        return nil
+                    }
+                    rings.append(ring)
+                }
+                polygons.append(rings)
+            }
+            return offset == count ? polygons : nil
+        }
+    }
+
+    /// Little-endian WKB Polygon or MultiPolygon.
+    private static func decodeWKB(_ data: Data) -> [[[CLLocationDegrees]]]? {
         guard data.count >= 5 else { return nil }
         var offset = 0
         let parsed: [[[CLLocationDegrees]]]? = data.withUnsafeBytes { raw -> [[[CLLocationDegrees]]]? in
@@ -124,10 +235,8 @@ nonisolated struct WKBPolygon {
                 return nil
             }
         }
-
-        guard let r = parsed else { return nil }
-        self.rings = r
-        self.ringBounds = r.map { poly in poly.map { RingBounds(ring: $0) } }
+        // Bytes past the geometry are damage, as in the compact form.
+        return offset == data.count ? parsed : nil
     }
 
     /// Mean Earth radius, kilometres (IUGG R1).

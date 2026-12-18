@@ -25,6 +25,10 @@ representative point and the R*Tree box, and never decodes `neighborhood.wkb`.
   a trimmed file. A trimmed file carries `build_meta.ship_trim_applied` and
   this script refuses it as a master.
 - Only the listed drops are applied; an unknown future column survives.
+- Polygon blobs (country, admin1, fua, urban_centre, island) are stored in
+  the lossless compact form of `geocoder_polygon_codec.py`, which the app
+  decodes to the same coordinates bit for bit; a shape it cannot encode
+  exactly stays WKB. `build_meta.polygon_codec` names the form.
 - The five small indexes (`fua_iso_idx`, `fua_stay_iso_idx`, `fua_pop_idx`,
   `admin1_iso_idx`, `urban_centre_country_idx`) stay; they cost under 0.1 MB.
   The nearby-FUA statement no longer lets `fua_stay_iso_idx` drive its plan
@@ -37,7 +41,8 @@ The statements are extracted from `GeocodeResolver.swift` at run time, so the
 check follows the app. Each is executed against master and output for a fixed
 seeded sample (jittered city coordinates, uniform global points, a dateline
 band, by-name and admin-code lookups) and the full ordered row lists are
-compared. By-name lookups run in both app shapes, without a country and
+compared, polygon blobs as the WKB they decode to; every polygon row is
+also checked to decode to the master's WKB byte for byte. By-name lookups run in both app shapes, without a country and
 scoped to the sampled city's own country. A statement this script does not
 know how to bind is an error, not a skip, and so is a rule whose parameter
 count differs from the statement's highest `?N`; both are checked before any
@@ -75,6 +80,19 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
 RESOLVER = REPO / "TravelLog" / "Services" / "Geography" / "GeocodeResolver.swift"
+
+
+def _load_polygon_codec():
+    import importlib.util
+    spec = importlib.util.spec_from_file_location(
+        "geocoder_polygon_codec", Path(__file__).resolve().with_name("geocoder_polygon_codec.py"))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+codec = _load_polygon_codec()
+POLYGON_CODEC_KEY = "polygon_codec"
 
 DROP_INDEXES = [
     "city_iso_idx",
@@ -248,7 +266,8 @@ def validated_statements() -> dict[str, str]:
 
 
 def open_read_only(path: Path) -> sqlite3.Connection:
-    return sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+    # as_uri escapes characters SQLite would read as URI syntax ("#", "?").
+    return sqlite3.connect(Path(path).resolve().as_uri() + "?mode=ro", uri=True)
 
 
 def table_columns(db: sqlite3.Connection, table: str) -> set[str]:
@@ -276,8 +295,12 @@ def trim(master: Path, output: Path, master_sha: str) -> None:
         db.execute(
             "INSERT OR REPLACE INTO build_meta(key, value) VALUES (?, ?)",
             (TRIM_MARKER, f"master_sha256={master_sha}"))
+        db.execute(
+            "INSERT OR REPLACE INTO build_meta(key, value) VALUES (?, ?)",
+            (POLYGON_CODEC_KEY, f"compact-v{codec.VERSION}"))
         stamp_licence(db)
         db.commit()
+        codec.pack_connection(db)
         db.execute("PRAGMA journal_mode=DELETE")
         db.execute("VACUUM")
         result = db.execute("PRAGMA integrity_check").fetchone()[0]
@@ -319,7 +342,10 @@ def verify(master: Path, output: Path, points: int,
 
         def compare(label: str, name: str, params: tuple) -> None:
             rows_a = a.execute(statements[name], params).fetchall()
-            rows_b = b.execute(statements[name], params).fetchall()
+            # Polygons are compared as the WKB they decode to: byte for byte.
+            rows_b = [tuple(codec.to_wkb(value) if codec.is_compact(value) else value
+                            for value in row)
+                      for row in b.execute(statements[name], params).fetchall()]
             if rows_a:
                 nonempty[label] += 1
             if rows_a != rows_b:
@@ -372,6 +398,12 @@ def build(master: Path, output: Path, points: int) -> None:
     try:
         trim(master, candidate, master_sha)
         failures = verify(master, candidate, points, statements)
+        with closing(open_read_only(master)) as original, \
+                closing(open_read_only(candidate)) as packed:
+            unpacked = codec.check_round_trip(original, packed)
+        if unpacked:
+            print(f"  ERROR: {unpacked} polygons do not decode to the master's WKB")
+            failures += unpacked
         if sha256_of(master) != master_sha:
             sys.exit("ERROR: master changed during the run; output deleted")
         if failures:
@@ -395,11 +427,9 @@ def main() -> None:
     args = parser.parse_args()
 
     master, output = args.master.resolve(), args.output.resolve()
-    if output == master or (output.exists() and master.exists()
-                            and os.path.samefile(master, output)):
-        sys.exit("ERROR: --output must differ from --master")
-    if output.is_dir():
-        sys.exit(f"ERROR: --output is a directory: {output}")
+    # Before anything can be removed: --output names neither the master nor
+    # one of its sidecars, and neither file has a journal holding changes.
+    codec.refuse_unsafe_paths(master, output, "--master")
     # --output is now known not to be the master, so a failed run may delete
     # it: an earlier candidate left there would otherwise be copied as if this
     # run had verified it.
