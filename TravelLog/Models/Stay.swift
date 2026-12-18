@@ -603,46 +603,6 @@ extension Stay {
         let transit = StayCategory.transit.rawValue
         return #Predicate<Stay> { $0.categoryRaw == transit }
     }
-
-    /// Hands `body` the matching rows one page at a time, each page fetched by
-    /// its own short-lived context, so the caller never holds more than
-    /// `pageSize` materialized rows. For the widget extension: 10,000 visited
-    /// stays fetched at once measured about 23 MB against its ~30 MB budget,
-    /// paged about 1.4 MB (0.4 s; 40,000 stays take about 3 s because every
-    /// offset page re-sorts). `body` must copy the scalars it needs and keep no row.
-    /// A row inserted or deleted by the app between pages can shift the window
-    /// by one row; the aggregates built on this are sets and per-hex means, so
-    /// the next timeline reload corrects it. A failed page throws; callers
-    /// must discard the partial aggregate. `beforePage` runs before each page
-    /// fetch (a test checkpoint).
-    nonisolated static func forEachPage(
-        matching predicate: Predicate<Stay>,
-        propertiesToFetch: [PartialKeyPath<Stay>],
-        in container: ModelContainer,
-        pageSize: Int = 2_000,
-        beforePage: () throws -> Void = {},
-        _ body: ([Stay]) -> Void
-    ) throws {
-        var offset = 0
-        while true {
-            try beforePage()
-            let fetched = try autoreleasepool {
-                let context = ModelContext(container)
-                context.autosaveEnabled = false
-                var descriptor = FetchDescriptor<Stay>(
-                    predicate: predicate,
-                    sortBy: [SortDescriptor(\.startTime), SortDescriptor(\.id)])
-                descriptor.propertiesToFetch = propertiesToFetch
-                descriptor.fetchOffset = offset
-                descriptor.fetchLimit = pageSize
-                let page = try context.fetch(descriptor)
-                body(page)
-                return page.count
-            }
-            offset += fetched
-            if fetched < pageSize { return }
-        }
-    }
 }
 
 // MARK: - Widget store reads (app + widget)
@@ -680,31 +640,33 @@ extension Stay {
         let hexCount: Int
     }
 
-    /// Paged, scalar-only reads: the widget extension runs under a tight
-    /// (~30 MB) budget, and visited stays include every home and routine
-    /// dwell. Fetching them in one array measured about 23 MB at 10,000
-    /// stays (jetsam: a blank or stale tile); paging keeps
-    /// only the aggregates. Throws when any read fails, including a later
-    /// page, so no partial count is ever returned.
+    /// Scalar-only keyset pages (`ModelContainer.forEachScalarPage`): visited
+    /// stays include every home and routine dwell, and this runs in the app
+    /// after every relevant store flush, so it reads only the columns it
+    /// counts, never whole rows, and no page re-reads the ones before it.
+    /// Throws when any read fails, including a later page, so no partial
+    /// count is ever returned.
     nonisolated static func widgetTravelStats(
         in container: ModelContainer, pageSize: Int = 2_000
     ) throws -> WidgetTravelStats {
         var countryCodes = Set<String>()
         var realHexes = Set<String>()
         var cities = CityCountAccumulator()
-        try forEachPage(
+        try container.forEachScalarPage(
+            Stay.self,
+            columns: [\.isoCountryCode, \.h3IndexRes6, \.centroidLatitude, \.centroidLongitude],
             matching: visitedCategoriesPredicate(),
-            propertiesToFetch: [\.isoCountryCode, \.h3IndexRes6, \.centroidLatitude, \.centroidLongitude],
-            in: container,
+            orderedBy: [\.startTime, \.id],
             pageSize: pageSize,
             beforePage: { try WidgetStoreRead.check(.visitedPage) }
-        ) { page in
-            for stay in page {
-                if let code = stay.isoCountryCode { countryCodes.insert(code) }
-                if !stay.h3IndexRes6.isEmpty { realHexes.insert(stay.h3IndexRes6) }
+        ) { rows in
+            for row in rows {
+                let hex = String(sqlValue: row[1]) ?? ""
+                if let code = String?(sqlValue: row[0]) ?? nil { countryCodes.insert(code) }
+                if !hex.isEmpty { realHexes.insert(hex) }
                 cities.add(
-                    h3IndexRes6: stay.h3IndexRes6,
-                    latitude: stay.centroidLatitude, longitude: stay.centroidLongitude)
+                    h3IndexRes6: hex,
+                    latitude: Double(sqlValue: row[2]) ?? 0, longitude: Double(sqlValue: row[3]) ?? 0)
             }
         }
 
@@ -723,24 +685,25 @@ extension Stay {
         try WidgetStoreRead.check(.airborneStays)
         let airborne = try HexVisibility.airborneStayIDs(in: context)
         var transit: [HexVisibility.TransitStay] = []
-        try forEachPage(
+        try container.forEachScalarPage(
+            Stay.self,
+            columns: [\.id, \.h3IndexRes6],
             matching: transitCategoryPredicate(),
-            propertiesToFetch: [\.id, \.h3IndexRes6],
-            in: container,
+            orderedBy: [\.startTime, \.id],
             pageSize: pageSize,
             beforePage: { try WidgetStoreRead.check(.transitPage) }
-        ) { page in
-            for stay in page {
+        ) { rows in
+            for row in rows {
                 transit.append(HexVisibility.TransitStay(
-                    h3Index: stay.h3IndexRes6,
-                    isAirborne: airborne.contains(stay.id)
+                    h3Index: String(sqlValue: row[1]) ?? "",
+                    isAirborne: UUID(sqlValue: row[0]).map { airborne.contains($0) } ?? false
                 ))
             }
         }
 
         let hidden = HexVisibility.hiddenHexes(transit: transit, realHexes: realHexes)
         // Paged and `h3Index` only: a long history holds tens of thousands of
-        // HexVisit rows and this extension's budget is ~30 MB. Same number as
+        // HexVisit rows. Same number as
         // `HexVisibility.isVisible` with `isRenderable: { _ in true }`: the
         // widget target doesn't link H3, so it can't apply the drop-from-both
         // renderability arm. Accepted — it only diverges

@@ -2,9 +2,10 @@
 //  StayPagedScanTests.swift
 //  TravelLogTests
 //
-//  `Stay.forEachPage` is how the widget extension reads visited and transit
-//  stays under its memory budget. These pin that paging visits every matching
-//  row exactly once and that the paged aggregates equal the one-array ones.
+//  `ModelContainer.forEachScalarPage` is how the widget snapshot reads
+//  visited and transit stays: scalar columns in keyset pages. These pin that
+//  paging visits every matching row exactly once, in one global order, and
+//  that the paged aggregates equal the one-array ones.
 //
 
 import Foundation
@@ -51,12 +52,12 @@ struct StayPagedScanTests {
         var seen: [UUID] = []
         var starts: [Date] = []
         var pages = 0
-        try Stay.forEachPage(
-            matching: Stay.visitedCategoriesPredicate(),
-            propertiesToFetch: [\.startTime], in: container, pageSize: 50
-        ) { page in
-            seen.append(contentsOf: page.map(\.id))
-            starts.append(contentsOf: page.map(\.startTime))
+        try container.forEachScalarPage(
+            Stay.self, columns: [\.id, \.startTime], matching: Stay.visitedCategoriesPredicate(),
+            orderedBy: [\.startTime, \.id], pageSize: 50
+        ) { rows in
+            seen.append(contentsOf: rows.compactMap { UUID(sqlValue: $0[0]) })
+            starts.append(contentsOf: rows.compactMap { Date(sqlValue: $0[1]) })
             pages += 1
         }
         #expect(pages == 3)
@@ -77,17 +78,18 @@ struct StayPagedScanTests {
         var countries = Set<String>()
         var hexes = Set<String>()
         var cities = Stay.CityCountAccumulator()
-        try Stay.forEachPage(
-            matching: Stay.visitedCategoriesPredicate(),
-            propertiesToFetch: [\.isoCountryCode, \.h3IndexRes6, \.centroidLatitude, \.centroidLongitude],
-            in: container, pageSize: 40
-        ) { page in
-            for stay in page {
-                if let code = stay.isoCountryCode { countries.insert(code) }
-                if !stay.h3IndexRes6.isEmpty { hexes.insert(stay.h3IndexRes6) }
+        try container.forEachScalarPage(
+            Stay.self,
+            columns: [\.isoCountryCode, \.h3IndexRes6, \.centroidLatitude, \.centroidLongitude],
+            matching: Stay.visitedCategoriesPredicate(), orderedBy: [\.startTime, \.id], pageSize: 40
+        ) { rows in
+            for row in rows {
+                let hex = String(sqlValue: row[1]) ?? ""
+                if let code = String?(sqlValue: row[0]) ?? nil { countries.insert(code) }
+                if !hex.isEmpty { hexes.insert(hex) }
                 cities.add(
-                    h3IndexRes6: stay.h3IndexRes6,
-                    latitude: stay.centroidLatitude, longitude: stay.centroidLongitude)
+                    h3IndexRes6: hex,
+                    latitude: Double(sqlValue: row[2]) ?? 0, longitude: Double(sqlValue: row[3]) ?? 0)
             }
         }
         #expect(countries == Set(all.compactMap(\.isoCountryCode)))
@@ -103,12 +105,89 @@ struct StayPagedScanTests {
     func emptyMatch() throws {
         let container = try TestSupport.makeInMemoryContainer()
         var calls = 0
-        try Stay.forEachPage(
-            matching: Stay.transitCategoryPredicate(), propertiesToFetch: [\.isAirport], in: container
-        ) { page in
+        try container.forEachScalarPage(
+            Stay.self, columns: [\.isAirport], matching: Stay.transitCategoryPredicate(),
+            orderedBy: [\.startTime, \.id]
+        ) { rows in
             calls += 1
-            #expect(page.isEmpty)
+            #expect(rows.isEmpty)
         }
         #expect(calls == 1)
+    }
+
+    @Test("a row inserted or deleted between pages neither repeats nor skips another row")
+    func keysetSurvivesWritesBetweenPages() throws {
+        let container = try makeStore()
+        let expected = try ModelContext(container).fetch(FetchDescriptor<Stay>(
+            predicate: Stay.visitedCategoriesPredicate(),
+            sortBy: [SortDescriptor(\.startTime), SortDescriptor(\.id)])).map(\.id)
+        let first = try #require(expected.first)
+        var seen: [UUID] = []
+        var pages = 0
+        try container.forEachScalarPage(
+            Stay.self, columns: [\.id], matching: Stay.visitedCategoriesPredicate(),
+            orderedBy: [\.startTime, \.id], pageSize: 50,
+            beforePage: {
+                pages += 1
+                guard pages == 2 else { return }
+                // Delete a row the first page already returned: an OFFSET page
+                // would now start one row late and skip a row.
+                let writer = ModelContext(container)
+                let read = try writer.fetch(FetchDescriptor<Stay>(predicate: #Predicate { $0.id == first }))
+                writer.delete(try #require(read.first))
+                try writer.save()
+            }
+        ) { rows in
+            seen.append(contentsOf: rows.compactMap { UUID(sqlValue: $0[0]) })
+        }
+        #expect(seen == expected)
+    }
+
+    @Test("a predicate that does not translate to SQL throws instead of reading a superset")
+    func untranslatablePredicateThrows() throws {
+        let container = try makeStore()
+        #expect(throws: StoreError.self) {
+            try container.forEachScalarPage(
+                Stay.self, columns: [\.id], matching: #Predicate { $0.h3IndexRes6.contains("cell") },
+                orderedBy: [\.startTime, \.id]) { _ in }
+        }
+    }
+
+    @Test("ordered by a non-unique key alone, the row-order tiebreak still visits every row once",
+          arguments: [1, 2, 3, 5])
+    func rowOrderBreaksTies(pageSize: Int) throws {
+        let container = try makeStore()
+        // Blocks of three visited rows share one start time; the fetch's own
+        // order is the start time, then row order.
+        let expected = try ModelContext(container).fetch(FetchDescriptor<Stay>(
+            predicate: Stay.visitedCategoriesPredicate(), sortBy: [SortDescriptor(\.startTime)]))
+            .map(\.persistentModelID)
+        var seen: [PersistentIdentifier] = []
+        try container.forEachScalarPage(
+            Stay.self, columns: [\.id], matching: Stay.visitedCategoriesPredicate(),
+            orderedBy: [\.startTime], pageSize: pageSize
+        ) { rows in
+            let ids = rows.compactMap { UUID(sqlValue: $0[0]) }
+            let context = ModelContext(container)
+            for id in ids {
+                let stay = try #require(try context.fetch(FetchDescriptor<Stay>(predicate: #Predicate { $0.id == id })).first)
+                seen.append(stay.persistentModelID)
+            }
+        }
+        #expect(seen == expected)
+    }
+
+    @Test("the widget's travel stats equal the one-array arithmetic at every page size",
+          arguments: [1, 2, 7, 50, 141, 2_000])
+    func widgetStatsMatchFullFetch(pageSize: Int) throws {
+        let container = try makeStore()
+        let visited = try ModelContext(container).fetch(
+            FetchDescriptor<Stay>(predicate: Stay.visitedCategoriesPredicate()))
+        let stats = try Stay.widgetTravelStats(in: container, pageSize: pageSize)
+        #expect(stats == (try Stay.widgetTravelStats(in: container, pageSize: 10_000)))
+        #expect(stats.countryCodes == Set(visited.compactMap(\.isoCountryCode)))
+        #expect(stats.cityCount == Stay.deduplicatedCityCount(from: visited))
+        // 47 blocks ~200 km apart: one city each.
+        #expect(stats.cityCount == 47)
     }
 }

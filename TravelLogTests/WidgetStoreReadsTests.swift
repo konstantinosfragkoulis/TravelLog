@@ -88,7 +88,8 @@ struct WidgetStoreReadsTests {
         #expect(stats.countryCodes == ["FR", "GR", "IT"])
         #expect(stats.tripCount == 1)
         #expect(stats.hexCount == 4)
-        #expect(stats.cityCount >= 1)
+        // Three visited stays a degree apart: three cities.
+        #expect(stats.cityCount == 3)
         let hidden = HexVisibility.hiddenHexes(
             transit: [
                 .init(h3Index: "86road", isAirborne: false),

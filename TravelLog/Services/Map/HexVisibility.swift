@@ -104,45 +104,32 @@ nonisolated extension HexVisibility {
     /// Distinct cells outside `hidden` among the `HexVisit` rows (the store
     /// holds one row per cell; counting cells does not rely on it).
     /// Equals the distinct `h3Index` values passing `isVisible` with an
-    /// always-true `isRenderable`. Reads `h3Index` alone in pages sorted by it,
-    /// each in its own context, so only one page is resident: the widget
-    /// extension's memory budget is the reason. The sort keeps a cell's rows
-    /// adjacent, so comparing with the previous row counts each cell once.
-    /// Each page starts after the last cell counted rather than at a row
-    /// offset, so a counted row deleted between pages cannot
-    /// shift an uncounted cell past the next page; the sort is lexical to
-    /// match the predicate's comparison. Any failed page throws; a partial
-    /// count is never returned. `beforeCount` runs before each page (a test
-    /// checkpoint).
+    /// always-true `isRenderable`. Reads `h3Index` alone, committed rows in
+    /// keyset pages ordered by it (`ModelContainer.forEachScalarPage`), so
+    /// only one page is resident and no page re-reads the ones before it. The
+    /// order keeps a cell's rows adjacent, so comparing with the previous row
+    /// counts each cell once, and a counted row deleted between pages cannot
+    /// shift an uncounted cell past the next page. Any failed page throws; a
+    /// partial count is never returned. `beforeCount` runs before each page
+    /// (a test checkpoint).
     static func visibleHexVisitCount(
         hidden: Set<String>, in container: ModelContainer, pageSize: Int = 2_000,
         beforeCount: () throws -> Void = {}
     ) throws -> Int {
         var count = 0
         var previous: String?
-        while true {
-            try beforeCount()
-            let fetched = try autoreleasepool {
-                let context = ModelContext(container)
-                context.autosaveEnabled = false
-                var descriptor = FetchDescriptor<HexVisit>(
-                    sortBy: [SortDescriptor(\.h3Index, comparator: .lexical)])
-                if let last = previous {
-                    descriptor.predicate = #Predicate { $0.h3Index > last }
-                }
-                descriptor.propertiesToFetch = [\.h3Index]
-                descriptor.fetchLimit = pageSize
-                let page = try context.fetch(descriptor)
-                for visit in page {
-                    let cell = visit.h3Index
-                    guard cell != previous else { continue }
-                    previous = cell
-                    if !hidden.contains(cell) { count += 1 }
-                }
-                return page.count
+        try container.forEachScalarPage(
+            HexVisit.self, columns: [\.h3Index], orderedBy: [\.h3Index],
+            pageSize: pageSize, beforePage: beforeCount
+        ) { rows in
+            for row in rows {
+                let cell = String(sqlValue: row[0]) ?? ""
+                guard cell != previous else { continue }
+                previous = cell
+                if !hidden.contains(cell) { count += 1 }
             }
-            if fetched < pageSize { return count }
         }
+        return count
     }
 }
 

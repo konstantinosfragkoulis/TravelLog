@@ -71,7 +71,17 @@ nonisolated final class SQLiteConnection {
     let handle: OpaquePointer
     let path: String
     private var statements: [String: OpaquePointer] = [:]
+    /// When each cached statement was last handed out (a use counter), so a
+    /// full cache evicts its least recently used entry instead of all of them:
+    /// a burst of one-off SQL (membership lists of many lengths) no longer
+    /// re-prepares every hot statement.
+    private var lastUse: [String: UInt64] = [:]
+    private var useClock: UInt64 = 0
     private static let statementCacheLimit = 256
+    /// A statement binding more values than this is a one-off membership list
+    /// (its text changes with the list's length) and can hold over a megabyte
+    /// of SQLite memory: it is finalized after use, never cached.
+    private static let cachedParameterLimit = 256
 
     /// Set by a successful `close()`; the handle is gone.
     private(set) var isClosed = false
@@ -138,6 +148,7 @@ nonisolated final class SQLiteConnection {
         guard !isClosed else { return }
         for statement in statements.values { sqlite3_finalize(statement) }
         statements.removeAll()
+        lastUse.removeAll()
         let rc = sqlite3_close(handle)
         guard rc == SQLITE_OK else { throw error(rc, nil) }
         isClosed = true
@@ -161,22 +172,32 @@ nonisolated final class SQLiteConnection {
         }
     }
 
-    private func statement(for sql: String) throws -> OpaquePointer {
+    /// A prepared statement for `sql`, and whether the cache owns it (an
+    /// uncached one must be finalized by the caller after use).
+    private func statement(for sql: String) throws -> (statement: OpaquePointer, cached: Bool) {
         try checkInterrupt(sql)
+        useClock &+= 1
         if let cached = statements[sql] {
             sqlite3_reset(cached)
             sqlite3_clear_bindings(cached)
-            return cached
+            lastUse[sql] = useClock
+            return (cached, true)
         }
         var statement: OpaquePointer?
         let rc = sqlite3_prepare_v3(handle, sql, -1, UInt32(SQLITE_PREPARE_PERSISTENT), &statement, nil)
         guard rc == SQLITE_OK, let statement else { throw error(rc, sql) }
-        if statements.count >= Self.statementCacheLimit {
-            for cached in statements.values { sqlite3_finalize(cached) }
-            statements.removeAll(keepingCapacity: true)
+        if sqlite3_bind_parameter_count(statement) > Int32(Self.cachedParameterLimit) {
+            return (statement, false)
+        }
+        if statements.count >= Self.statementCacheLimit,
+           let oldest = lastUse.min(by: { $0.value < $1.value })?.key,
+           let evicted = statements.removeValue(forKey: oldest) {
+            sqlite3_finalize(evicted)
+            lastUse.removeValue(forKey: oldest)
         }
         statements[sql] = statement
-        return statement
+        lastUse[sql] = useClock
+        return (statement, true)
     }
 
     private func bind(_ values: [SQLValue], to statement: OpaquePointer, sql: String) throws {
@@ -226,8 +247,8 @@ nonisolated final class SQLiteConnection {
 
     /// Runs a statement and returns every row.
     func query(_ sql: String, _ values: [SQLValue] = []) throws -> [[SQLValue]] {
-        let statement = try statement(for: sql)
-        defer { sqlite3_reset(statement) }
+        let (statement, cached) = try statement(for: sql)
+        defer { if cached { sqlite3_reset(statement) } else { sqlite3_finalize(statement) } }
         try bind(values, to: statement, sql: sql)
         let count = sqlite3_column_count(statement)
         var rows: [[SQLValue]] = []
@@ -246,8 +267,8 @@ nonisolated final class SQLiteConnection {
     /// Runs a statement for its effect; returns the number of rows changed.
     @discardableResult
     func run(_ sql: String, _ values: [SQLValue] = []) throws -> Int {
-        let statement = try statement(for: sql)
-        defer { sqlite3_reset(statement) }
+        let (statement, cached) = try statement(for: sql)
+        defer { if cached { sqlite3_reset(statement) } else { sqlite3_finalize(statement) } }
         try bind(values, to: statement, sql: sql)
         while true {
             let rc = sqlite3_step(statement)

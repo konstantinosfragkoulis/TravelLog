@@ -64,8 +64,14 @@ nonisolated struct SortPlan {
 //
 // Translation rules (the SQL must select exactly the rows Swift would, or a
 // superset that the in-memory pass then filters):
-// - every boolean SQL expression is two-valued (never NULL): equality uses
-//   IS / IS NOT, comparisons and membership are wrapped in COALESCE(_, 0);
+// - every boolean SQL expression is two-valued (never NULL) where its value
+//   is read: equality uses IS / IS NOT, comparisons and membership are
+//   wrapped in COALESCE(_, 0);
+// - except in filter position (the WHERE root and the operands of AND and
+//   OR below it), where a NULL rejects a row exactly as 0 does. There
+//   comparisons and membership stay bare so SQLite can search an index with
+//   them (COALESCE hides the column from the planner). Everywhere else (NOT,
+//   ==, !=, ??, operands of a comparison) a NULL would change the answer;
 // - an untranslatable operand fails its whole subtree, and the subtree's
 //   bindings are discarded with it;
 // - only conjuncts of the top-level AND may be dropped (the result is then a
@@ -93,7 +99,7 @@ nonisolated struct PredicatePlan {
             return table.sqlExpression(for: keyPath)
         })
         translation.allowsPartial = true
-        if let sql = translation.translate(predicate.expression) {
+        if let sql = translation.translate(predicate.expression, inFilterPosition: true) {
             whereSQL = sql
             binds = translation.binds
             isExact = !translation.isPartial
@@ -123,6 +129,12 @@ nonisolated struct SQLTranslation {
     var readsRelationship = false
     /// True only along the chain of top-level ANDs.
     var allowsPartial = false
+    /// Whether the node being translated is in filter position: the WHERE
+    /// root or an operand of AND/OR in filter position. Only there may a
+    /// comparison or membership be NULL instead of 0 (WHERE keeps only true,
+    /// and AND/OR never turn an unknown operand into true where false would
+    /// not be). Set by `translate` for the duration of each node.
+    private(set) var inFilterPosition = false
 
     init(entityName: String, column: @escaping (AnyKeyPath) -> String?) {
         self.entityName = entityName
@@ -130,13 +142,20 @@ nonisolated struct SQLTranslation {
     }
 
     /// Translates a subtree. On failure its bindings are dropped. Only a
-    /// conjunction keeps the permission to drop conjuncts.
-    mutating func translate(_ expression: Any) -> String? {
+    /// conjunction keeps the permission to drop conjuncts. Only AND and OR
+    /// pass on filter position (see `inFilterPosition`); every other operand
+    /// is translated as a value.
+    mutating func translate(_ expression: Any, inFilterPosition position: Bool = false) -> String? {
         guard let node = expression as? any SQLExpressible else { return nil }
         let mark = binds.count
         let saved = allowsPartial
+        let savedPosition = inFilterPosition
         if !(node is any SQLConjunctionNode) { allowsPartial = false }
-        defer { allowsPartial = saved }
+        inFilterPosition = position
+        defer {
+            allowsPartial = saved
+            inFilterPosition = savedPosition
+        }
         guard let sql = node.sql(&self) else {
             binds.removeSubrange(mark...)
             return nil
@@ -250,14 +269,16 @@ nonisolated extension PredicateExpressions.Comparison: SQLExpressible {
         case .greaterThanOrEqual: symbol = ">="
         @unknown default: return nil
         }
-        return "COALESCE((\(l) \(symbol) \(r)\(SQLTranslation.collation(for: LHS.Output.self))), 0)"
+        let comparison = "(\(l) \(symbol) \(r)\(SQLTranslation.collation(for: LHS.Output.self)))"
+        return translation.inFilterPosition ? comparison : "COALESCE(\(comparison), 0)"
     }
 }
 
 nonisolated extension PredicateExpressions.Conjunction: SQLExpressible, SQLConjunctionNode {
     nonisolated func sql(_ translation: inout SQLTranslation) -> String? {
-        let l = translation.translate(lhs)
-        let r = translation.translate(rhs)
+        let position = translation.inFilterPosition
+        let l = translation.translate(lhs, inFilterPosition: position)
+        let r = translation.translate(rhs, inFilterPosition: position)
         switch (l, r) {
         case let (l?, r?): return "(\(l) AND \(r))"
         case let (l?, nil) where translation.allowsPartial:
@@ -273,7 +294,9 @@ nonisolated extension PredicateExpressions.Conjunction: SQLExpressible, SQLConju
 
 nonisolated extension PredicateExpressions.Disjunction: SQLExpressible {
     nonisolated func sql(_ translation: inout SQLTranslation) -> String? {
-        guard let l = translation.translate(lhs), let r = translation.translate(rhs) else { return nil }
+        let position = translation.inFilterPosition
+        guard let l = translation.translate(lhs, inFilterPosition: position),
+              let r = translation.translate(rhs, inFilterPosition: position) else { return nil }
         return "(\(l) OR \(r))"
     }
 }
@@ -324,7 +347,10 @@ nonisolated extension PredicateExpressions.SequenceContains: SQLExpressible {
         }
         if !values.isEmpty {
             let placeholders = values.map { _ in "?" }.joined(separator: ", ")
-            parts.append("COALESCE((\(element)\(collation) IN (\(placeholders))), 0)")
+            let membership = "(\(element)\(collation) IN (\(placeholders)))"
+            // In filter position a NULL element rejects the row either way,
+            // and the OR with `IS NULL` above stays in filter position too.
+            parts.append(translation.inFilterPosition ? membership : "COALESCE(\(membership), 0)")
             translation.binds.append(contentsOf: elementBinds)
             translation.binds.append(contentsOf: values)
         }

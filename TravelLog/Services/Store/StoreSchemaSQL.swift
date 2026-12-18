@@ -367,6 +367,24 @@ CREATE TABLE "sync_state" (
     PRIMARY KEY ("user_record_name", "zone_name")
 ) STRICT, WITHOUT ROWID;
 """,
+        // 3: partial indexes, no row changes. The ping work queues (rows not
+        // yet geocoded or clustered) and the live reentry cursor (the newest
+        // raw live ping) were full-table scans on every wake, pass and
+        // launch. Fetches bind a Bool with `IS ?` and a source with
+        // `IS ? COLLATE SWIFT`: SQLite uses a partial index for such a bound
+        // term, re-planning the statement when the bound value decides it.
+        // The cursor index is in the fetch's exact order (newest first, then
+        // row order), so it stops at the first row.
+        """
+CREATE INDEX "location_ping_ungeocoded_timestamp" ON "location_ping"("timestamp")
+    WHERE "is_geocoded" IS 0;
+CREATE INDEX "location_ping_ungeocoded_h3_index_res6" ON "location_ping"("h3_index_res6")
+    WHERE "is_geocoded" IS 0;
+CREATE INDEX "location_ping_unprocessed_timestamp" ON "location_ping"("timestamp")
+    WHERE "is_processed" IS 0;
+CREATE INDEX "location_ping_live_newest" ON "location_ping"("timestamp" DESC, "pk")
+    WHERE ("source_raw" IS 'liveSLC' COLLATE SWIFT) OR ("source_raw" IS 'foregroundStream' COLLATE SWIFT);
+""",
     ]
 
     static var currentVersion: Int { migrations.count }
