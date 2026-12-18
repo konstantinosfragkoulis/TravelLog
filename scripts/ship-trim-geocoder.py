@@ -190,12 +190,25 @@ def resolver_statements() -> dict[str, tuple[str, str]]:
     statement is the same text for both."""
     source = RESOLVER.read_text(encoding="utf-8")
     variants: dict[str, dict[str, str]] = {}
+    def add(name: str, form: str, sql: str) -> None:
+        # A second form of the same kind would leave one of them unverified.
+        if form in variants.setdefault(name, {}):
+            sys.exit(f"ERROR: {name} is prepared twice in its {form} form in {RESOLVER.name}; "
+                     "the verifier compares exactly one form per city layout")
+        variants[name][form] = sql
+
     for name, sql in re.findall(r'prepare\(&(stmt\w+),\s*sql:\s*"""\n(.*?)"""', source, flags=re.S):
-        variants.setdefault(name, {})["compact" if COMPACT_CITY.search(sql) else "legacy"] = sql
+        add(name, "compact" if COMPACT_CITY.search(sql) else "legacy", sql)
     for name, columns, half in re.findall(
             r'prepare\(&(stmt\w+),\s*sql:\s*CityLayout\.windowSQL\(\s*columns:\s*"([^"]*)",\s*half:\s*"([^"]*)"\)\)',
             source):
-        variants.setdefault(name, {})["compact"] = city_layout.window_sql(columns, half)
+        add(name, "compact", city_layout.window_sql(columns, half))
+    # Every `prepare(&stmt…` must be one the patterns above read.
+    prepared = re.findall(r'prepare\(&(stmt\w+),', source)
+    read = sum(len(forms) for forms in variants.values())
+    if len(prepared) != read:
+        sys.exit(f"ERROR: {RESOLVER.name} prepares {len(prepared)} statements but {read} were read; "
+                 "a statement in another shape would escape verification")
     if not variants:
         sys.exit(f"ERROR: no prepared statements found in {RESOLVER}")
     found = {}
@@ -249,7 +262,8 @@ def coordinate_params(mode: int, lat: float, lon: float, iso: str) -> tuple:
     raise ValueError(f"not a coordinate binding mode: {mode}")
 
 
-def lookup_params(mode: int, iso: str, code: str, name_lc: str) -> list[tuple[str, tuple]]:
+def lookup_params(mode: int, iso: str, code: str, name_lc: str,
+                  geoname_id: int = 0) -> list[tuple[str, tuple]]:
     """(label suffix, parameters) for every call shape the app uses."""
     if mode == ADMIN_CODE:
         return [("", (iso, code))]
@@ -257,12 +271,20 @@ def lookup_params(mode: int, iso: str, code: str, name_lc: str) -> list[tuple[st
         # resolveCityName leaves ?3 unbound (NULL) without a country and
         # binds it to the ISO code with one; ?4 is the PlaceNames alias ids
         # as a JSON array, empty when the name has none. Both shapes must match.
+        # The alias shapes find the city by id alone (a PlaceNames name the
+        # geocoder does not know; "\x01" matches no name) and by both.
         probes = (name_lc, fold(name_lc))
-        return [("", probes + (None, "[]")), ("[iso]", probes + (iso, "[]"))]
+        missing = ("\x01", "\x01")
+        alias = f"[{geoname_id}, {geoname_id + 1}]"
+        return [("", probes + (None, "[]")), ("[iso]", probes + (iso, "[]")),
+                ("[alias]", missing + (None, alias)), ("[alias,iso]", missing + (iso, alias)),
+                ("[name+alias]", probes + (None, alias))]
     if mode == CITY_HOMONYMS:
         # cityHomonyms binds the plain and diacritic-folded name, then the
         # PlaceNames alias ids (?3, a JSON array, empty when there are none).
-        return [("", (name_lc, fold(name_lc), "[]"))]
+        return [("", (name_lc, fold(name_lc), "[]")),
+                ("[alias]", ("\x01", "\x01", f"[{geoname_id}, {geoname_id + 1}]")),
+                ("[name+alias]", (name_lc, fold(name_lc), f"[{geoname_id}]"))]
     if mode == ADMIN1_NAMES:
         # isAdmin1Name reads every admin-1 name once, unbound, and folds them itself.
         return [("", ())]
@@ -275,7 +297,7 @@ def emitted_params(name: str) -> list[tuple[str, tuple]]:
     if mode in COORDINATE_MODES:
         return [(name, coordinate_params(mode, 37.98, 23.72, "GR"))]
     return [(name + suffix, params)
-            for suffix, params in lookup_params(mode, "GR", "35", "athens")]
+            for suffix, params in lookup_params(mode, "GR", "35", "athens", 1000)]
 
 
 def check_signatures(statements: dict[str, tuple[str, str]]) -> None:
@@ -355,19 +377,20 @@ def trim(master: Path, output: Path, master_sha: str) -> None:
 def sample_inputs(master: sqlite3.Connection, points: int):
     rng = random.Random(20260919)
     cities = master.execute(
-        "SELECT lat, lon, iso_country, admin1_code, name_lc FROM city"
+        "SELECT lat, lon, iso_country, admin1_code, name_lc, geoname_id FROM city"
     ).fetchall()
     near_cities = rng.sample(cities, min(len(cities), points * 3 // 4))
     isos = sorted({row[2] for row in near_cities})
     coords = [(lat + rng.uniform(-0.03, 0.03), lon + rng.uniform(-0.03, 0.03), iso)
-              for lat, lon, iso, _, _ in near_cities]
+              for lat, lon, iso, _, _, _ in near_cities]
     for _ in range(points // 5):
         coords.append((rng.uniform(-85, 85), rng.uniform(-180, 180), rng.choice(isos)))
     for _ in range(points // 20):
         coords.append((rng.uniform(-60, 75),
                        rng.choice((-1, 1)) * rng.uniform(179.0, 180.0),
                        rng.choice(("FJ", "RU", "US", "NZ", "KI"))))
-    lookups = [(iso, code, name) for _, _, iso, code, name in near_cities[: points // 2]]
+    lookups = [(iso, code, name, geoname_id)
+               for _, _, iso, code, name, geoname_id in near_cities[: points // 2]]
     return coords, lookups
 
 
@@ -405,9 +428,9 @@ def verify(master: Path, output: Path, points: int,
         for lat, lon, iso in coords:
             for name, mode in coordinate_rules:
                 compare(name, name, coordinate_params(mode, lat, lon, iso))
-        for iso, code, name_lc in lookups:
+        for iso, code, name_lc, geoname_id in lookups:
             for name, mode in lookup_rules:
-                for suffix, params in lookup_params(mode, iso, code, name_lc):
+                for suffix, params in lookup_params(mode, iso, code, name_lc, geoname_id):
                     compare(name + suffix, name, params)
 
     print(f"  verified {len(coords)} coordinates, {len(lookups)} lookups")

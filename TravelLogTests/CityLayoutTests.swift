@@ -125,6 +125,9 @@ struct CityLayoutTests {
         let db = try Self.database()
         defer { sqlite3_close(db) }
         #expect(CityLayout.isCompact(db))
+        // Asking again re-registers `rtree_min`: still compact, not a
+        // busy registration read as the R*Tree layout.
+        #expect(CityLayout.isCompact(db))
         let legacyColumns = "city.geoname_id, city.name, city.iso_country, city.admin1_code, city.population, city.lat, city.lon"
         let compactColumns = "city_v2.geoname_id, city_v2.name, city_v2.iso_country, city_v2.admin1_code, "
             + "city_v2.population, city_v2.lat_e5 / 100000.0, city_v2.lon_e5 / 100000.0"

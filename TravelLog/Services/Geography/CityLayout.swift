@@ -19,10 +19,13 @@ nonisolated enum CityLayout {
     /// `rtree_min` on the connection, which the compact statements call.
     static func isCompact(_ db: OpaquePointer?) -> Bool {
         var statement: OpaquePointer?
-        defer { sqlite3_finalize(statement) }
-        guard sqlite3_prepare_v2(
+        let found = sqlite3_prepare_v2(
             db, "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'city_v2'", -1, &statement, nil
-        ) == SQLITE_OK, sqlite3_step(statement) == SQLITE_ROW else { return false }
+        ) == SQLITE_OK && sqlite3_step(statement) == SQLITE_ROW
+        // Finalized before registering: replacing a function while a
+        // statement is active fails with SQLITE_BUSY (a second call).
+        sqlite3_finalize(statement)
+        guard found else { return false }
         return sqlite3_create_function_v2(
             db, "rtree_min", 2, SQLITE_UTF8 | SQLITE_DETERMINISTIC, nil, rtreeMinFunction, nil, nil, nil
         ) == SQLITE_OK

@@ -144,6 +144,13 @@ def pack(conn: sqlite3.Connection) -> dict[str, int]:
     if columns != CITY_COLUMNS:
         # An unknown column would be silently left out of the compact table.
         raise ValueError(f"city has columns {sorted(columns)}, the compact layout keeps {sorted(CITY_COLUMNS)}")
+    # `ord` is the R*Tree's scan order; the R*Tree-form windows return rows
+    # in it only while the R*Tree drives their join (no ANALYZE statistics
+    # may steer the plan to `city` first).
+    plan = [row[3] for row in conn.execute(
+        "EXPLAIN QUERY PLAN " + LEGACY_WINDOW.format(columns="city.geoname_id", half="0.05"), (44.3, 12.8, 13.0))]
+    if not plan or not plan[0].startswith("SCAN city_rtree"):
+        raise ValueError(f"the R*Tree window does not scan city_rtree first: {plan}")
     order = [row[0] for row in conn.execute("SELECT geoname_id FROM city_rtree")]
     position = {geoname_id: index for index, geoname_id in enumerate(order)}
     rows = conn.execute(

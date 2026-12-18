@@ -41,6 +41,7 @@ import json
 import math
 import os
 import random
+import re
 import shutil
 import sqlite3
 import struct
@@ -395,6 +396,31 @@ def test_trim_binding_rules_match_resolver_sql():
         _expect_exit(lambda: st.check_signatures(drifted))
     _expect_exit(lambda: st.parameter_count("bare", "SELECT 1 WHERE a = ?"))
     _expect_exit(lambda: st.parameter_count("named", "SELECT 1 WHERE a = :name"))
+
+    # The alias shapes find a city by its PlaceNames id alone and with its name.
+    shapes = dict(st.lookup_params(st.CITY_NAME, "US", "TX", "paris", 1000))
+    assert shapes["[alias]"][:2] == ("\x01", "\x01") and "1000" in shapes["[alias]"][3]
+    assert shapes["[alias,iso]"][2] == "US" and shapes["[name+alias]"][0] == "paris"
+    homonyms = dict(st.lookup_params(st.CITY_HOMONYMS, "US", "TX", "paris", 1000))
+    assert set(homonyms) == {"", "[alias]", "[name+alias]"}
+
+    # A second compact form, or a prepare the reader cannot parse, would
+    # leave a statement unverified: both are refused.
+    source = st.RESOLVER.read_text(encoding="utf-8")
+    marker = 'prepare(&stmtCityHomonyms, sql: CityLayout'
+    compact = re.search(r'prepare\(&stmtCityByName,\s*sql:\s*"""\n.*?city_v2.*?"""\)', source, flags=re.S)
+    assert compact, "no compact stmtCityByName literal"
+    original = st.RESOLVER
+    try:
+        with tempfile.TemporaryDirectory() as tmp:
+            for mutated in (source.replace(compact.group(0), compact.group(0) + "\n" + compact.group(0)),
+                            source + '\nprepare(&stmtCity, sql: someBuiltSQL)\n'):
+                assert mutated != source
+                st.RESOLVER = Path(tmp) / "GeocodeResolver.swift"
+                st.RESOLVER.write_text(mutated, encoding="utf-8")
+                _expect_exit(st.resolver_statements)
+    finally:
+        st.RESOLVER = original
     print("✓ trim binding rules match the resolver SQL; drift is refused")
 
 
@@ -1585,6 +1611,24 @@ def test_city_layout_refuses_what_it_cannot_keep():
             with closing(sqlite3.connect(path)) as db:
                 _expect_raise(lambda: cl.pack(db), ValueError)
                 assert not cl.is_compact(db), kind
+    # Statistics that make SQLite read `city` before the R*Tree would order
+    # the R*Tree form's rows differently from `ord`: refused.
+    with tempfile.TemporaryDirectory() as tmp:
+        path = Path(tmp) / "master.sqlite"
+        _city_master(path)
+        with closing(sqlite3.connect(path)) as db:
+            # Statistics claiming a one-row city table: SQLite then scans
+            # `city` first and probes the R*Tree per row.
+            db.execute("ANALYZE city")
+            db.execute("UPDATE sqlite_stat1 SET stat = '1 1' WHERE tbl = 'city'")
+            db.commit()
+        with closing(sqlite3.connect(path)) as db:
+            plan = [row[3] for row in db.execute(
+                "EXPLAIN QUERY PLAN " + cl.LEGACY_WINDOW.format(columns="city.geoname_id", half="0.05"),
+                (44.3, 12.8, 13.0))]
+            assert plan[0].startswith("SCAN city "), plan
+            _expect_raise(lambda: cl.pack(db), ValueError)
+            assert not cl.is_compact(db)
     # Whatever this SQLite stores for a minimum, rtree_min rebuilds it with
     # a 0 or 1 step.
     db = sqlite3.connect(":memory:")
@@ -1596,7 +1640,7 @@ def test_city_layout_refuses_what_it_cannot_keep():
     for (i, a) in db.execute("SELECT id, a FROM t"):
         assert a in (cl.rtree_min(values[i], 0), cl.rtree_min(values[i], 1)), (values[i], a)
     db.close()
-    print("✓ the city layout refuses an unknown column or an off-grid city; rtree_min rebuilds SQLite's minima")
+    print("✓ the city layout refuses an unknown column, an off-grid city or a city-first plan; rtree_min rebuilds SQLite's minima")
 
 
 def test_polygon_codec_refuses_an_aliased_output():
