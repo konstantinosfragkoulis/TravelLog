@@ -64,6 +64,10 @@ nonisolated final class BackupDataSink: BackupSink {
 
 nonisolated struct BackupWriteError: Error {}
 
+/// The store kept changing while an export read it, on every attempt: no
+/// file is published, so rows from two states never pass for one backup.
+nonisolated struct BackupStoreKeptChanging: Error {}
+
 /// Streams the document through gzip into a file.
 nonisolated final class BackupGzipFileSink: BackupSink {
     private var file: gzFile?

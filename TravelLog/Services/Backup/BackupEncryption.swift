@@ -222,6 +222,21 @@ nonisolated enum BackupEncryption {
                 salt: salt, nonce: nonce, check: keys.check)
             key = keys.encryption
         }
+
+        private init(header: Header, key: SymmetricKey) {
+            self.header = header
+            self.key = key
+        }
+
+        /// The same key, salt and password check with a new random base
+        /// nonce: every file sealed with one key needs its own nonce, so an
+        /// export that writes its file again (`ExportSnapshotter`) seals each
+        /// attempt with one of these, never the same nonce twice.
+        func withFreshNonce() throws -> Sealing {
+            var header = header
+            header.nonce = try BackupEncryption.randomBytes(BackupEncryption.nonceLength)
+            return Sealing(header: header, key: key)
+        }
     }
 
     static func randomBytes(_ count: Int) throws -> Data {

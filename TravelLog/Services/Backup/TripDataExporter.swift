@@ -921,6 +921,12 @@ actor ExportSnapshotter: ModelActor {
     /// Rows per ping page: one page of snapshots is all the export holds.
     static let pingPageSize = 5_000
 
+    #if DEBUG
+    /// Tests: runs before each ping page (1-based) is read.
+    private var pingPageHook: (@Sendable (Int) throws -> Void)?
+    func setPingPageHook(_ hook: (@Sendable (Int) throws -> Void)?) { pingPageHook = hook }
+    #endif
+
     /// Every trip, newest first, with its ordered stays and title variants.
     /// A failed fetch throws: an empty array would serialize into a file that
     /// looks like a valid backup.
@@ -974,37 +980,57 @@ actor ExportSnapshotter: ModelActor {
     /// a truncated backup at the shared URL. With `sealing`, the gzip stream
     /// is sealed with the password's key as it is written
     /// (`BackupEncryption`). Call it inside the export's read-only gate unit,
-    /// so no gated write lands between its reads.
+    /// so no gated write lands between its reads. An ungated save (the main
+    /// context's autosave) that lands while the export reads makes it read
+    /// again (`consistentAttempts`), so the file holds one state of the store.
     func writeBackupFile(
         _ extras: BackupExtras, to url: URL, sealing: BackupEncryption.Sealing? = nil
     ) throws {
         let fileManager = FileManager.default
-        let partial = url.deletingLastPathComponent().appendingPathComponent(
-            "\(TripDataExporter.exportFilePrefix)\(UUID().uuidString).partial")
-        defer { try? fileManager.removeItem(at: partial) }
-        guard fileManager.createFile(
-            atPath: partial.path, contents: nil,
-            attributes: [.protectionKey: FileProtectionType.complete]) else {
-            throw BackupWriteError()
+        for attempt in 1...Self.consistentAttempts {
+            let partial = url.deletingLastPathComponent().appendingPathComponent(
+                "\(TripDataExporter.exportFilePrefix)\(UUID().uuidString).partial")
+            defer { try? fileManager.removeItem(at: partial) }
+            guard fileManager.createFile(
+                atPath: partial.path, contents: nil,
+                attributes: [.protectionKey: FileProtectionType.complete]) else {
+                throw BackupWriteError()
+            }
+            // Each attempt is a new file: sealed under its own nonce.
+            let sink: any BackupSink = try sealing.map {
+                try BackupEncryptedFileSink(path: partial.path, sealing: try $0.withFreshNonce())
+            } ?? BackupGzipFileSink(path: partial.path)
+            guard try writeBackup(extras, to: sink) else {
+                guard attempt < Self.consistentAttempts else { throw BackupStoreKeptChanging() }
+                continue
+            }
+            if fileManager.fileExists(atPath: url.path) {
+                try fileManager.removeItem(at: url)
+            }
+            try fileManager.moveItem(at: partial, to: url)
+            return
         }
-        let sink: any BackupSink = try sealing.map {
-            try BackupEncryptedFileSink(path: partial.path, sealing: $0)
-        } ?? BackupGzipFileSink(path: partial.path)
-        try writeBackup(extras, to: sink)
-        if fileManager.fileExists(atPath: url.path) {
-            try fileManager.removeItem(at: url)
-        }
-        try fileManager.moveItem(at: partial, to: url)
     }
 
     /// The same document, uncompressed, in memory (tests).
     func exportData(_ extras: BackupExtras = BackupExtras()) throws -> Data {
-        let sink = BackupDataSink()
-        try writeBackup(extras, to: sink)
-        return sink.data
+        for _ in 1...Self.consistentAttempts {
+            let sink = BackupDataSink()
+            if try writeBackup(extras, to: sink) { return sink.data }
+        }
+        throw BackupStoreKeptChanging()
     }
 
-    private func writeBackup(_ extras: BackupExtras, to sink: any BackupSink) throws {
+    /// Reads of one export that saw the store change are made again, at
+    /// most this many times in all; a store still changing after that
+    /// fails the export (`BackupStoreKeptChanging`) and leaves any earlier
+    /// file in place, rather than publishing rows from two states.
+    static let consistentAttempts = 3
+
+    /// Writes the document; true when no store change was logged while it
+    /// read (the newest change-log token is the same before and after).
+    private func writeBackup(_ extras: BackupExtras, to sink: any BackupSink) throws -> Bool {
+        let before = try modelContext.newestChangeToken()
         let trips = try snapshotTrips()
         try TripDataExporter.checkRestorable(trips)
         let contents = BackupContents(
@@ -1019,27 +1045,44 @@ actor ExportSnapshotter: ModelActor {
         // A relationship read that failed returned its last-known value:
         // never publish a backup built from it.
         if let failure = modelContext.readFailure { throw StoreReadFailure(underlying: failure) }
+        let after = try modelContext.newestChangeToken()
         try writer.finish()
+        return after == before
     }
 
-    /// Every ping, oldest first, a page at a time in a fresh context, so the
-    /// rows of one page are released before the next is read.
+    /// Every ping, oldest first (then by id), a page at a time in a fresh
+    /// context, so the rows of one page are released before the next is
+    /// read. Pages follow the last key read, not an offset, so a page costs
+    /// its own rows. A save between pages is caught by the export's
+    /// change-log check (`writeBackup`), which reads again.
     private func forEachPingPage(_ body: ([LocationPing]) throws -> Void) throws {
-        var offset = 0
-        while true {
-            let fetched = try autoreleasepool { () throws -> Int in
+        var page = 0
+        try modelContainer.forEachScalarPage(
+            LocationPing.self, columns: [\.id], orderedBy: [\.timestamp, \.id], pageSize: Self.pingPageSize,
+            beforePage: {
+                page += 1
+                #if DEBUG
+                try pingPageHook?(page)
+                #endif
+            }
+        ) { rows in
+            // A stored id that is not a UUID would drop its row: refuse the export.
+            let ids = try rows.map { row -> UUID in
+                guard let id = UUID(sqlValue: row[0]) else {
+                    throw StoreError(message: "LocationPing export: a stored id is not a UUID")
+                }
+                return id
+            }
+            guard !ids.isEmpty else { return }
+            try autoreleasepool {
                 let context = ModelContext(modelContainer)
                 context.autosaveEnabled = false
-                var descriptor = FetchDescriptor<LocationPing>(
-                    sortBy: [SortDescriptor(\.timestamp), SortDescriptor(\.id)])
-                descriptor.fetchOffset = offset
-                descriptor.fetchLimit = Self.pingPageSize
-                let page = try context.fetch(descriptor)
-                try body(page)
-                return page.count
+                let fetched = try context.fetch(FetchDescriptor<LocationPing>(
+                    predicate: #Predicate { ids.contains($0.id) }))
+                // The page's own order; a ping deleted since its key was read is gone.
+                let byID = Dictionary(fetched.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+                try body(ids.compactMap { byID[$0] })
             }
-            offset += fetched
-            if fetched < Self.pingPageSize { return }
         }
     }
 }

@@ -714,7 +714,8 @@ extension SettingsModel {
 
         // One read-only gate unit for all reads and the write: no gated write (import, wipe, pipeline)
         // can land between the trips, the home layer, the pings and the device-local state. A CloudKit
-        // import is not gated and still can. Favorites and Earlier Travels live in iCloud key-value
+        // apply takes the gate too; only the main context's autosave can still land, and the export then
+        // reads again (`ExportSnapshotter.consistentAttempts`). Favorites and Earlier Travels live in iCloud key-value
         // storage, the Removed Trips queue and preferences on this device; all are read inside the
         // unit, so a temporary-home split that unpins a trip cannot land between its graph and its favourite.
         let outcome: Result<Void, any Error> =
