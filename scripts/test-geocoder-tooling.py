@@ -41,6 +41,7 @@ import json
 import math
 import os
 import random
+import shutil
 import sqlite3
 import struct
 import sys
@@ -63,6 +64,7 @@ def _load_script(module_name: str, file_name: str):
 
 
 st = _load_script("ship_trim_geocoder", "ship-trim-geocoder.py")
+cl = _load_script("geocoder_city_layout", "geocoder_city_layout.py")
 si = _load_script("supplement_islands", "supplement-islands.py")
 cg = _load_script("compare_geocoder_dumps", "compare-geocoder-dumps.py")
 pn = _load_script("build_place_names", "build-place-names.py")
@@ -371,19 +373,26 @@ def test_trim_binding_rules_match_resolver_sql():
     stmtCityByName rule that met a three-parameter query fails here."""
     statements = st.resolver_statements()
     st.check_signatures(statements)
-    for name, sql in statements.items():
+    for name, forms in statements.items():
         _, declared = st.STATEMENT_BINDINGS[name]
-        assert st.parameter_count(name, sql) == declared, name
+        for sql in forms:
+            assert st.parameter_count(name, sql) == declared, name
         for label, params in st.emitted_params(name):
             assert len(params) == declared, label
+    # The city statements have an R*Tree form and a compact one.
+    for name in ("stmtCity", "stmtCityByName", "stmtCityHomonyms"):
+        legacy, compact = statements[name]
+        assert "city_v2" not in legacy and "city_v2" in compact, name
     shapes = dict(st.emitted_params("stmtCityByName"))
     assert shapes["stmtCityByName"][2] is None, "the no-country shape leaves ?3 NULL"
     assert shapes["stmtCityByName[iso]"][2] == "GR", "the scoped shape binds the ISO"
 
-    drifted = dict(statements)
-    drifted["stmtCityByName"] = statements["stmtCityByName"].replace(
-        "LIMIT 1", "AND ?5 IS NULL LIMIT 1")
-    _expect_exit(lambda: st.check_signatures(drifted))
+    for side in (0, 1):
+        drifted = dict(statements)
+        forms = list(statements["stmtCityByName"])
+        forms[side] = forms[side].replace("LIMIT 1", "AND ?5 IS NULL LIMIT 1")
+        drifted["stmtCityByName"] = tuple(forms)
+        _expect_exit(lambda: st.check_signatures(drifted))
     _expect_exit(lambda: st.parameter_count("bare", "SELECT 1 WHERE a = ?"))
     _expect_exit(lambda: st.parameter_count("named", "SELECT 1 WHERE a = :name"))
     print("✓ trim binding rules match the resolver SQL; drift is refused")
@@ -393,7 +402,7 @@ def test_trim_city_by_name_shapes_run_the_real_query():
     """The extracted stmtCityByName runs with the bindings the verifier
     emits: homonyms in two countries, no country, the matching country, a
     foreign country, and a plain name whose folded probe differs."""
-    sql = st.resolver_statements()["stmtCityByName"]
+    sql = st.resolver_statements()["stmtCityByName"][0]
     db = sqlite3.connect(":memory:")
     db.executescript("""
         CREATE TABLE city (geoname_id INTEGER PRIMARY KEY, name TEXT, name_lc TEXT,
@@ -1486,6 +1495,110 @@ def test_polygon_codec_keeps_unencodable_blobs_and_rejects_malformed():
     print("✓ unencodable shapes stay WKB; malformed compact blobs are refused")
 
 
+def _city_master(path: Path, extra_column: bool = False, off_grid: bool = False):
+    """A master-shaped city table and R*Tree: clusters with exact-coordinate
+    ties, both hemispheres, the dateline and the poles."""
+    rng = random.Random(4)
+    cities = []
+    for index in range(4000):
+        if index % 7 == 0 and cities:
+            lat, lon = cities[rng.randrange(len(cities))][1:3]   # an exact tie
+        elif index % 11 == 0:
+            lat, lon = round(rng.uniform(-90, 90), 5), rng.choice((-180.0, 180.0, 179.99999, -179.99999))
+        elif index % 13 == 0:
+            lat, lon = rng.choice((90.0, -90.0, 89.99999, -89.99999)), round(rng.uniform(-180, 180), 5)
+        else:
+            lat = round(rng.choice((44.3, -33.9, 0.0)) + rng.uniform(-0.4, 0.4), 5)
+            lon = round(rng.choice((12.9, -70.6, 179.9)) + rng.uniform(-0.4, 0.4), 5)
+            lon = lon - 360 if lon > 180 else lon
+        cities.append((100 + index, lat, lon))
+    if off_grid:
+        cities[5] = (cities[5][0], 44.300001, cities[5][2])
+    db = sqlite3.connect(path)
+    db.executescript(f"""
+        CREATE TABLE build_meta (key TEXT PRIMARY KEY, value TEXT);
+        CREATE TABLE admin1_name (iso_country TEXT, admin1_code TEXT, name TEXT,
+                                  PRIMARY KEY (iso_country, admin1_code));
+        INSERT INTO admin1_name VALUES ('AA', '01', 'First'), ('BB', '02', 'Second');
+        CREATE TABLE city (geoname_id INTEGER PRIMARY KEY, name TEXT NOT NULL, name_lc TEXT NOT NULL,
+                           iso_country TEXT NOT NULL, admin1_code TEXT, population INTEGER NOT NULL DEFAULT 0,
+                           lat REAL NOT NULL, lon REAL NOT NULL{", extra TEXT" if extra_column else ""});
+        CREATE INDEX city_name_lc_idx ON city(name_lc);
+        CREATE VIRTUAL TABLE city_rtree USING rtree(geoname_id, min_lat, max_lat, min_lon, max_lon);
+    """)
+    names = ["Alpha", "Bravo", "Città", "Delta", "Échelle"]
+    for geoname_id, lat, lon in cities:
+        name = names[geoname_id % len(names)]
+        db.execute("INSERT INTO city (geoname_id, name, name_lc, iso_country, admin1_code, population, lat, lon) "
+                   "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                   (geoname_id, name, name.lower(), "AA" if geoname_id % 2 else "BB",
+                    None if geoname_id % 5 == 0 else ("01" if geoname_id % 2 else "02"),
+                    rng.choice((0, 100, 5000)), lat, lon))
+        db.execute("INSERT INTO city_rtree VALUES (?, ?, ?, ?, ?)", (geoname_id, lat, lat, lon, lon))
+    db.commit()
+    db.close()
+    return [(lat, lon) for _, lat, lon in cities]
+
+
+def test_city_layout_matches_the_rtree():
+    with tempfile.TemporaryDirectory() as tmp:
+        directory = Path(tmp)
+        master_path, packed_path = directory / "master.sqlite", directory / "packed.sqlite"
+        points = _city_master(master_path)
+        shutil.copyfile(master_path, packed_path)
+        with closing(sqlite3.connect(packed_path)) as packed:
+            assert cl.pack(packed) == {"cities": len(points)}
+            assert cl.is_compact(packed)
+            tables = {row[0] for row in packed.execute("SELECT name FROM sqlite_master")}
+            assert "city_rtree" not in tables and "city_name_lc_idx" not in tables, tables
+        with closing(sqlite3.connect(master_path)) as master, closing(sqlite3.connect(packed_path)) as packed:
+            # Every window the readers ask, at both radii and across the dateline.
+            windows = cl.sample_windows(points, 6000)
+            assert cl.check_windows(master, packed, windows) == 0
+            hits = sum(len(master.execute(cl.LEGACY_WINDOW.format(columns="city.geoname_id", half=repr(h)),
+                                          (lat, lo, hi)).fetchall()) for lat, lo, hi, h in windows)
+            assert hits > 6000, f"the windows prove little: {hits} rows"
+            # The view keeps the old table's rows for tooling.
+            columns = "geoname_id, name, name_lc, iso_country, admin1_code, population, lat, lon"
+            assert (master.execute(f"SELECT {columns} FROM city ORDER BY geoname_id").fetchall()
+                    == packed.execute(f"SELECT {columns} FROM city ORDER BY geoname_id").fetchall())
+            # The resolver's own by-name statements, R*Tree form on the master
+            # and compact form on the packed file.
+            statements = st.resolver_statements()
+            for name_lc in ("alpha", "città", "citta", "échelle", "none"):
+                for name, params in (
+                        ("stmtCityByName", (name_lc, name_lc, None, "[]")),
+                        ("stmtCityByName", (name_lc, name_lc, "BB", "[101, 4099]")),
+                        ("stmtCityHomonyms", (name_lc, name_lc, "[]")),
+                        ("stmtCityHomonyms", ("none", "none", "[100, 102, 4099]"))):
+                    legacy, compact = statements[name]
+                    assert master.execute(legacy, params).fetchall() == packed.execute(compact, params).fetchall(), \
+                        (name, params)
+    print("✓ the compact city layout returns the R*Tree's rows in its order, and the same by-name rows")
+
+
+def test_city_layout_refuses_what_it_cannot_keep():
+    for kind in ("extra_column", "off_grid"):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "master.sqlite"
+            _city_master(path, **{kind: True})
+            with closing(sqlite3.connect(path)) as db:
+                _expect_raise(lambda: cl.pack(db), ValueError)
+                assert not cl.is_compact(db), kind
+    # Whatever this SQLite stores for a minimum, rtree_min rebuilds it with
+    # a 0 or 1 step.
+    db = sqlite3.connect(":memory:")
+    db.execute("CREATE VIRTUAL TABLE t USING rtree(id, a, b)")
+    rng = random.Random(9)
+    values = [rng.uniform(-180, 180) for _ in range(5000)] + [round(rng.uniform(-180, 180), 5) for _ in range(5000)]
+    values += [0.0, -0.0, 90.0, -90.0, 180.0, -180.0, 0.0746, -0.0746]
+    db.executemany("INSERT INTO t VALUES (?, ?, ?)", ((i, v, v) for i, v in enumerate(values)))
+    for (i, a) in db.execute("SELECT id, a FROM t"):
+        assert a in (cl.rtree_min(values[i], 0), cl.rtree_min(values[i], 1)), (values[i], a)
+    db.close()
+    print("✓ the city layout refuses an unknown column or an off-grid city; rtree_min rebuilds SQLite's minima")
+
+
 def test_polygon_codec_refuses_an_aliased_output():
     with tempfile.TemporaryDirectory() as tmp:
         directory = Path(tmp)
@@ -1641,6 +1754,8 @@ if __name__ == "__main__":
     test_polygon_codec_round_trips_byte_for_byte()
     test_polygon_codec_keeps_unencodable_blobs_and_rejects_malformed()
     test_trim_packs_polygons_and_verifies_them_decoded()
+    test_city_layout_matches_the_rtree()
+    test_city_layout_refuses_what_it_cannot_keep()
     test_polygon_codec_refuses_an_aliased_output()
     test_polygon_codec_refuses_journals_and_reads_uri_names()
     test_trim_round_trip_check_catches_a_corrupt_row()

@@ -489,46 +489,18 @@ actor GeocodeResolver {
             ORDER BY fua.efua_id
             """)
 
-        // Nearest-city candidates within ~5 km; Swift ranks them by distance.
-        // Scale longitude by 1/cos(lat) and split at ±180° because R*Tree ranges cannot wrap.
-        prepare(&stmtCity, sql: """
-            SELECT city.name, city.iso_country, city.lat, city.lon, city.population, city.admin1_code
-            FROM city_rtree
-            JOIN city ON city.geoname_id = city_rtree.geoname_id
-            WHERE city_rtree.min_lat BETWEEN ?1 - 0.05 AND ?1 + 0.05
-              AND city_rtree.min_lon BETWEEN ?2 AND ?3
-            """)
+        // Cities: the R*Tree layout or the compact one (`CityLayout`); both
+        // forms of each statement return the same rows in the same order.
+        if CityLayout.isCompact(db) {
+            prepareCompactCityStatements()
+        } else {
+            prepareCityStatements()
+        }
 
         // Admin-1 name lookup by (iso_country, admin1_code). Used when an
         // admin polygon PIP misses but a city's admin1_code is known.
         prepare(&stmtAdmin1Name, sql: """
             SELECT name FROM admin1_name WHERE iso_country = ?1 AND admin1_code = ?2
-            """)
-
-        // Indexed `name_lc` uses Python str.lower with diacritics preserved.
-        // Probe plain-lowercased and diacritic-folded input, plus the cities
-        // `PlaceNameTable` knows the name as (an English alias such as
-        // "Rhodes" for Ródos, or a name in another language: `cityIDs`), as a
-        // JSON array. Most-populous candidate wins, optionally within one country.
-        prepare(&stmtCityByName, sql: """
-            SELECT name, iso_country, lat, lon, population
-            FROM city
-            WHERE (name_lc IN (?1, ?2) OR geoname_id IN (SELECT value FROM json_each(?4)))
-              AND (?3 IS NULL OR iso_country = ?3)
-            ORDER BY population DESC, name, geoname_id
-            LIMIT 1
-            """)
-
-        // Every same-named city with its admin-1 name, most populous first,
-        // so a caller can honor place qualifiers ("London, Canada",
-        // "Atlanta, Georgia") in the same text.
-        prepare(&stmtCityHomonyms, sql: """
-            SELECT city.name, city.iso_country, city.lat, city.lon, admin1_name.name, city.population
-            FROM city
-            LEFT JOIN admin1_name ON admin1_name.iso_country = city.iso_country
-              AND admin1_name.admin1_code = city.admin1_code
-            WHERE city.name_lc IN (?1, ?2) OR city.geoname_id IN (SELECT value FROM json_each(?3))
-            ORDER BY city.population DESC, city.name, city.geoname_id
             """)
 
         // Every first-level subdivision name ("Maine", "Ontario"), spelled as
@@ -571,6 +543,73 @@ actor GeocodeResolver {
                   AND neighborhood_rtree.min_lon <= ?3 AND neighborhood_rtree.max_lon >= ?2
                 """)
         }
+    }
+
+    /// The city statements on the original layout: `city` and its R*Tree.
+    private func prepareCityStatements() {
+        // Nearest-city candidates within ~5 km; Swift ranks them by distance.
+        // Scale longitude by 1/cos(lat) and split at ±180° because R*Tree ranges cannot wrap.
+        prepare(&stmtCity, sql: """
+            SELECT city.name, city.iso_country, city.lat, city.lon, city.population, city.admin1_code
+            FROM city_rtree
+            JOIN city ON city.geoname_id = city_rtree.geoname_id
+            WHERE city_rtree.min_lat BETWEEN ?1 - 0.05 AND ?1 + 0.05
+              AND city_rtree.min_lon BETWEEN ?2 AND ?3
+            """)
+
+        // Indexed `name_lc` uses Python str.lower with diacritics preserved.
+        // Probe plain-lowercased and diacritic-folded input, plus the cities
+        // `PlaceNameTable` knows the name as (an English alias such as
+        // "Rhodes" for Ródos, or a name in another language: `cityIDs`), as a
+        // JSON array. Most-populous candidate wins, optionally within one country.
+        prepare(&stmtCityByName, sql: """
+            SELECT name, iso_country, lat, lon, population
+            FROM city
+            WHERE (name_lc IN (?1, ?2) OR geoname_id IN (SELECT value FROM json_each(?4)))
+              AND (?3 IS NULL OR iso_country = ?3)
+            ORDER BY population DESC, name, geoname_id
+            LIMIT 1
+            """)
+
+        // Every same-named city with its admin-1 name, most populous first,
+        // so a caller can honor place qualifiers ("London, Canada",
+        // "Atlanta, Georgia") in the same text.
+        prepare(&stmtCityHomonyms, sql: """
+            SELECT city.name, city.iso_country, city.lat, city.lon, admin1_name.name, city.population
+            FROM city
+            LEFT JOIN admin1_name ON admin1_name.iso_country = city.iso_country
+              AND admin1_name.admin1_code = city.admin1_code
+            WHERE city.name_lc IN (?1, ?2) OR city.geoname_id IN (SELECT value FROM json_each(?3))
+            ORDER BY city.population DESC, city.name, city.geoname_id
+            """)
+    }
+
+    /// The same statements on the compact layout (`CityLayout`).
+    private func prepareCompactCityStatements() {
+        prepare(&stmtCity, sql: CityLayout.windowSQL(
+            columns: "city_v2.name, city_v2.iso_country, city_v2.lat_e5 / 100000.0, city_v2.lon_e5 / 100000.0, city_v2.population, city_v2.admin1_code",
+            half: "0.05"))
+
+        prepare(&stmtCityByName, sql: """
+            SELECT name, iso_country, lat_e5 / 100000.0, lon_e5 / 100000.0, population
+            FROM city_v2
+            WHERE (geoname_id IN (SELECT geoname_id FROM city_name WHERE name_lc IN (?1, ?2))
+                   OR geoname_id IN (SELECT value FROM json_each(?4)))
+              AND (?3 IS NULL OR iso_country = ?3)
+            ORDER BY population DESC, name, geoname_id
+            LIMIT 1
+            """)
+
+        prepare(&stmtCityHomonyms, sql: """
+            SELECT city_v2.name, city_v2.iso_country, city_v2.lat_e5 / 100000.0, city_v2.lon_e5 / 100000.0,
+                   admin1_name.name, city_v2.population
+            FROM city_v2
+            LEFT JOIN admin1_name ON admin1_name.iso_country = city_v2.iso_country
+              AND admin1_name.admin1_code = city_v2.admin1_code
+            WHERE city_v2.geoname_id IN (SELECT geoname_id FROM city_name WHERE name_lc IN (?1, ?2))
+               OR city_v2.geoname_id IN (SELECT value FROM json_each(?3))
+            ORDER BY city_v2.population DESC, city_v2.name, city_v2.geoname_id
+            """)
     }
 
     private func prepare(_ stmt: inout OpaquePointer?, sql: String) {

@@ -29,6 +29,11 @@ representative point and the R*Tree box, and never decodes `neighborhood.wkb`.
   the lossless compact form of `geocoder_polygon_codec.py`, which the app
   decodes to the same coordinates bit for bit; a shape it cannot encode
   exactly stays WKB. `build_meta.polygon_codec` names the form.
+- Cities are stored in the compact layout of `geocoder_city_layout.py`
+  (`city_v2`, `city_name` and a `city` view in place of `city`, `city_rtree`
+  and `city_name_lc_idx`); the app's city statements have a form for each
+  layout (`CityLayout.swift`) returning the same rows in the same order.
+  `build_meta.city_layout` names it.
 - The five small indexes (`fua_iso_idx`, `fua_stay_iso_idx`, `fua_pop_idx`,
   `admin1_iso_idx`, `urban_centre_country_idx`) stay; they cost under 0.1 MB.
   The nearby-FUA statement no longer lets `fua_stay_iso_idx` drive its plan
@@ -38,7 +43,8 @@ representative point and the R*Tree box, and never decodes `neighborhood.wkb`.
 # Verification
 
 The statements are extracted from `GeocodeResolver.swift` at run time, so the
-check follows the app. Each is executed against master and output for a fixed
+check follows the app; a city statement runs in its R*Tree form on the master
+and its compact form on the output. Each is executed against master and output for a fixed
 seeded sample (jittered city coordinates, uniform global points, a dateline
 band, by-name and admin-code lookups) and the full ordered row lists are
 compared, polygon blobs as the WKB they decode to; every polygon row is
@@ -93,6 +99,18 @@ def _load_polygon_codec():
 
 codec = _load_polygon_codec()
 POLYGON_CODEC_KEY = "polygon_codec"
+
+
+def _load_city_layout():
+    import importlib.util
+    spec = importlib.util.spec_from_file_location(
+        "geocoder_city_layout", Path(__file__).resolve().with_name("geocoder_city_layout.py"))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+city_layout = _load_city_layout()
 
 DROP_INDEXES = [
     "city_iso_idx",
@@ -162,12 +180,31 @@ def sha256_of(path: Path) -> str:
     return digest.hexdigest()
 
 
-def resolver_statements() -> dict[str, str]:
+COMPACT_CITY = re.compile(r"\bcity_v2\b|\bcity_name\b")
+
+
+def resolver_statements() -> dict[str, tuple[str, str]]:
+    """Each statement as (SQL for the master, SQL for the trimmed file). The
+    city statements have one form per city layout (`CityLayout`): the master
+    keeps the R*Tree layout and the trim writes the compact one; every other
+    statement is the same text for both."""
     source = RESOLVER.read_text(encoding="utf-8")
-    found = dict(re.findall(
-        r'prepare\(&(stmt\w+),\s*sql:\s*"""\n(.*?)"""', source, flags=re.S))
-    if not found:
+    variants: dict[str, dict[str, str]] = {}
+    for name, sql in re.findall(r'prepare\(&(stmt\w+),\s*sql:\s*"""\n(.*?)"""', source, flags=re.S):
+        variants.setdefault(name, {})["compact" if COMPACT_CITY.search(sql) else "legacy"] = sql
+    for name, columns, half in re.findall(
+            r'prepare\(&(stmt\w+),\s*sql:\s*CityLayout\.windowSQL\(\s*columns:\s*"([^"]*)",\s*half:\s*"([^"]*)"\)\)',
+            source):
+        variants.setdefault(name, {})["compact"] = city_layout.window_sql(columns, half)
+    if not variants:
         sys.exit(f"ERROR: no prepared statements found in {RESOLVER}")
+    found = {}
+    for name, forms in variants.items():
+        if "legacy" not in forms:
+            sys.exit(f"ERROR: {name} has a compact city form but no R*Tree form in {RESOLVER.name}")
+        if "compact" not in forms and re.search(r"\bcity(_rtree)?\b", forms["legacy"]):
+            sys.exit(f"ERROR: {name} reads cities but has no compact form (`CityLayout`) in {RESOLVER.name}")
+        found[name] = (forms["legacy"], forms.get("compact", forms["legacy"]))
     unknown = sorted(set(found) - set(STATEMENT_BINDINGS))
     if unknown:
         sys.exit("ERROR: resolver statements without a binding rule here: "
@@ -241,12 +278,16 @@ def emitted_params(name: str) -> list[tuple[str, tuple]]:
             for suffix, params in lookup_params(mode, "GR", "35", "athens")]
 
 
-def check_signatures(statements: dict[str, str]) -> None:
-    """Every binding rule, declared and emitted, matches its SQL's parameters."""
+def check_signatures(statements: dict[str, tuple[str, str]]) -> None:
+    """Every binding rule, declared and emitted, matches its SQL's parameters,
+    in both forms of the statement."""
     problems = []
-    for name, sql in sorted(statements.items()):
+    for name, forms in sorted(statements.items()):
         _, declared = STATEMENT_BINDINGS[name]
-        takes = parameter_count(name, sql)
+        counts = {parameter_count(name, sql) for sql in forms}
+        if len(counts) != 1:
+            problems.append(f"{name}: its two city-layout forms take {sorted(counts)} parameters")
+        takes = max(counts)
         if declared != takes:
             problems.append(f"{name}: the SQL takes {takes} parameters, "
                             f"STATEMENT_BINDINGS declares {declared}")
@@ -259,7 +300,7 @@ def check_signatures(statements: dict[str, str]) -> None:
                  f"{RESOLVER.name}:\n  " + "\n  ".join(problems))
 
 
-def validated_statements() -> dict[str, str]:
+def validated_statements() -> dict[str, tuple[str, str]]:
     statements = resolver_statements()
     check_signatures(statements)
     return statements
@@ -301,6 +342,7 @@ def trim(master: Path, output: Path, master_sha: str) -> None:
         stamp_licence(db)
         db.commit()
         codec.pack_connection(db)
+        city_layout.pack(db)
         db.execute("PRAGMA journal_mode=DELETE")
         db.execute("VACUUM")
         result = db.execute("PRAGMA integrity_check").fetchone()[0]
@@ -330,22 +372,27 @@ def sample_inputs(master: sqlite3.Connection, points: int):
 
 
 def verify(master: Path, output: Path, points: int,
-           statements: dict[str, str] | None = None) -> int:
+           statements: dict[str, tuple[str, str] | str] | None = None) -> int:
     if statements is None:
         statements = validated_statements()
+    statements = {name: forms if isinstance(forms, tuple) else (forms, forms)
+                  for name, forms in statements.items()}
     labels = [label for name in sorted(statements) for label, _ in emitted_params(name)]
     mismatches = {label: 0 for label in labels}
     nonempty = {label: 0 for label in labels}
 
     with closing(open_read_only(master)) as a, closing(open_read_only(output)) as b:
         coords, lookups = sample_inputs(a, points)
+        compact_cities = city_layout.is_compact(b)
+        city_layout.register(b)
 
         def compare(label: str, name: str, params: tuple) -> None:
-            rows_a = a.execute(statements[name], params).fetchall()
+            legacy, compact = statements[name]
+            rows_a = a.execute(legacy, params).fetchall()
             # Polygons are compared as the WKB they decode to: byte for byte.
             rows_b = [tuple(codec.to_wkb(value) if codec.is_compact(value) else value
                             for value in row)
-                      for row in b.execute(statements[name], params).fetchall()]
+                      for row in b.execute(compact if compact_cities else legacy, params).fetchall()]
             if rows_a:
                 nonempty[label] += 1
             if rows_a != rows_b:

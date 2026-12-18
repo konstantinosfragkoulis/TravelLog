@@ -196,8 +196,9 @@ nonisolated final class AirportGroundTable: @unchecked Sendable {
               AND fua_rtree.min_lon <= ?2 AND fua_rtree.max_lon >= ?2
             ORDER BY fua.efua_id
             """)
-        // `GeocodeResolver.nearestCity`'s window: about 5 km.
-        townStatement = prepare("""
+        // `GeocodeResolver.nearestCity`'s window: about 5 km, in either city layout.
+        townStatement = prepare(CityLayout.isCompact(db) ? CityLayout.windowSQL(
+            columns: "city_v2.lat_e5 / 100000.0, city_v2.lon_e5 / 100000.0", half: "0.05") : """
             SELECT city.lat, city.lon
             FROM city_rtree
             JOIN city ON city.geoname_id = city_rtree.geoname_id

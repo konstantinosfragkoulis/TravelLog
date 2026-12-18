@@ -227,17 +227,17 @@ def write_records(records: list, out_path: Path) -> None:
     print(f"Wrote {len(records)} airports → {out_path} ({size_kb:.0f} KB)")
 
 
-def _load_polygon_codec():
-    """`geocoder_polygon_codec.py`: the shipped geocoder stores most shapes
-    compactly; `to_wkb` turns any of its polygon blobs back into the WKB."""
-    spec = importlib.util.spec_from_file_location(
-        "geocoder_polygon_codec", Path(__file__).resolve().with_name("geocoder_polygon_codec.py"))
+def _load_script_module(name: str):
+    """A sibling script loaded as a module (`geocoder_polygon_codec`,
+    `geocoder_city_layout`): the shipped geocoder stores most shapes and its
+    cities compactly, and these read both forms."""
+    spec = importlib.util.spec_from_file_location(name, Path(__file__).resolve().with_name(f"{name}.py"))
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
 
 
-to_wkb = _load_polygon_codec().to_wkb
+to_wkb = _load_script_module("geocoder_polygon_codec").to_wkb
 
 
 def parse_wkb(wkb: bytes) -> list:
@@ -366,6 +366,23 @@ def longitude_segments(center: float, half: float) -> list:
     return [(low, high)]
 
 
+_TOWN_WINDOWS: dict = {}
+
+
+def town_window_sql(con) -> str:
+    """`AirportGround`'s town window in either city layout of `con`."""
+    if id(con) not in _TOWN_WINDOWS:
+        layout = _load_script_module("geocoder_city_layout")
+        if layout.is_compact(con):
+            layout.register(con)
+            sql = layout.window_sql("city_v2.lat_e5 / 100000.0, city_v2.lon_e5 / 100000.0", "0.05")
+        else:
+            sql = ("SELECT city.lat, city.lon FROM city_rtree JOIN city ON city.geoname_id = city_rtree.geoname_id "
+                   "WHERE city_rtree.min_lat BETWEEN ?1 - 0.05 AND ?1 + 0.05 AND city_rtree.min_lon BETWEEN ?2 AND ?3")
+        _TOWN_WINDOWS[id(con)] = (con, sql)
+    return _TOWN_WINDOWS[id(con)][1]
+
+
 def nearest_town(con, lat: float, lon: float) -> Optional[tuple]:
     """`GeocodeResolver.nearestCity`'s point: the nearest GeoNames town in a
     window of 0.05° of latitude and the same ground width of longitude."""
@@ -373,10 +390,7 @@ def nearest_town(con, lat: float, lon: float) -> Optional[tuple]:
     half = 180.0 if cos_lat <= 0.01 else min(0.05 / cos_lat, 180.0)
     best = None
     for low, high in longitude_segments(lon, half):
-        for town_lat, town_lon in con.execute(
-                "SELECT city.lat, city.lon FROM city_rtree JOIN city ON city.geoname_id = city_rtree.geoname_id "
-                "WHERE city_rtree.min_lat BETWEEN ?1 - 0.05 AND ?1 + 0.05 AND city_rtree.min_lon BETWEEN ?2 AND ?3",
-                (lat, low, high)):
+        for town_lat, town_lon in con.execute(town_window_sql(con), (lat, low, high)):
             dy = town_lat - lat
             dx = wrapped_delta(town_lon, lon) * math.cos(math.radians(lat))
             if best is None or dy * dy + dx * dx < best[0]:

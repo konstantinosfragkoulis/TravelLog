@@ -142,8 +142,12 @@ nonisolated final class StayAreaTable: @unchecked Sendable {
             }
             sqlite3_finalize(rows)
             let sql = [
-                // Cities in a box: ?1 latitude, ?2/?3 longitude bounds, ?4 half height.
-                """
+                // Cities in a box: ?1 latitude, ?2/?3 longitude bounds, ?4 half
+                // height; the same rows in the same order in both layouts.
+                CityLayout.isCompact(connection) ? CityLayout.windowSQL(
+                    columns: "city_v2.iso_country, city_v2.admin1_code, city_v2.lat_e5 / 100000.0, "
+                        + "city_v2.lon_e5 / 100000.0, city_v2.geoname_id",
+                    half: "?4") : """
                 SELECT city.iso_country, city.admin1_code, city.lat, city.lon, city.geoname_id
                 FROM city_rtree JOIN city ON city.geoname_id = city_rtree.geoname_id
                 WHERE city_rtree.min_lat BETWEEN ?1 - ?4 AND ?1 + ?4
