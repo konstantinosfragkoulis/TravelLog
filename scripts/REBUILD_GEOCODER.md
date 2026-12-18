@@ -76,7 +76,7 @@ Check supplemented `.F`, not `.new`: SQLite `integrity_check = ok`, `journal_mod
 
 ### Resolver comparison
 
-Trim the candidate and require zero sampled ordered-query mismatches. A failed trim deletes its `--output`, so chain every copy of it with `&&`. Keep the original bundle outside `TravelLog/`:
+The trim also packs the bundle: polygons into a lossless compact encoding and the cities into `city_v2`, a table that returns the R*Tree's rows in the R*Tree's order (`scripts/geocoder_city_layout.py`). The app reads both layouts. Its verifier runs each resolver statement in its R*Tree form on the master and its compact form on the output. Trim the candidate and require zero sampled ordered-query mismatches. A failed trim deletes its `--output`, so chain every copy of it with `&&`. Keep the original bundle outside `TravelLog/`:
 
 ```sh
 cp TravelLog/Resources/Geocoder.sqlite "$G/original.ship.sqlite" &&
@@ -108,4 +108,4 @@ python3 scripts/ship-trim-geocoder.py \
 cp "$G/Geocoder.ship.sqlite" TravelLog/Resources/Geocoder.sqlite
 ```
 
-Bump the current `offlineGeocoderBackfillCompletedKey` suffix in `AppDelegate` when changed coverage requires existing installs to heal. Build and check the bundle, affected/known-good trips, and backfill completion on device before retiring backups. New resolver queries, and new parameters in existing ones, need bindings in the trim verifier; it refuses to trim until the declared parameter counts match.
+Publish the bundle as a new asset named `Geocoder-<first 8 hex of its SHA-256>.sqlite` on the `geocoder-a9e4fceb` release (keep the old assets for older checkouts), then pin its checksum, size and name in `scripts/fetch-geocoder.sh` and run the script to check the download. Bump the current `offlineGeocoderBackfillCompletedKey` suffix in `AppDelegate` when changed coverage requires existing installs to heal. Build and check the bundle, affected/known-good trips, and backfill completion on device before retiring backups. New resolver queries, and new parameters in existing ones, need bindings in the trim verifier; it refuses to trim until the declared parameter counts match.
